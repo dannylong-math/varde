@@ -14,14 +14,21 @@ export interface SourceRange {
   endLine: number;
 }
 
-/** One piece of a signature. Joined together, the `text`s give the source back, apart from white space. */
+/**
+ * One piece of a signature. Joined together, the `text`s give the source back, apart from comments and white space:
+ * each stretch of those has become one space, inside a `text` token.
+ */
 export type Token =
   | { kind: "text"; text: string }
-  /** A name that Clang resolved. `target` may be a symbol that is not documented, such as one from `std`. */
+  /**
+   * A name that Clang resolved. `target` may be a symbol that is not documented, such as one from `std`. In a
+   * `signature`, the declared name itself is also one: a single token, with the declaration's own `id` as target.
+   */
   | { kind: "symbol"; text: string; target: string }
-  /** The name of one of the declaration's own parameters or template parameters. */
+  /** The name of a parameter or template parameter, of the declaration itself or of a template around it. */
   | { kind: "param"; text: string };
 
+/** Data members are fields, also when they are static; other variables are variables. */
 export type SymbolKind =
   | "namespace"
   | "class"
@@ -46,7 +53,10 @@ export type Access = "public" | "protected" | "private";
 export interface Param {
   /** Null when the parameter is unnamed. */
   name: string | null;
-  /** The type, without the name, default value or a pack's name. */
+  /**
+   * The type, without the name, default value, attributes and `this`, but with the `...` of a pack. A C-style
+   * ellipsis is a last parameter without a name and with the type `...`. Empty for macros.
+   */
   type: Token[];
   default: Token[] | null;
   range: SourceRange;
@@ -78,41 +88,64 @@ export interface Requirement {
 
 /** One declaration as written. Redeclarations share an `id` and are separate entries. */
 export interface RawDecl {
-  /** Clang's USR. For macros, which can repeat, still the USR. */
+  /**
+   * Clang's USR. Where Clang gives several entities the same one, something is added after a `~`: a hash for
+   * overloads and partial specialisations with constraints and for anonymous classes, and for what is inside them;
+   * a number for a macro that is defined again.
+   */
   id: string;
   kind: SymbolKind;
   /** Unqualified name as written in C++, such as `operator==` or `PengRobinson`. No template arguments. */
   name: string;
   /** For specialisations, the arguments as written, such as `<double, 2>`; otherwise null. */
   specializationArgs: string | null;
-  /** `fugacity::PengRobinson`, without template arguments. */
+  /**
+   * `fugacity::PengRobinson`, without template arguments. Anonymous scopes are left out, and the name of an
+   * enumerator always goes through its enum.
+   */
   qualifiedName: string;
   /** Id of the enclosing class, enum or namespace; null in the global scope. */
   parent: string | null;
   access: Access;
-  /** The whole declaration, starting at `template`, attributes or specifiers, including any body and `;`. */
+  /**
+   * The whole declaration, starting at `template`, attributes or specifiers, including any body and `;`. In
+   * `int a, *b;`, both start at `int`, and the first ends after the comma. Enumerators include their comma.
+   */
   range: SourceRange;
-  /** Where the name itself is. */
+  /** Where the name itself is; the keyword, such as `union`, if there is no name. */
   nameRange: SourceRange;
+  /** Also true for `= default` and `= delete`, as in the C++ standard. */
   isDefinition: boolean;
   /**
    * The declaration as written, from the start of `range` up to the body, member initialisers or `;`.
    * It includes template header, attributes and requires clauses, but no comments. Classes stop after
-   * their bases, concepts include their definition, and variables and fields include their initialiser.
+   * their bases, concepts include their definition, and variables and fields include their initialiser. Macros
+   * stop before their replacement text. In `int a, *b;`, the signature of `b` is `int *b`. For a declaration that
+   * comes out of a macro, it is the use of that macro.
    */
   signature: Token[];
+  /** Not those of the class around a member that is defined outside it. */
   templateParams: TemplateParam[];
-  /** Requires clauses, leading and trailing, without the keyword. */
+  /** Requires clauses, leading and trailing, without the keyword. As with `templateParams`, not those of the class. */
   constraints: Token[][];
   params: Param[];
+  /** The trailing one if there is one. For conversions, the type that they convert to. */
   returnType: Token[] | null;
   /** Type of a variable, field or non-type entity; aliased type of an alias; underlying type of an enum. */
   type: Token[] | null;
-  /** Attributes and specifiers, such as `nodiscard`, `constexpr`, `static`, `noexcept`, `explicit`, `= default`. */
+  /**
+   * Attributes and specifiers as written, such as `nodiscard`, `constexpr`, `static`, `noexcept`, `explicit`,
+   * `override`, `= default` (also for `=default`), `= 0`, and macros that stand for them.
+   */
   attributes: string[];
+  /** `const`, `volatile`, `&` and `&&` after the parameters of a member function, in source order. */
+  qualifiers: string[];
   bases: BaseClass[];
   requirements: Requirement[];
-  /** Id of the primary template, for full and partial specialisations. */
+  /**
+   * Id of the primary template, for full and partial specialisations. For `template<> void A<int>::f()`, that of
+   * `A::f`. Clang doesn't tell for variable templates: null when the primary one is not in a configured header.
+   */
   specializationOf: string | null;
   /** True for friends declared inside a class; `parent` is then the scope that they really belong to. */
   isFriend: boolean;
@@ -124,15 +157,16 @@ export interface RawFile {
   /** Path relative to the project root, with forward slashes. */
   path: string;
   text: string;
-  /** What to write in `#include <...>`; null for comment-only files. */
+  /** What to write in `#include <...>`; null for comment-only files and for headers outside all include folders. */
   include: string | null;
-  /** Line ranges that the preprocessor skipped. */
+  /** Lines that the preprocessor skipped, without the directives around them. Both ends are inclusive. */
   skipped: { startLine: number; endLine: number }[];
 }
 
 export interface RawDiagnostic {
   severity: "warning" | "error" | "fatal";
   message: string;
+  /** The `RawFile.path` of a configured file, or an absolute path. Null, with line 0, for problems with no place. */
   file: string | null;
   line: number;
   column: number;

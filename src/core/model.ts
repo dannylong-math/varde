@@ -102,6 +102,7 @@ export interface Symbol {
   returnType: Token[] | null;
   type: Token[] | null;
   attributes: string[];
+  qualifiers: string[];
   bases: BaseClass[];
   requirements: { tokens: Token[]; docs: Documentation | null }[];
   specializationOf: string | null;
@@ -114,6 +115,7 @@ export interface Symbol {
   /** Id of the `@name` section that contains it. */
   section: string | null;
   isFriend: boolean;
+  isAnonymous: boolean;
 }
 
 /** A `@defgroup`. */
