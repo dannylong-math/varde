@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: ["**"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -17,6 +18,8 @@ env:
 
 jobs:
   test:
+    # A pull request from a branch of this repo has been tested by the push already.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     name: Clang ${{ matrix.clang }}, ${{ matrix.runtime }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -86,6 +89,8 @@ jobs:
         run: bun run test:package
 
   browser:
+    # A pull request from a branch of this repo has been tested by the push already.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     name: Browser
     runs-on: ubuntu-24.04
     timeout-minutes: 15

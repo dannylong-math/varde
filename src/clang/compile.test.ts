@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -23,21 +23,56 @@ describe("findFiles", () => {
     expect(found).toEqual(["a.hpp", "b.hpp", "deep/c.hpp"].map((name) => join(root, "include", name)));
   });
 
+  it("returns files only", () => {
+    const names = ["a.hpp", "b.hpp", "deep/c.hpp", "notes.txt"];
+    expect(findFiles(["include/**"], root)).toEqual(names.map((name) => join(root, "include", name)));
+    expect(findFiles(["include"], root)).toEqual([]);
+    expect(findFiles(["include/a.hpp"], root)).toEqual([join(root, "include/a.hpp")]);
+  });
+
+  it("follows links to folders, and lists each file once", () => {
+    const project = mkdtempSync(join(root, "links-"));
+    mkdirSync(join(project, "include/real"), { recursive: true });
+    mkdirSync(join(project, "elsewhere"));
+    writeFileSync(join(project, "include/real/a.hpp"), "");
+    writeFileSync(join(project, "elsewhere/b.hpp"), "");
+    symlinkSync("../elsewhere", join(project, "include/linked"));
+    symlinkSync("real", join(project, "include/alias"));
+    symlinkSync("..", join(project, "include/real/loop"));
+    symlinkSync("nowhere.hpp", join(project, "include/dead.hpp"));
+    symlinkSync("/dev/null", join(project, "include/device.hpp"));
+    const found = findFiles(["include/**/*.hpp"], project);
+    expect(found).toEqual([join(project, "include/linked/b.hpp"), join(project, "include/real/a.hpp")]);
+    // The path without a link wins, also when it comes later.
+    expect(findFiles(["include/a*/*.hpp", "include/real/*.hpp"], project)).toEqual([join(project, "include/real/a.hpp")]);
+  });
+
+  it("leaves out hidden folders and node_modules, unless they are named", () => {
+    const project = mkdtempSync(join(root, "hidden-"));
+    for (const dir of [".cache", "node_modules"]) {
+      mkdirSync(join(project, dir));
+      writeFileSync(join(project, dir, "a.hpp"), "");
+    }
+    expect(findFiles(["**/*.hpp"], project)).toEqual([]);
+    expect(findFiles([".cache/*.hpp", "node_modules/*.hpp"], project)).toHaveLength(2);
+  });
+
   it("returns nothing when nothing matches", () => {
+    expect(findFiles(["none/**/*.hpp", "none.hpp"], root)).toEqual([]);
     expect(findFiles(["*.none"], root)).toEqual([]);
   });
 });
 
 describe("compileArguments", () => {
   it("turns options into arguments, with paths relative to the root", () => {
-    const options = { std: "c++20", includes: ["../include", "/abs"], defines: ["A", "B=1"] };
+    const options = { std: "c++20", includes: ["../include", "/abs"], defines: ["A", "B=1"], arguments: ["-stdlib=libc++"] };
     expect(compileArguments(options, "/project/docs", "/clang/22")).toEqual([
-      "-xc++", "-std=c++20", "-I/project/include", "-I/abs", "-DA", "-DB=1", "-resource-dir", "/clang/22",
+      "-xc++", "-std=c++20", "-I/project/include", "-I/abs", "-DA", "-DB=1", "-stdlib=libc++", "-resource-dir", "/clang/22",
     ]);
   });
 
   it("uses C++23 by default", () => {
-    expect(compileArguments({ includes: [], defines: [] }, "/", "/clang/22")).toContain("-std=c++23");
+    expect(compileArguments({ includes: [], defines: [], arguments: [] }, "/", "/clang/22")).toContain("-std=c++23");
   });
 });
 
@@ -47,7 +82,7 @@ describe("compile_commands.json", () => {
     const path = join(root, "compile_commands.json");
     writeFileSync(path, typeof database === "string" ? database : JSON.stringify(database));
     const all = compileArguments(
-      { includes: [], defines: [], compileCommands: "compile_commands.json", ...options },
+      { includes: [], defines: [], arguments: [], compileCommands: "compile_commands.json", ...options },
       root,
       "/clang/22",
     );
@@ -87,6 +122,36 @@ describe("compile_commands.json", () => {
     const database = ["c++ -std=c++17", "c++ -std=c++20"].map((command) => ({ directory: "/", command }));
     expect(() => args(database)).toThrow("c++17, c++20");
     expect(args(database, { std: "c++23" })).toEqual(["-std=c++23"]);
+  });
+
+  it("leaves out commands that compile C or assembly", () => {
+    const entry = (command: string, file: string): object => ({ directory: "/", command, file });
+    const cpp = entry("c++ -DCPP -std=c++20 -c a.cpp", "a.cpp");
+    const others = [
+      entry("cc -DC -std=c11 -c b.c", "b.c"),
+      entry("cc -DC -c b.c", "b.c"),
+      entry("clang -DC -x c -c b.inc", "b.inc"),
+      entry("clang -DC -xc -c b.inc", "b.inc"),
+      entry("cc -DC -c start.S", "start.S"),
+    ];
+    expect(args([...others, cpp])).toEqual(["-std=c++20", "-D", "CPP"]);
+    expect(() => args(others)).toThrow("no C++");
+  });
+
+  it("knows C++ in a file that is called .c", () => {
+    expect(args([{ directory: "/", command: "clang++ -DX -c a.c", file: "a.c" }])).toContain("X");
+    expect(args([{ directory: "/", command: "clang -x c++ -DX -c a.c", file: "a.c" }])).toContain("X");
+    expect(args([{ directory: "/", command: "clang -std=gnu++20 -DX -c a.c", file: "a.c" }])).toContain("X");
+  });
+
+  it("uses the last standard in a command, in every spelling", () => {
+    expect(args([{ directory: "/", command: "c++ -std=c++17 -std=gnu++20" }])).toEqual(["-std=gnu++20"]);
+    expect(args([{ directory: "/", command: "c++ --std=c++20" }])).toEqual(["-std=c++20"]);
+    expect(args([{ directory: "/", command: "c++ --std c++20" }])).toEqual(["-std=c++20"]);
+  });
+
+  it("keeps the choice of standard library", () => {
+    expect(args([{ directory: "/", command: "c++ -stdlib=libc++" }])).toEqual(["-std=c++23", "-stdlib=libc++"]);
   });
 
   it("ignores an option without its value", () => {

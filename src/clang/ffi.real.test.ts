@@ -116,6 +116,20 @@ describe("parsing", () => {
     expect(() => unit.spelling(root)).toThrow("already been released");
   });
 
+  it("refuses cursors and types of another translation unit, which would crash Node", () => {
+    const old = parse("struct A {} a;", (unit) => {
+      const cursor = find(unit, "VarDecl");
+      return { cursor, type: some(unit.type(cursor)) };
+    });
+    parse("struct A {} a;", (unit) => {
+      expect(() => unit.spelling(old.cursor)).toThrow("another translation unit");
+      expect(() => unit.children(old.cursor)).toThrow("another translation unit");
+      expect(() => unit.equal(unit.root(), old.cursor)).toThrow("another translation unit");
+      expect(() => unit.is(old.cursor, "definition")).toThrow("another translation unit");
+      expect(() => unit.typeSpelling(old.type)).toThrow("another translation unit");
+    });
+  });
+
   it("releases the memory when the callback throws", () => {
     let leaked: TranslationUnit | undefined;
     const run = (): void =>
@@ -301,6 +315,17 @@ describe("cursors", () => {
   });
 
   it("gives enum values of any size", () => {
+    const text = `
+      enum class U8 : unsigned char { a = 255 };
+      using Word = unsigned;
+      enum class U32 : Word { b = 0xFFFFFFFF };
+      enum U64 { c = 0xFFFFFFFFFFFFFFFF };
+      enum class Yes : bool { d = true };
+      enum Loose { e = 0xFFFFFFFF };`;
+    parse(text, (unit) => {
+      const value = (name: string): bigint => unit.enumValue(find(unit, "EnumConstantDecl", name));
+      expect(["a", "b", "c", "d", "e"].map(value)).toEqual([255n, 2n ** 32n - 1n, 2n ** 64n - 1n, 1n, 2n ** 32n - 1n]);
+    });
     parse("enum E : long long { a = -9223372036854775807LL - 1, b = 7 };", (unit) => {
       expect(unit.enumValue(find(unit, "EnumConstantDecl", "a"))).toBe(-(2n ** 63n));
       expect(unit.enumValue(find(unit, "EnumConstantDecl", "b"))).toBe(7n);
@@ -310,6 +335,34 @@ describe("cursors", () => {
 });
 
 describe("types", () => {
+  it("removes the wrapper around a type, and nothing else", () => {
+    const text = `
+      namespace n { struct A {}; using C = const A; }
+      using a = const n::A; using b = const n::C; using c = n::C; using d = n::A; using e = const n::A*;
+      using f = const int;`;
+    parse(text, (unit) => {
+      const describe = (name: string): unknown => {
+        const type = unit.unwrapped(some(unit.aliasedType(find(unit, "TypeAliasDecl", name))));
+        const declaration = unit.typeDeclaration(type);
+        return [
+          unit.typeKind(type),
+          unit.typeSpelling(type),
+          unit.isConst(type),
+          unit.typeSpelling(unit.canonicalType(type)),
+          declaration && unit.spelling(declaration),
+        ];
+      };
+      expect(["a", "b", "c", "d", "e", "f"].map(describe)).toEqual([
+        ["Record", "const n::A", true, "const n::A", "A"],
+        ["Typedef", "const n::C", true, "const n::A", "C"],
+        ["Typedef", "n::C", false, "const n::A", "C"],
+        ["Record", "n::A", false, "n::A", "A"],
+        ["Pointer", "const n::A *", false, "const n::A *", null],
+        ["Int", "const int", true, "const int", null],
+      ]);
+    });
+  });
+
   it("takes types apart", () => {
     const text = `
       template <typename T, int N> struct Box {};
@@ -474,6 +527,11 @@ describe("diagnostics", () => {
       },
       { errors: true },
     );
+  });
+
+  it("reports every error, however many there are", () => {
+    const text = Array.from({ length: 60 }, (_, i) => `Unknown${i} a${i};`).join("\n");
+    parse(text, (unit) => expect(unit.diagnostics()).toHaveLength(60), { errors: true });
   });
 
   it("goes on after a missing include", () => {

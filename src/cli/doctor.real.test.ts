@@ -1,12 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { VardeOptions } from "../core/options.ts";
-import { checkNode, doctor, formatChecks } from "./doctor.ts";
-import type { Check, DoctorOptions } from "./doctor.ts";
+import { doctor } from "./doctor.ts";
+import type { DoctorOptions } from "./doctor.ts";
+import { checkNode, formatChecks } from "./node-version.ts";
+import type { Check } from "./node-version.ts";
 
 let root: string;
 beforeEach(() => {
@@ -115,6 +117,24 @@ describe("the command", () => {
     configure();
     expect(run("doctor")).toMatchObject({ status: 0, stdout: expect.stringContaining("Everything works.") });
     expect(run("doctor", "--config", "none.mjs")).toMatchObject({ status: 1 });
+  });
+
+  it("says that Node is too old, before loading code that an old Node cannot load", () => {
+    // On Node 20 the import of `globSync` already fails, so nothing but `main.ts` and the check may be loaded.
+    const cli = join(root, "cli");
+    mkdirSync(cli);
+    for (const name of ["main.ts", "node-version.ts"]) copyFileSync(new URL(name, import.meta.url), join(cli, name));
+    writeFileSync(
+      join(root, "old.mjs"),
+      'Object.defineProperty(process, "versions", { value: { ...process.versions, node: "20.20.2" } });',
+    );
+    const load = process.versions.bun ? "--preload" : "--import";
+    const old = (...args: string[]): unknown =>
+      spawnSync(process.execPath, [load, join(root, "old.mjs"), join(cli, "main.ts"), ...args], { encoding: "utf8" });
+    expect(old("doctor")).toMatchObject({
+      status: 1,
+      stdout: expect.stringMatching(/✗ Node: 20\.20\.2 is too old.*\n +Fix: nvm install 24/),
+    });
   });
 
   it("explains itself", () => {

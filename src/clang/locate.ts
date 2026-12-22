@@ -67,17 +67,8 @@ export function openClang(options: LocateOptions = {}): Clang {
   const variable = env[LIBCLANG_VARIABLE];
   if (variable) return openExact(resolve(variable), "environment", LIBCLANG_VARIABLE, platform, root);
 
-  const failures: ClangSetupError[] = [];
-  for (const path of findLibraries(platform, root)) {
-    try {
-      return open(path, "search", platform, root);
-    } catch (error) {
-      failures.push(error as ClangSetupError);
-    }
-  }
-  // A library that only lacks its headers is the closest to working.
-  const best = failures.find((failure) => failure.part === "headers") ?? failures[0];
-  if (best) throw best;
+  const libraries = findLibraries(platform, root);
+  if (libraries.length > 0) return openFirst(libraries, "search", platform, root);
   const where = LIBRARY_DIRS[platform]?.map((dir) => join(root, dir)).join(", ");
   throw new ClangSetupError(
     "library",
@@ -88,17 +79,31 @@ export function openClang(options: LocateOptions = {}): Clang {
 
 /** All libraries in the usual places, newest first. The first path is kept when several lead to one file. */
 export function findLibraries(platform: NodeJS.Platform, root = "/"): string[] {
+  const dirs = (LIBRARY_DIRS[platform] ?? []).flatMap((pattern) => expand(pattern, root));
+  return newestFirst(dirs.flatMap(librariesIn));
+}
+
+/** The folders that match a pattern with at most one `*`, sorted. */
+function expand(pattern: string, root: string): string[] {
+  // `globSync` lists links such as Homebrew's `opt/llvm`, but does not look inside them. So it only gets the part
+  // up to the `*`.
+  const [, wild = pattern, rest = ""] = /^(.*\*[^/]*)\/?(.*)$/.exec(pattern) ?? [];
+  return globSync(wild, { cwd: root })
+    .sort()
+    .map((dir) => join(root, dir, rest));
+}
+
+/** Sorts by version, and keeps the first path when several lead to one file. */
+function newestFirst(paths: string[]): string[] {
   const found = new Map<string, string>();
-  for (const pattern of LIBRARY_DIRS[platform] ?? []) {
-    for (const dir of globSync(pattern, { cwd: root }).sort()) {
-      for (const path of librariesIn(join(root, dir))) {
-        const real = realpathSync(path);
-        if (!found.has(real)) found.set(real, path);
-      }
-    }
+  for (const path of paths) {
+    const real = realpathSync(path);
+    if (!found.has(real)) found.set(real, path);
   }
+  // A name such as `libclang.so` says nothing, but the file that it links to often does.
+  const version = new Map([...found].map(([real, path]) => [path, versionFromPath(real) || versionFromPath(path)]));
   // The sort is stable, so libraries of unknown version keep the order of the folders and come last.
-  return [...found.values()].sort((a, b) => versionFromPath(b) - versionFromPath(a));
+  return [...version].sort(([, a], [, b]) => b - a).map(([path]) => path);
 }
 
 /** The folder with Clang's own headers for this library and major version, or null. */
@@ -130,9 +135,24 @@ function openExact(
   const fix = `Correct ${setting}, or remove it to search for libclang automatically`;
   if (!existsSync(path)) throw new ClangSetupError("library", `${setting} is ${path}, which does not exist`, fix);
   if (!statSync(path).isDirectory()) return open(path, source, platform, root);
-  const [library] = [path, join(path, "lib"), join(path, "lib64")].flatMap(librariesIn);
-  if (!library) throw new ClangSetupError("library", `${setting} is ${path}, which has no libclang in it`, fix);
-  return open(library, source, platform, root);
+  const libraries = newestFirst([path, join(path, "lib"), join(path, "lib64")].flatMap(librariesIn));
+  if (libraries.length > 0) return openFirst(libraries, source, platform, root);
+  throw new ClangSetupError("library", `${setting} is ${path}, which has no libclang in it`, fix);
+}
+
+/** Opens the first library that works. `paths` must not be empty. */
+function openFirst(paths: string[], source: Clang["source"], platform: NodeJS.Platform, root: string): Clang {
+  const failures: ClangSetupError[] = [];
+  for (const path of paths) {
+    try {
+      return open(path, source, platform, root);
+    } catch (error) {
+      failures.push(error as ClangSetupError);
+    }
+  }
+  // A library that only lacks its headers is the closest to working.
+  const best = failures.find((failure) => failure.part === "headers") ?? failures[0];
+  throw best as ClangSetupError;
 }
 
 function open(path: string, source: Clang["source"], platform: NodeJS.Platform, root: string): Clang {
@@ -167,12 +187,19 @@ function librariesIn(dir: string): string[] {
   return globSync("libclang*", { cwd: dir })
     .filter((name) => LIBRARY_NAME.test(name))
     .sort()
-    .map((name) => join(dir, name));
+    .map((name) => join(dir, name))
+    // Without this, a link that leads nowhere would end the search.
+    .filter((path) => existsSync(path));
 }
 
 /** A guess for sorting; the library itself says which version it is. */
 function versionFromPath(path: string): number {
-  const match = /libclang-(\d+)/.exec(basename(path)) ?? /llvm[-@]?(\d+)\/lib/.exec(path) ?? /\.so\.(\d\d)/.exec(path);
+  const match =
+    /libclang-(\d+)/.exec(basename(path)) ??
+    /\.so\.(\d\d)/.exec(path) ??
+    /llvm[-@]?(\d+)\/lib/.exec(path) ??
+    // Homebrew's real folder, such as `Cellar/llvm/22.1.2/lib`.
+    /llvm(?:@\d+)?\/(\d+)[^/]*\/lib/.exec(path);
   return Number(match?.[1] ?? 0);
 }
 
