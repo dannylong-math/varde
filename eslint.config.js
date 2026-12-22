@@ -33,6 +33,8 @@ export default defineConfig(
   { files: ["**/*.astro", "**/*.js", "**/*.mjs"], extends: [tseslint.configs.disableTypeChecked] },
   // `expect.stringContaining` and the like are `any`.
   { files: tests, rules: { "@typescript-eslint/no-unsafe-assignment": "off" } },
+  // `const { unwanted, ...rest } = object` is how to leave something out.
+  { rules: { "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true }] } },
   { files: ["scripts/**", "eslint/**", "playground/*.mjs"], languageOptions: { globals: { console: false, process: false, URL: false } } },
 
   // Boundaries. Tests may use what they need.

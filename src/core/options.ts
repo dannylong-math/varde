@@ -41,6 +41,8 @@ const compile = z.strictObject({
   includes: z.array(path).default([]),
   /** Macros to define, as `NAME` or `NAME=value`. Default: none. */
   defines: z.array(z.string().regex(/^[A-Za-z_]\w*(\(.*\))?(=.*)?$/s, "Expected NAME or NAME=value")).default([]),
+  /** Other arguments for Clang, such as `-stdlib=libc++`. Default: none. */
+  arguments: z.array(z.string().min(1)).default([]),
   /**
    * CMake's `compile_commands.json`, to take include folders, defines and the standard from. The settings
    * above are added to it.

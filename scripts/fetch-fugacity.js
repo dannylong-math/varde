@@ -7,8 +7,14 @@ const REPOSITORY = "https://github.com/dannylong-math/fugacity.git";
 export const COMMIT = "5d25e4d0775997d841f0c6d07300703ef94ca2f3";
 export const FUGACITY = fileURLToPath(new URL("../.cache/fugacity", import.meta.url));
 
-/** @param {string[]} args */
-const git = (...args) => execFileSync("git", ["-C", FUGACITY, ...args], { encoding: "utf8" }).trim();
+// In a git hook, these say which repository to work on, and they win over `-C`.
+const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...env } = process.env;
+
+/**
+ * Runs git in the copy of Fugacity.
+ * @param {string[]} args
+ */
+export const git = (...args) => execFileSync("git", ["-C", FUGACITY, ...args], { encoding: "utf8", env }).trim();
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   mkdirSync(FUGACITY, { recursive: true });

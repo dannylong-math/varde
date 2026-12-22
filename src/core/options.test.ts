@@ -21,7 +21,7 @@ describe("parseOptions", () => {
       headers: ["include/a.hpp"],
       docs: [],
       namespaces: ["a"],
-      compile: { includes: [], defines: [] },
+      compile: { includes: [], defines: [], arguments: [] },
       route: "/api",
       include: { undocumented: true, protected: true, private: true, internalNamespaces: ["detail", "impl"] },
       families: { names: true, groups: "auto" },
