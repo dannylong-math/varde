@@ -19,23 +19,19 @@ function log(problems: readonly Problem[]): void {
   else if (run.command !== "build") logProblems(problems, run.options.strict, isCI(process.env), console);
 }
 
-let current: { json: string; hidden: readonly Suppressed[]; site: Site } | null = null;
+/** `from` is the text in the store, or the model of the development server. */
+let current: { from: string | Loaded; hidden: readonly Suppressed[]; site: Site } | null = null;
 const NONE: readonly Suppressed[] = [];
 
 /** Reads the model again only when it has changed, which it does while the development server runs. */
 export async function loadSite(): Promise<Site> {
-  const entry = (await getEntry(COLLECTION, "model")) as { data: { json: string } } | undefined;
-  if (!entry) {
-    throw new Error(
-      `There are no C++ pages to show. Add this to the collections in src/content.config.ts: ` +
-        `${COLLECTION}: defineCollection({ loader: cppLoader() }), with cppLoader from "varde/loader"`,
-    );
-  }
-  const { json } = entry.data;
+  const run = currentRun();
+  // Not from the store: Astro keeps the middleware that it has loaded, and with it the store as it was at that time.
+  const from = (run?.live ? run.loaded : null) ?? await readStore();
   // The store doesn't have their names, so that no server gets them. Guides are checked where the headers are read.
-  const hidden = currentRun()?.loaded?.model.suppressed ?? NONE;
-  if (current?.json === json && current.hidden === hidden) return current.site;
-  const { model, sources } = JSON.parse(json) as Loaded;
+  const hidden = run?.loaded?.model.suppressed ?? NONE;
+  if (current?.from === from && current.hidden === hidden) return current.site;
+  const { model, sources } = typeof from === "string" ? JSON.parse(from) as Loaded : from;
   const site = createSite({
     model,
     base,
@@ -49,8 +45,19 @@ export async function loadSite(): Promise<Site> {
       if (currentRun()?.problems.add("pages", problem) ?? true) log([problem]);
     },
   });
-  current = { json, hidden, site };
+  current = { from, hidden, site };
   return site;
+}
+
+async function readStore(): Promise<string> {
+  const entry = (await getEntry(COLLECTION, "model")) as { data: { json: string } } | undefined;
+  if (!entry) {
+    throw new Error(
+      `There are no C++ pages to show. Add this to the collections in src/content.config.ts: ` +
+        `${COLLECTION}: defineCollection({ loader: cppLoader() }), with cppLoader from "varde/loader"`,
+    );
+  }
+  return entry.data.json;
 }
 
 /** What the middleware has found on a hand-written page. Replaces what it had found there before. */

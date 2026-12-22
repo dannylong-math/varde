@@ -1,9 +1,11 @@
 // Checks the package as users get it: packs it, installs it with npm in empty folders outside the repo, and then
-// runs `varde doctor` and builds sites there, with and without Starlight, all on plain Node.
-import { execFileSync } from "node:child_process";
+// runs `varde doctor`, builds sites there, with and without Starlight, and tries the live preview, all on plain Node.
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -34,6 +36,38 @@ function checkSite(project, base) {
     if (!styles.includes(part)) throw new Error(`The style sheets in ${project} do not contain ${part}`);
   }
   if (/url\(["']?(https?:)?\/\//.test(styles)) throw new Error(`The style sheets in ${project} load something from another server`);
+}
+
+/**
+ * The development server: a change in a header has to reach the page. See test/browser/live.browser.ts for the rest.
+ * @param {string} project
+ */
+async function checkLive(project) {
+  const url = `http://localhost:${Number(process.env["VARDE_TEST_PORT"] ?? 4329) + 20}`;
+  // `--ignore-lock` keeps it in the foreground: see playwright.config.ts.
+  const server = spawn("node", ["node_modules/astro/bin/astro.mjs", "dev", "--port", new URL(url).port, "--ignore-lock"], { cwd: project, stdio: "inherit" });
+  const exit = once(server, "exit");
+  /** @param {string} path @param {string} text */
+  const wait = async (path, text) => {
+    for (const end = Date.now() + 60_000; Date.now() < end; await setTimeout(200)) {
+      if (server.exitCode !== null) throw new Error("The development server has stopped");
+      const found = await globalThis.fetch(url + path).then((response) => response.text(), () => "");
+      if (found.includes(text)) return found;
+    }
+    throw new Error(`${path} does not show "${text}" in the development server`);
+  };
+  try {
+    await wait("/api/orchard/Tree/", "A fruit tree.");
+    const header = join(project, "include/orchard/tree.hpp");
+    writeFileSync(header, readFileSync(header, "utf8").replace("A fruit tree.", "A tree that has been edited."));
+    await wait("/api/orchard/Tree/", "A tree that has been edited.");
+    // What shows errors in the browser.
+    const script = await wait("/@id/astro:scripts/page.js", "notice.js");
+    await wait(/import "([^"]*notice\.js[^"]*)"/.exec(script)?.[1] ?? "/no-notice", "varde:hello");
+  } finally {
+    server.kill();
+    await exit;
+  }
 }
 
 try {
@@ -69,6 +103,10 @@ try {
     if (!guide.includes(part)) throw new Error(`The guide does not contain ${part}`);
   }
   if (guide.includes("data-varde-")) throw new Error("The middleware has not finished the guide");
+  // Nothing of the development server is in a built site.
+  const scripts = globSync("dist/**/*.{js,html}", { cwd: project }).filter((path) => readFileSync(join(project, path), "utf8").includes("varde:notices"));
+  if (scripts.length > 0) throw new Error(`These belong only in the development server: ${JSON.stringify(scripts)}`);
+  await checkLive(project);
 
   delete manifest.dependencies["@astrojs/starlight"];
   const plain = create("plain", ["include", "varde.config.mjs"], {

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { compileArguments, CompileSettingsError, findFiles } from "./compile.ts";
+import { compileArguments, CompileSettingsError, findFiles, patternPlaces } from "./compile.ts";
 
 let root: string;
 
@@ -16,6 +16,18 @@ beforeAll(() => {
 });
 
 afterAll(() => rmSync(root, { recursive: true }));
+
+describe("patternPlaces", () => {
+  it("says where matching files can be, also when there are none yet", () => {
+    const { places, matches } = patternPlaces(["../lib/**/*.hpp", "../lib/*.h", "extra/one.dox"], "/project/docs");
+    expect(places).toEqual(["/project/lib", "/project/docs/extra/one.dox"]);
+    const paths = ["/project/lib/a.hpp", "/project/lib/deep/b.hpp", "/project/lib/c.h", "/project/docs/extra/one.dox"];
+    expect(paths.filter(matches)).toEqual(paths);
+    const others = ["/project/lib/deep/c.h", "/project/lib/a.txt", "/project/library/a.hpp", "/project/docs/extra/two.dox", "/project/a.hpp"];
+    expect(others.filter(matches)).toEqual([]);
+    expect(["/a.hpp", "/deep/b.hpp"].filter(patternPlaces(["/*.hpp"], "/project").matches)).toEqual(["/a.hpp"]);
+  });
+});
 
 describe("findFiles", () => {
   it("returns sorted absolute paths without duplicates", () => {

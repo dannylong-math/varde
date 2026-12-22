@@ -5,10 +5,13 @@ import type { AstroConfig, AstroIntegration } from "astro";
 import { parseOptions } from "../core/options.ts";
 import type { VardeOptions } from "../core/options.ts";
 import { contrastWarnings, resolveTheme, themeCss } from "../core/theme.ts";
+import { examplePaths } from "../load/examples.ts";
 import { resolveFonts } from "./fonts.ts";
 import type { GuideSettings } from "./guides/backlinks.ts";
 import { FORMAT } from "./guides/marks.ts";
 import { cppLinks, PLUGIN } from "./guides/plugin.ts";
+import { Live, REFRESH } from "./live.ts";
+import { createReader } from "./reader.ts";
 import { currentRun, isCI, Problems, startRun } from "./run.ts";
 import type { Run } from "./run.ts";
 import type { Ending } from "./urls.ts";
@@ -59,16 +62,27 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
           problems,
           settings: { base: config.base, route: options.route, ending: endingOf(config) },
           loaded: null,
+          listeners: new Set(),
+          live: null,
           flexible: [],
           guides: [],
           guideSettings: guides ?? null,
           readGuide: async (body, path) => (await import("./guides/files.ts")).readGuide(body, resolve(run.root, path), options.math.guides),
           readExample: async (path) => {
+            run.live?.watchExamples(examplePaths(options, run.root, path));
             const headers = Object.keys(run.loaded?.sources ?? {});
             return (await import("./guides/files.ts")).readExample(path, { options, root: run.root, headers });
           },
           load: async (context) => (await import("./loader.ts")).loadPages(context, run),
         };
+        const previous = currentRun();
+        previous?.live?.close();
+        if (command === "dev") {
+          run.live = new Live(run, createReader(), logger);
+          // Astro restarts for changes that need not be about the headers. They may have errors just then.
+          if (previous?.root === run.root && JSON.stringify(previous.options) === JSON.stringify(options)) run.loaded = previous.loaded;
+          injectScript("page", `import ${importable(fileURLToPath(new URL(`./notice.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url)))};`);
+        }
         startRun(run);
         problems.set("setup", contrastWarnings(theme).map((message) => (
           { rule: "low-contrast", severity: "warning", message, suggestion: null, file: null, line: 0, column: 0 }
@@ -104,6 +118,11 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
         const run = currentRun();
         if (run) run.flexible = routes.filter(({ isPrerendered, type }) => !isPrerendered || type === "redirect").map(({ patternRegex }) => patternRegex);
       },
+      "astro:server:setup": ({ server, refreshContent }) => {
+        // Vite calls this for each server that it makes when it restarts.
+        currentRun()?.live?.attach(server, async () => refreshContent?.(REFRESH));
+      },
+      "astro:server:done": () => currentRun()?.live?.close(),
     },
   };
 }

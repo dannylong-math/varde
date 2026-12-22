@@ -1,6 +1,6 @@
 /** Stage 1 of the pipeline: reads C++ headers into plain data. */
 import { readFileSync, realpathSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import type { ResolvedOptions } from "../core/options.ts";
 import type { RawDiagnostic, RawFile, RawProgram } from "../core/raw.ts";
 import { compileArguments, findFiles } from "./compile.ts";
@@ -11,7 +11,7 @@ import type { Clang } from "./locate.ts";
 import { HeaderFacts } from "./references.ts";
 import { Source } from "./source.ts";
 import { readUnit } from "./unit.ts";
-import type { UnitResult } from "./unit.ts";
+import type { Inclusion, UnitResult } from "./unit.ts";
 
 /** The options that matter for reading. */
 export type ReadOptions = Pick<ResolvedOptions, "headers" | "docs" | "compile"> & Partial<Pick<ResolvedOptions, "libclang">>;
@@ -56,7 +56,7 @@ export function readProgram(
   const docs = findFiles(options.docs, root).filter((path) => !headerPaths.includes(path)).map(load);
 
   const args = compileArguments(options.compile, root, clang.resourceDir);
-  const { decls, unhandled, skipped, diagnostics } = readHeaders(headers, args, root, clang);
+  const { decls, unhandled, skipped, diagnostics, includes } = readHeaders(headers, args, root, clang);
   const order = new Map(headers.map(({ source }, i) => [source.path, i]));
   const files: RawFile[] = [
     ...headers.map(({ path, source }) => ({
@@ -77,6 +77,7 @@ export function readProgram(
     ),
     diagnostics: [...problems, ...diagnostics],
     unhandled,
+    includes: [...new Set(includes.flatMap((inclusion) => includedPlaces(inclusion, args)))].sort(),
   };
 }
 
@@ -94,6 +95,7 @@ function readHeaders(headers: readonly Header[], args: readonly string[], root: 
     unhandled: own((result) => result.unhandled, (kind) => kind.file),
     skipped: new Map(apart.flatMap(({ header, skipped }) => [...skipped].filter(([path]) => path === header.source.path))),
     diagnostics: unique(apart.flatMap(({ diagnostics }) => diagnostics)),
+    includes: apart.flatMap(({ includes }) => includes),
   };
   return countErrors(reading) < countErrors(together) ? reading : together;
 }
@@ -162,12 +164,21 @@ function skippedLines(source: Source, spans: readonly Span[]): RawFile["skipped"
     .filter(({ startLine, endLine }) => startLine <= endLine);
 }
 
+/** The folders in which Clang looks for includes, apart from its own. */
+const includeFolders = (args: readonly string[]): string[] =>
+  args.flatMap((arg, i) => {
+    const option = ["-I", "-isystem", "-iquote", "-idirafter"].find((name) => arg.startsWith(name));
+    return option ? [arg.slice(option.length) || (args[i + 1] as string)] : [];
+  });
+
+/** Where an included file is, or where it could be when it is missing. */
+const includedPlaces = ({ from, name, path }: Inclusion, args: readonly string[]): string[] =>
+  path === null ? [dirname(from), ...includeFolders(args)].map((folder) => resolve(folder, name)) : [resolve(path)];
+
 /** The path below the innermost include folder that the header is in; null when it is in none. */
 function includeName(path: string, args: readonly string[]): string | null {
-  const names = args.flatMap((arg, i) => {
-    const option = ["-I", "-isystem", "-iquote", "-idirafter"].find((name) => arg.startsWith(name));
-    if (!option) return [];
-    const name = relative(arg.slice(option.length) || (args[i + 1] as string), path);
+  const names = includeFolders(args).flatMap((folder) => {
+    const name = relative(folder, path);
     return name.startsWith("..") ? [] : [name.replaceAll(sep, "/")];
   });
   return names.sort((a, b) => a.length - b.length)[0] ?? null;
