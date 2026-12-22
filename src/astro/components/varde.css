@@ -575,7 +575,8 @@
     margin-block-start: 1rem;
   }
 
-  .varde > .varde-context + :is(.varde-symbol, .varde-group-heading) {
+  .varde > .varde-context + :is(.varde-symbol, .varde-group-heading),
+  .varde > .varde-context + .varde-include + .varde-symbol {
     margin-block-start: 2rem;
   }
 
@@ -583,7 +584,9 @@
     margin-block-start: 0;
   }
 
-  .varde-declared > * + * {
+  .varde-declared > * + *,
+  .varde-symbol__body > .varde-include + *,
+  .varde-overload > .varde-include + * {
     margin-block-start: 0.6rem;
   }
 

@@ -12,16 +12,16 @@ interface Props {
 }
 const { site } = Astro.props;
 const parts = fullIndex(site.model);
-const scope = commonScope(site.model, parts.flatMap(({ pages }) => pages));
+const scope = commonScope(site.model, parts.flatMap(({ items }) => items));
 const files = documentedFiles(site.model);
 ---
 
 <div class="varde not-content" data-kind="index">
   {parts.length === 0 && <p>The headers contain nothing to show.</p>}
-  {parts.map(({ id, title, pages }) => (
+  {parts.map(({ id, title, items }) => (
     <Fragment>
       <h2 id={id} class="varde-group-heading">{title}</h2>
-      <SymbolList site={site} items={pages} label={title} scope={scope} />
+      <SymbolList site={site} items={items} label={title} scope={scope} />
     </Fragment>
   ))}
   {files.length > 0 && (

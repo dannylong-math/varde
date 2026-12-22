@@ -10,10 +10,10 @@ interface Props {
   site: Site;
   items: (Page | Symbol)[];
   label: string;
-  /** `a::b::`, to leave out of the names of pages. */
+  /** `a::b::`, to leave out of the full names. Without it, symbols have only their own name. */
   scope?: string;
 }
-const { site, items, label, scope = "" } = Astro.props;
+const { site, items, label, scope } = Astro.props;
 /** A function's page has no comment of its own. */
 const docsOf = (page: Page) =>
   page.docs ??
@@ -21,10 +21,11 @@ const docsOf = (page: Page) =>
     ? page.sections.flatMap(({ symbols }) => symbols).map((id) => site.symbol(id).docs).find((docs) => docs !== null)
     : null) ??
   null;
+const short = (name: string) => (scope !== undefined && name.startsWith(scope) ? name.slice(scope.length) : name);
 const rows = items.map((item) =>
   "path" in item
-    ? { name: isNamed(item) && item.title.startsWith(scope) ? item.title.slice(scope.length) : item.title, isCode: isNamed(item), url: site.urls.page(item.path), docs: docsOf(item) }
-    : { name: item.name + (item.specializationArgs ?? ""), isCode: true, url: site.symbolUrl(item.id), docs: item.docs },
+    ? { name: isNamed(item) ? short(item.title) : item.title, isCode: isNamed(item), url: site.urls.page(item.path), docs: docsOf(item) }
+    : { name: (scope === undefined ? item.name : short(item.qualifiedName)) + (item.specializationArgs ?? ""), isCode: true, url: site.symbolUrl(item.id), docs: item.docs },
 );
 ---
 

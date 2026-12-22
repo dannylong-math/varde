@@ -382,13 +382,15 @@ A trial version of this grammar accepted all 25 different units in Fugacity's co
 
 ### 7.5 Page contents
 
-**Class:** summary, include line, declaration, description, base classes, public members, then protected and private members in a collapsed section, specialisations, backlinks, and a link to the source line.
+**Class:** summary, include line, declaration, description, base classes, public members, then protected and private members in a collapsed section, derived classes, "Operators and friends", specialisations, backlinks, and a link to the source line. "Operators and friends" links to functions that are documented elsewhere but belong to the class: its friends, and free operators with a parameter of its type.
 
 **Concept:** summary, definition with links, the documentation of each requirement, and the list of symbols constrained by it.
 
-**Family or function:** title, description, then one bounded section per function name. Overloads share a section. If only one is documented, it leads and the others are listed as further signatures.
+**Family or function:** title, the namespace, description, the include line, then one bounded section per function name. Overloads share a section. If only one is documented, it leads and the others are listed as further signatures. When the functions come from several headers, each section or overload has an include line of its own.
 
-**Topic (Doxygen group) and namespace:** description and an index of what they contain.
+**Topic (Doxygen group) and namespace:** description and an index of what they contain. What has no page of its own is a section here, with its include line.
+
+**First page and sidebar:** all topics, namespaces, concepts, classes, enums, type aliases, families, functions, constants and macros. An entry without a page of its own leads to its section. A long sidebar leaves out functions, constants and macros first, and a very long first page lists only topics and namespaces.
 
 **Where everything else goes:** each symbol has one place. Members of a class are on its page, and nested classes have pages of their own. A variable, type alias, enum or macro is a section on the page of its family, or else of its first topic, or else of its namespace. Macros without a topic, and whatever else is in no documented namespace, are on a page called "Global scope". Enumerators are in the section of their enum.
 
