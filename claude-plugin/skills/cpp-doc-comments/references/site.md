@@ -55,7 +55,7 @@ one. When only comments may change, propose new regions instead of adding them. 
 
 ## Links in guides
 
-In the Markdown pages of the site, not in headers. This needs the plugin `cppLinks()` in `astro.config.mjs`; without it, leave such links out:
+In the Markdown pages of the site, not in headers. varde adds what this needs to Astro by itself:
 
 ```md
 See [Peng-Robinson](cpp:fugacity::PengRobinson), or `fugacity::EoS`.

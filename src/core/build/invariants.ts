@@ -209,7 +209,7 @@ const isMacroUse = (signature: string, kind: RawDecl["kind"]): boolean =>
 
 /** The two sides of each place where a text has this word. */
 const splits = (text: string, word: string): [string, string][] =>
-  [...text].flatMap((_, at): [string, string][] => (text.startsWith(word, at) ? [[text.slice(0, at), text.slice(at)]] : []));
+  Array.from({ length: text.length }, (_, at) => at).filter((at) => text.startsWith(word, at)).map((at) => [text.slice(0, at), text.slice(at)]);
 
 /** One token may be put together from both sides of another declarator, so this compares characters. */
 function isSubsequence(part: string, text: string): boolean {

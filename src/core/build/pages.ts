@@ -136,7 +136,11 @@ export function planPages(input: PageInput): PagePlan {
   };
   for (const kind of PRECEDENCE) {
     for (const page of drafts.values()) {
-      if (page.kind === kind) paths.set(page, allocator.allocate(joinPath(pathOfScope(page.container), page.name), kind, identityOf(page)));
+      if (page.kind !== kind) continue;
+      const folder = pathOfScope(page.container);
+      // Servers show `f/index.html` for `f/`, which is another page.
+      allocator.reserve(joinPath(folder, "index"));
+      paths.set(page, allocator.allocate(joinPath(folder, page.name), kind, identityOf(page)));
     }
   }
 

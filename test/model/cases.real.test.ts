@@ -439,6 +439,12 @@ void go();
   });
 });
 
+it("no page is called index, which servers show for the folder", () => {
+  const model = modelOf("int index;\nvoid Index();\nnamespace f {\nvoid index();\nstruct a { void index(); };\nnamespace index { struct index {}; }\n}", { namespaces: ["::"] });
+  expect(Object.keys(model.pages).filter((path) => /(?:^|\/)index$/i.test(path))).toEqual([]);
+  expect(Object.keys(model.pages)).toEqual(expect.arrayContaining(["Index-function", "f/index-function", "f/index-namespace", "f/index-namespace/index-class"]));
+});
+
 it("an @name block without members is reported, unless what is in it is hidden", () => {
   const model = modelOf(`#define F_ONLY 1
 /// @name Top

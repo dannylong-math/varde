@@ -41,7 +41,7 @@ it("prints what is wrong, and where", () => {
 
 it("prints the same as JSON", () => {
   expect(json()).toEqual({
-    version: 1, strict: false, failed: false, elsewhere: 0, unknownFiles: [],
+    version: 1, strict: false, failed: false, elsewhere: 0, errorsElsewhere: 0, unknownFiles: [],
     problems: [{
       rule: "unknown-command", severity: "warning", message: "Unknown command @parm", suggestion: "Write @param",
       file: "include/bad.hpp", line: 4, column: 5,
@@ -62,7 +62,7 @@ it("can report on some files only, and still reads the others for links", () => 
   expect(json(["include/good.hpp"])).toMatchObject({ problems: [], elsewhere: 1, unknownFiles: [] });
   expect(json(["link/bad.hpp"])).toMatchObject({ problems: [{ line: 4 }], elsewhere: 0, unknownFiles: [] });
   expect(run(["site/other.hpp"])).toEqual({
-    status: 2, stdout: "No problems found.\nNot shown: 1 problem in other files or in the options.\n",
+    status: 2, stdout: "No problems found in these files.\nNot shown: 1 problem in other files or in the options.\n",
     stderr: "site/other.hpp is not among the `headers` and `docs` of the config\n",
   });
 });

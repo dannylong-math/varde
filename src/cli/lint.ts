@@ -2,7 +2,7 @@
 import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { Model, Problem } from "../core/model.ts";
-import { isFailure, isStrict } from "../core/severity.ts";
+import { isCI, isFailure, isStrict } from "../core/severity.ts";
 import { loadModel } from "../load/load.ts";
 import { loadConfig } from "./config.ts";
 
@@ -18,8 +18,10 @@ export interface LintReport {
    * that is not one of yours, such as a system header. It is null, with line and column 0, for problems with the options. Lines and columns count from 1, columns in UTF-16 units.
    */
   problems: Problem[];
-  /** How many problems there are in other places than the files that were asked for. */
+  /** How many problems there are in other places than the files that were asked for. They don't make the command fail. */
   elsewhere: number;
+  /** How many of those are errors. With one in another header, types can be wrong in this one too. */
+  errorsElsewhere: number;
   /** Files that were asked for, but that are not among `headers` and `docs` of the config. As they were given. */
   unknownFiles: string[];
 }
@@ -36,9 +38,6 @@ export async function lint({ cwd, config, files, env = process.env }: LintOption
   const { options, root } = await loadConfig(cwd, config);
   return report(loadModel(options, root), { cwd, root, files, strict: isStrict(options, isCI(env)) });
 }
-
-/** Most services set `CI` to `true` or `1`. */
-const isCI = ({ CI = "" }: Readonly<Record<string, string | undefined>>): boolean => !["", "0", "false"].includes(CI.toLowerCase());
 
 /** Follows links, so that one file has one name. */
 function realPath(path: string): string {
@@ -57,12 +56,14 @@ export function report(
   const asked = new Set(files.map((file) => realPath(resolve(cwd, file))));
   const isAsked = ({ file }: Problem): boolean => files.length === 0 || (file !== null && asked.has(realPath(resolve(root, file))));
   const show = (file: string): string => (isAbsolute(file) ? file : relative(cwd, resolve(root, file)).replaceAll(sep, "/"));
+  const others = all.filter((problem) => !isAsked(problem));
   const problems = all.filter(isAsked).map((problem) => ({ ...problem, file: problem.file === null ? null : show(problem.file) }));
   return {
     version: 1, strict,
     failed: problems.some((problem) => isFailure(problem, strict)),
     problems,
-    elsewhere: all.length - problems.length,
+    elsewhere: others.length,
+    errorsElsewhere: others.filter(({ severity }) => severity === "error").length,
     unknownFiles: files.filter((file) => !readPaths.has(realPath(resolve(cwd, file)))),
   };
 }
@@ -70,7 +71,7 @@ export function report(
 const count = (number: number, one: string): string => `${number} ${one}${number === 1 ? "" : "s"}`;
 
 /** The report for people. Terminals and editors turn `file:line:column` into a link. */
-export function formatReport({ problems, strict, failed, elsewhere }: LintReport): string {
+export function formatReport({ problems, strict, failed, elsewhere, errorsElsewhere }: LintReport): string {
   const lines = problems.flatMap(({ rule, severity, message, suggestion, file, line, column }) => [
     `${file === null ? "options" : line === 0 ? file : `${file}:${line}:${column}`}  ${severity}  ${rule}`,
     `    ${message.replaceAll("\n", "\n    ")}`,
@@ -79,8 +80,11 @@ export function formatReport({ problems, strict, failed, elsewhere }: LintReport
   ]);
   const errors = problems.filter(({ severity }) => severity === "error").length;
   const parts = [...(errors > 0 ? [count(errors, "error")] : []), ...(problems.length > errors ? [count(problems.length - errors, "warning")] : [])];
-  lines.push(parts.length > 0 ? `${parts.join(" and ")} found.` : "No problems found.");
+  lines.push(parts.length > 0 ? `${parts.join(" and ")} found.` : elsewhere > 0 ? "No problems found in these files." : "No problems found.");
   if (failed && strict && errors === 0) lines.push("Warnings count as errors here, because of the option `strict`.");
-  if (elsewhere > 0) lines.push(`Not shown: ${count(elsewhere, "problem")} in other files or in the options.`);
+  if (elsewhere > 0) {
+    const errors = errorsElsewhere > 0 ? `. ${errorsElsewhere} of them ${errorsElsewhere === 1 ? "is an error" : "are errors"}, which can make this result wrong` : "";
+    lines.push(`Not shown: ${count(elsewhere, "problem")} in other files or in the options${errors}.`);
+  }
   return lines.join("\n");
 }
