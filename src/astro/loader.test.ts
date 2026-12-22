@@ -81,14 +81,14 @@ describe("problems", () => {
 
   it("stop a build in CI with a message that has all of them, after a list of the others", () => {
     const run = runWith("build");
-    run.problems.set("model", [problem("unresolved-link"), problem("math-invalid", { file: "b.hpp" }), problem("param-missing")]);
+    run.problems.set("model", [problem("unresolved-link"), problem("math-invalid", { file: "b.hpp" }), problem("unhandled-declaration")]);
     const log = fakeLog();
     expect(() => finishBuild(run, true, log)).toThrow("varde found 2 problems:\na.hpp:3: About unresolved-link (unresolved-link)\nb.hpp:3: About math-invalid (math-invalid)");
-    expect(log.lines).toEqual(["warn a.hpp:3: About param-missing (param-missing)"]);
+    expect(log.lines).toEqual(["warn a.hpp:3: About unhandled-declaration (unhandled-declaration)"]);
     const local = fakeLog();
     finishBuild(run, false, local);
     expect(local.lines).toHaveLength(3);
-    run.problems.set("check", [problem("invariant")]);
+    run.problems.set("check", [problem("invariant", { severity: "error" })]);
     expect(() => finishBuild(run, false, log)).toThrow(/found 1 problem:[^]*mistakes in varde/);
   });
 

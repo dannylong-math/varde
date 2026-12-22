@@ -136,8 +136,8 @@ export const optionsSchema = z.strictObject({
   lint: lint.prefault({}),
   theme: theme.prefault({}),
   /**
-   * When problems stop `astro build`: only in CI, always or never. Only those with which a page would be wrong count;
-   * advice is printed. The development server never stops. Default: `ci`.
+   * When warnings also stop `astro build`: only in CI, always or never. Errors always do. Using declarations and what
+   * is not about the headers, such as low contrast, are only listed. The development server never stops. Default: `ci`.
    */
   strict: z.enum(["ci", "always", "never"]).default("ci"),
   /**

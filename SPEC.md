@@ -194,7 +194,7 @@ export const collections = {
 ```
 
 - Without Starlight, `varde(options)` from `varde/astro` in `integrations` makes the same pages. `varde(options, { layout: "src/layouts/Api.astro" })` puts them in the site's own layout.
-- `strict` decides whether problems stop a build: in CI by default, never locally. Only what makes a page wrong or incomplete stops it: errors of Clang, broken links, formulas, commands and blocks, missing snippets, and parameters that do not exist. Everything else is advice and only listed. A broken rule of section 11.4 is a mistake in this tool and also stops local builds, unless `strict` is `"never"`.
+- An error always stops a build: the result can't be trusted. A warning does so in strict mode: in CI by default, always or never. Using declarations, low contrast and missing links to the source are only listed. A broken rule of section 11.4 is an error, and a mistake in this tool.
 - In Starlight's sidebar, the API comes last, or where the site's own sidebar has a link to `route`. Topics come first, then the rest by namespace.
 - All options are validated at startup, and an unknown option is an error.
 - **`compile` is new compared with Doxygen.** Clang needs the same include paths and defines as your compiler. Instead of listing them, you can point to CMake's `compile_commands.json`.

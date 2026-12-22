@@ -203,9 +203,9 @@ export const FAULTS = [
   },
   {
     name: "let a build in CI pass with a broken link",
-    file: "src/core/strict.ts",
-    from: '  "unresolved-link", "param-mismatch",',
-    to: '  "param-mismatch",',
+    file: "src/core/severity.ts",
+    from: 'new Set(["unhandled-declaration",',
+    to: 'new Set(["unresolved-link", "unhandled-declaration",',
   },
   {
     name: "list the problems but never stop",

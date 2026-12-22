@@ -1,6 +1,7 @@
 /** The end of a build: the check of the finished pages, and one list of all problems. */
 import type { Problem } from "../core/model.ts";
-import { formatProblem, stopsBuild } from "../core/strict.ts";
+import { formatProblem } from "../core/format.ts";
+import { isFailure, isStrict } from "../core/severity.ts";
 import { checkOutput } from "./check/check.ts";
 import { readOutput } from "./check/output.ts";
 import type { Loaded } from "./loader.ts";
@@ -20,10 +21,10 @@ export function checkBuild(folder: string, { model }: Loaded, { base, route, end
 /** Lists all problems, and throws if one of them stops the build. That message has only those. */
 export function finishBuild({ problems, options }: Run, ci: boolean, logger: Log): void {
   const all = problems.all();
-  const serious = all.filter((problem) => stopsBuild(problem, options.strict, ci));
+  const serious = all.filter((problem) => isFailure(problem, isStrict(options, ci)));
   logProblems(all.filter((problem) => !serious.includes(problem)), options.strict, ci, logger);
   if (serious.length === 0) return;
   const count = `${serious.length} ${serious.length === 1 ? "problem" : "problems"}`;
-  const own = serious.some(({ rule }) => rule === "invariant") ? "\nThose with (invariant) are mistakes in varde. Please report them; until then, `strict: \"never\"` lets the build pass." : "";
+  const own = serious.some(({ rule }) => rule === "invariant") ? "\nThose with (invariant) are mistakes in varde. Please report them." : "";
   throw new Error(`varde found ${count}:\n${serious.map(formatProblem).join("\n")}${own}`);
 }

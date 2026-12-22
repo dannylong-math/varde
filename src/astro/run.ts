@@ -6,7 +6,8 @@
  */
 import type { Problem } from "../core/model.ts";
 import type { ResolvedOptions } from "../core/options.ts";
-import { formatProblem, stopsBuild } from "../core/strict.ts";
+import { formatProblem } from "../core/format.ts";
+import { isFailure, isStrict } from "../core/severity.ts";
 import type { Loaded } from "./loader.ts";
 import type { Ending } from "./urls.ts";
 
@@ -90,7 +91,7 @@ export const isCI = (env: Record<string, string | undefined>): boolean => ![unde
 /** Writes problems to the log. Those that stop a build are errors. */
 export function logProblems(problems: readonly Problem[], strict: ResolvedOptions["strict"], ci: boolean, logger: Log): void {
   for (const problem of problems) {
-    if (stopsBuild(problem, strict, ci)) logger.error(formatProblem(problem));
+    if (isFailure(problem, isStrict({ strict }, ci))) logger.error(formatProblem(problem));
     else logger.warn(formatProblem(problem));
   }
 }

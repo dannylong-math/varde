@@ -19,6 +19,7 @@ struct Tree {
   double height;
 };
 /// Cuts a tree, like @ref Tree.
+/// @param tree The tree.
 void cut(Tree& tree);
 }
 `;
@@ -40,7 +41,7 @@ it("links each function to its line in the source", () => {
   const { build } = start(`{ integrations: [varde({ ${OPTIONS}, repo: "https://github.com/a/b", ref: "v1" })] }`, { "include/a.hpp": HEADER, ".git/HEAD": "" });
   const { status, output, read } = build();
   expect(status, output).toBe(0);
-  expect(read("api/lib/cut/index.html")).toContain('href="https://github.com/a/b/blob/v1/include/a.hpp#L10"');
+  expect(read("api/lib/cut/index.html")).toContain('href="https://github.com/a/b/blob/v1/include/a.hpp#L11"');
   expect(read("api/lib/Tree/index.html")).toContain('href="https://github.com/a/b/blob/v1/include/a.hpp#L5"');
 });
 
@@ -88,12 +89,20 @@ it("lists all mistakes in the comments with their places, and stops a build only
   expect(local.output.match(/Bush matches nothing/g)).toHaveLength(1);
 });
 
-it("never stops a build because of advice", () => {
-  const advice = HEADER.replace("void cut(", "/// @param saw The saw.\nvoid saw(int saw, int speed);\nstruct Saw : Tree { using Tree::height; };\nvoid cut(");
-  const { build } = start(`{ integrations: [varde({ ${OPTIONS}, strict: "always", theme: { colors: { light: { accent: "#eeeeee" } } } })] }`, { "include/a.hpp": advice });
+it("never stops a build because of code or colours that need not be wrong", () => {
+  const { build } = start(`{ integrations: [varde({ ${OPTIONS}, strict: "always", theme: { colors: { light: { accent: "#eeeeee" } } } })] }`, {
+    "include/a.hpp": HEADER.replace("/// Cuts", "/// A saw.\nstruct Saw : Tree { using Tree::height; };\n/// Cuts"),
+  });
   const { status, output } = build({ CI: "true" });
   expect(status, output).toBe(0);
-  for (const rule of ["param-missing", "unhandled-declaration", "low-contrast"]) expect(output).toContain(`(${rule})`);
+  for (const rule of ["unhandled-declaration", "low-contrast"]) expect(output).toContain(`(${rule})`);
+});
+
+it("stops everywhere because of an error, also when `strict` is off", () => {
+  const { build } = start(`{ integrations: [varde({ ${OPTIONS}, strict: "never" })] }`, { "include/a.hpp": HEADER.replace("Tree& tree", "Tre& tree") });
+  const { status, output } = build();
+  expect(status).not.toBe(0);
+  expect(output).toMatch(/include\/a\.hpp:11: .*\(clang-error\)/);
 });
 
 it("does not show the pages of the last build when the headers can't be read", () => {

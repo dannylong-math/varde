@@ -1,7 +1,7 @@
 /** The site that the pages show: what the loader has read, with the settings of the integration. Vite loads this file. */
 import { getEntry } from "astro:content";
 import { base, ending, macros, route } from "virtual:varde/config";
-import { formatProblem } from "../core/strict.ts";
+import { formatProblem } from "../core/format.ts";
 import { COLLECTION } from "./collection.ts";
 import type { Loaded } from "./loader.ts";
 import { currentRun, isCI, logProblems } from "./run.ts";
