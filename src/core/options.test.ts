@@ -59,38 +59,58 @@ describe("parseOptions", () => {
 
   it("accepts :: for the global namespace, but not in front of a name", () => {
     expect(parseOptions({ ...minimal, namespaces: ["::"] }).namespaces).toEqual(["::"]);
-    expect(mistake({ namespaces: ["::a"] })).toContain("namespaces");
+    expect(mistake({ namespaces: ["::a"] })).toContain("`namespaces[0]`");
   });
 
   it.each([
-    [{ header: [] }, "header"],
-    [{ compile: { define: [] } }, "define"],
-    [{ include: { privat: true } }, "privat"],
-    [{ theme: { colors: { light: { accents: "red" } } } }, "accents"],
-  ])("rejects an unknown option: %j", (changes, name) => {
-    expect(mistake(changes)).toContain(`"${name}"`);
+    [{ header: [] }, "`header` is not an option. Did you mean `headers`?"],
+    [{ Strikt: "ci" }, "`Strikt` is not an option. Did you mean `strict`?"],
+    [{ compile: { define: [] } }, "`compile.define` is not an option. Did you mean `compile.defines`?"],
+    [{ include: { privat: true } }, "`include.privat` is not an option. Did you mean `include.private`?"],
+    [{ theme: { colors: { light: { accents: "red" } } } }, "`theme.colors.light.accents` is not an option. Did you mean `theme.colors.light.accent`?"],
+    // In the wrong place.
+    [{ includes: [] }, "`includes` is not an option. Did you mean `compile.includes`?"],
+    [{ preset: "slate" }, "`preset` is not an option. Did you mean `theme.preset`?"],
+    [{ colour: "red" }, "`colour` is not an option"],
+  ])("rejects an unknown option: %j", (changes, line) => {
+    expect(mistake(changes)).toBe(`Invalid varde options:\n- ${line}`);
   });
 
   it.each([
-    [{ headers: [] }, "headers"],
-    [{ namespaces: [] }, "namespaces"],
-    [{ namespaces: ["a::"] }, "namespaces"],
-    [{ theme: { colors: { light: { accent: "red; } body { color: red" } } } }, "theme.colors.light.accent"],
-    [{ compile: { std: "23" } }, "compile.std"],
-    [{ compile: { defines: ["-DX"] } }, "compile.defines"],
-    [{ route: "api" }, "route"],
-    [{ route: "/api/" }, "route"],
-    [{ repo: "github.com/a/b" }, "repo"],
-    [{ strict: true }, "strict"],
-    [{ theme: { width: "46" } }, "theme.width"],
-  ])("rejects a wrong value and says where: %j", (changes, where) => {
-    expect(mistake(changes)).toContain(`at ${where}`);
+    [{ headers: undefined }, "`headers` is missing"],
+    [{ headers: [] }, "`headers` is empty"],
+    [{ headers: "a.hpp" }, '`headers` is "a.hpp", but has to be a list'],
+    [{ headers: ["a.hpp", 3] }, "`headers[1]` is 3, but has to be text in quotes"],
+    [{ namespaces: [] }, "`namespaces` is empty"],
+    [{ namespaces: ["a::"] }, '`namespaces[0]` is "a::". Expected a name such as a::b, or ::'],
+    [{ theme: { colors: { light: { accent: "red; } body { color: red" } } } }, '`theme.colors.light.accent` is "red; } body { color: red". Expected a CSS colour such as #8c2f1b'],
+    [{ compile: { std: "23" } }, '`compile.std` is "23". Expected a standard such as c++23'],
+    [{ compile: { defines: ["-DX"] } }, '`compile.defines[0]` is "-DX". Expected NAME or NAME=value'],
+    [{ route: "api" }, '`route` is "api". Expected a path such as /api'],
+    [{ route: "/api/" }, '`route` is "/api/". Expected a path such as /api'],
+    [{ repo: "github.com/a/b" }, '`repo` is "github.com/a/b". Expected an address such as https://github.com/me/library'],
+    [{ strict: true }, '`strict` is true, but has to be "ci", "always" or "never"'],
+    [{ include: { private: "no" } }, '`include.private` is "no", but has to be true or false'],
+    [{ compile: { std: ["c++23"] } }, '`compile.std` is ["c++23"], but has to be text in quotes'],
+    [{ families: { groups: 3 } }, '`families.groups` is 3, but has to be "auto", "off" or a list'],
+    [{ theme: { width: "46" } }, '`theme.width` is "46". Expected a CSS length such as 46rem'],
+  ])("rejects a wrong value and says where: %j", (changes, line) => {
+    expect(mistake(changes)).toBe(`Invalid varde options:\n- ${line}`);
+  });
+
+  it("does not call an option missing whose name is misspelled", () => {
+    expect(mistake({ headers: undefined, headrs: ["a.hpp"] })).toBe("Invalid varde options:\n- `headrs` is not an option. Did you mean `headers`?");
+  });
+
+  it("does not need an object to explain what is wrong", () => {
+    expect(() => parseOptions(undefined)).toThrow("The argument is undefined, but has to be an object");
+    expect(() => parseOptions(["a.hpp"])).toThrow('The argument is ["a.hpp"], but has to be an object');
   });
 
   it("reports all mistakes at once", () => {
     const message = mistake({ strict: "yes", route: "api" });
-    expect(message).toContain("at strict");
-    expect(message).toContain("at route");
+    expect(message).toContain("- `strict` is");
+    expect(message).toContain("- `route` is");
   });
 });
 

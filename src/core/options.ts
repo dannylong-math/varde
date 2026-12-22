@@ -28,6 +28,7 @@
  * Relative paths are relative to the folder of the config file, which is also Astro's project root.
  */
 import { z } from "zod";
+import { explainOptions } from "./option-errors.ts";
 
 const path = z.string().min(1);
 /** A CSS colour. What would end the CSS declaration is refused here, before it can break the whole style sheet. */
@@ -131,7 +132,7 @@ export const optionsSchema = z.strictObject({
   /** Where the API pages are, below Astro's `base`. Default: `/api`. */
   route: z.string().regex(/^(\/[\w.~-]+)+$/, "Expected a path such as /api").default("/api"),
   /** Web address of the repository, for links to the source. Default: no such links. */
-  repo: z.url({ protocol: /^https?$/ }).optional(),
+  repo: z.url({ protocol: /^https?$/, error: "Expected an address such as https://github.com/me/library" }).optional(),
   /** Branch, tag or commit that these links lead to. Default: the commit that is checked out. */
   ref: z.string().regex(/^[^\s?#]+$/, "Expected a branch, tag or commit").optional(),
   include: include.prefault({}),
@@ -165,7 +166,7 @@ export class OptionsError extends Error {
 /** Checks the options and fills in the defaults. Throws an `OptionsError` that lists every mistake. */
 export function parseOptions(input: unknown): ResolvedOptions {
   const result = optionsSchema.safeParse(input);
-  if (!result.success) throw new OptionsError(`Invalid varde options:\n${z.prettifyError(result.error)}`);
+  if (!result.success) throw new OptionsError(`Invalid varde options:\n${explainOptions(result.error, optionsSchema, input).map((line) => `- ${line}`).join("\n")}`);
   return result.data;
 }
 
