@@ -1,6 +1,9 @@
-/** Builds small sites with Astro in a temporary folder, from the source of varde and not from `dist`. */
-import { spawnSync } from "node:child_process";
+/** Builds small sites with Astro, or starts its development server, in a temporary folder, from the source of varde and not from `dist`. */
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,9 +17,21 @@ export interface Built {
   read: (path: string) => string | null;
 }
 
+export interface DevServer {
+  /** Without a slash at the end. */
+  url: string;
+  pid: number;
+  /** What it has printed so far, without colours. */
+  output: () => string;
+  stop: () => Promise<void>;
+}
+
 export interface Project {
+  folder: string;
   write: (files: Record<string, string>) => void;
   build: (env?: Record<string, string>) => Built;
+  /** Returns when it answers. */
+  dev: () => Promise<DevServer>;
   delete: () => void;
 }
 
@@ -31,8 +46,17 @@ export const collections = {
 };
 `;
 
-/** @param config The argument of `defineConfig`, in which `varde`, `cppDocs` and `starlight` can be used. */
-export function createProject(config: string, files: Record<string, string>): Project {
+/** Playwright runs several tests at once, so each server gets a port that nothing uses. */
+async function freePort(): Promise<number> {
+  const server = createServer().listen(0);
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  server.close();
+  return port;
+}
+
+/** @param config The argument of `defineConfig`, in which `varde`, `cppDocs` and `starlight` can be used. @param imports More lines for the top of that file. */
+export function createProject(config: string, files: Record<string, string>, imports = ""): Project {
   // Inside the repository, for its `node_modules`.
   const parent = join(root, "test/site/tmp");
   mkdirSync(parent, { recursive: true });
@@ -50,6 +74,7 @@ export function createProject(config: string, files: Record<string, string>): Pr
 import starlight from "@astrojs/starlight";
 import { varde } from ${JSON.stringify(join(root, "src/astro/index.ts"))};
 import { cppDocs } from ${JSON.stringify(join(root, "src/starlight/index.ts"))};
+${imports}
 const site = ${config};
 // Its default is inside node_modules, which all projects share.
 export default { site: "https://varde.example", cacheDir: "./.cache", ...site };
@@ -57,16 +82,41 @@ export default { site: "https://varde.example", cacheDir: "./.cache", ...site };
     "src/content.config.ts": CONTENT,
     ...files,
   });
+  const { CI: _ci, VITEST: _vitest, NODE_ENV: _env, ...outer } = process.env;
+  const environment = { ...outer, NO_COLOR: "1", FORCE_COLOR: "0", ASTRO_TELEMETRY_DISABLED: "1" };
+  const astro = join(root, "node_modules/astro/bin/astro.mjs");
+  // eslint-disable-next-line no-control-regex
+  const plain = (text: string): string => text.replace(/\u001b\[\d+m/g, "");
   return {
+    folder,
     write,
-    build(env = {}) {
-      const { CI: _ci, VITEST: _vitest, NODE_ENV: _env, ...outer } = process.env;
-      const { status, stdout, stderr } = spawnSync("node", [join(root, "node_modules/astro/bin/astro.mjs"), "build"], {
-        cwd: folder, encoding: "utf8", env: { ...outer, NO_COLOR: "1", FORCE_COLOR: "0", ASTRO_TELEMETRY_DISABLED: "1", ...env },
-      });
+    async dev() {
+      const port = await freePort();
+      // `--ignore-lock` also keeps it in the foreground when an AI agent runs the tests: see playwright.config.ts.
+      const server = spawn("node", [astro, "dev", "--port", String(port), "--ignore-lock"], { cwd: folder, env: environment, stdio: ["ignore", "pipe", "pipe"] });
+      let output = "";
+      server.stdout.on("data", (data: Buffer) => (output += data.toString()));
+      server.stderr.on("data", (data: Buffer) => (output += data.toString()));
+      const exit = once(server, "exit");
+      const url = `http://localhost:${port}`;
+      while (!(await fetch(url).then(() => true, () => false))) {
+        if (server.exitCode !== null) throw new Error(`The development server has stopped:\n${plain(output)}`);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
       return {
-        // eslint-disable-next-line no-control-regex
-        status, output: (stdout + stderr).replace(/\u001b\[\d+m/g, ""),
+        url,
+        pid: server.pid as number,
+        output: () => plain(output),
+        async stop() {
+          server.kill();
+          await exit;
+        },
+      };
+    },
+    build(env = {}) {
+      const { status, stdout, stderr } = spawnSync("node", [astro, "build"], { cwd: folder, encoding: "utf8", env: { ...environment, ...env } });
+      return {
+        status, output: plain(stdout + stderr),
         read: (path) => (existsSync(join(folder, "dist", path)) ? readFileSync(join(folder, "dist", path), "utf8") : null),
       };
     },

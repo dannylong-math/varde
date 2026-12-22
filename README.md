@@ -5,7 +5,7 @@ varde reads C++ headers and their documentation comments with Clang, and turns t
 one theme. Comments keep Doxygen's syntax, but Doxygen itself is not needed.
 
 **Status: early development.** The API pages work, with and without Starlight, including the sidebar and search.
-Links from hand-written pages to the API, live preview and the linter are still to come. [SPEC.md](SPEC.md) has the plan; section 13 lists the
+Live preview works too. Links from hand-written pages to the API and the linter are still to come. [SPEC.md](SPEC.md) has the plan; section 13 lists the
 checkpoints. varde is not on npm.
 
 ## Setup
@@ -50,6 +50,22 @@ Use `bun run test`, never `bun test`, which starts Bun's own test runner.
 `astro.config.mjs` gets the plugin, `cppDocs(options)` from `varde/starlight` or without Starlight `varde(options)`
 from `varde/astro`. `src/content.config.ts` gets the collection `cpp: defineCollection({ loader: cppLoader() })`,
 with `cppLoader` from `varde/loader`. The [demo site](playground) has both.
+
+## Live preview
+
+While `astro dev` runs, saving a header updates the pages that are open, sidebar and index included, and they stay
+where they were scrolled to. With Fugacity's 18 headers that takes about 1.3 seconds, of which Clang needs one.
+
+- **What counts as a change:** the files that `headers` and `docs` match, also new, renamed and deleted ones, the
+  headers that they include, example files for `@snippet`, and `compile_commands.json`.
+- **Broken code** gives an incomplete picture, so it does not replace the pages. A notice in the corner of each page
+  and the terminal show the errors, and both the notice and the old pages go with the next good save.
+- **Errors that were there at the start** don't matter: the pages are shown as well as they can be, and only an error
+  that is new holds changes back. To see the pages in spite of one, start the server again.
+- **Other options** in `varde.config.mjs` need a restart of `astro dev`, and the notice says so. Astro restarts by
+  itself for `astro.config.mjs`.
+
+The headers are read in a process of their own, so that the server keeps answering, and survives if libclang crashes.
 
 ## Options
 

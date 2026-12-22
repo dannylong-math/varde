@@ -13,7 +13,7 @@ const problem = (rule: RuleName, extra: Partial<Problem> = {}): Problem =>
   ({ rule, severity: "warning", message: `About ${rule}`, suggestion: null, file: "a.hpp", line: 3, column: 1, ...extra });
 const runWith = (command: Run["command"], strict: "ci" | "always" | "never" = "ci"): Run => ({
   options: parseOptions({ headers: ["a.hpp"], namespaces: ["a"], strict }), root: "/", command, problems: new Problems(),
-  settings: { base: "/", route: "/api", ending: "/" }, loaded: null, load: vi.fn(),
+  settings: { base: "/", route: "/api", ending: "/" }, loaded: null, listeners: new Set(), live: null, load: vi.fn(),
 });
 const read = () => ({ model: { ...demoModel, problems: [problem("param-missing")] }, sources: {} });
 const fail = () => {
@@ -23,33 +23,25 @@ beforeEach(() => void vi.stubEnv("CI", ""));
 afterEach(() => void vi.unstubAllEnvs());
 
 describe("the loader", () => {
-  it("stores the whole model as text, and hands on its problems", () => {
+  it("stores the whole model as text, and hands on its problems", async () => {
     const context = fakeContext();
-    const run = runWith("dev");
-    loadPages(context, run, read);
+    const run = runWith("sync");
+    await loadPages(context, run, read);
     expect(JSON.parse(String(context.entries.get(ENTRY)?.data["json"]))).toEqual(JSON.parse(JSON.stringify(read())));
     expect(run.loaded?.model.pages).toBe(demoModel.pages);
     expect(run.problems.all()).toEqual([problem("param-missing")]);
     expect(context.logger.lines).toEqual(["warn a.hpp:3: About param-missing (param-missing)", expect.stringMatching(/^info Read \d+ pages/)]);
   });
 
-  it("keeps the old pages in the development server when reading fails halfway", () => {
+  it("stops a build when reading fails, although Astro still has the pages of the last one", async () => {
     const context = fakeContext();
-    loadPages(context, runWith("dev"), read);
-    const before = context.entries.get(ENTRY);
-    loadPages(context, runWith("dev"), fail);
-    expect(context.entries.get(ENTRY)).toBe(before);
-    expect(context.set).toHaveBeenCalledTimes(1);
-    expect(context.logger.lines.at(-1)).toMatch(/^error .*still the old ones.*expected ';'/);
-  });
-
-  it("stops a build when reading fails, although Astro still has the pages of the last one", () => {
-    const context = fakeContext();
-    loadPages(context, runWith("build"), read);
+    await loadPages(context, runWith("build"), read);
     // The problems come at the end of a build.
     expect(context.logger.lines).toHaveLength(1);
-    expect(() => loadPages(context, runWith("build"), fail)).toThrow("expected ';'");
-    expect(() => loadPages(fakeContext(), runWith("dev"), fail)).toThrow("expected ';'");
+    const before = context.entries.get(ENTRY);
+    await expect(loadPages(context, runWith("build"), fail)).rejects.toThrow("expected ';'");
+    expect(context.entries.get(ENTRY)).toBe(before);
+    expect(context.set).toHaveBeenCalledTimes(1);
   });
 
   it("is started by the collection of the site, which needs the integration", async () => {

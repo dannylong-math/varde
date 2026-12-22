@@ -6,6 +6,8 @@ import { parseOptions } from "../core/options.ts";
 import type { VardeOptions } from "../core/options.ts";
 import { contrastWarnings, resolveTheme, themeCss } from "../core/theme.ts";
 import { resolveFonts } from "./fonts.ts";
+import { Live, REFRESH } from "./live.ts";
+import { createReader } from "./reader.ts";
 import { currentRun, isCI, Problems, startRun } from "./run.ts";
 import type { Run } from "./run.ts";
 import type { Ending } from "./urls.ts";
@@ -35,7 +37,7 @@ export function varde(input: VardeOptions, { layout }: SiteSettings = {}): Astro
   return {
     name: "varde",
     hooks: {
-      "astro:config:setup": ({ config, command, updateConfig, createCodegenDir, injectRoute }) => {
+      "astro:config:setup": ({ config, command, updateConfig, createCodegenDir, injectRoute, injectScript, logger }) => {
         const theme = resolveTheme(options.theme);
         const fonts = resolveFonts(theme.fonts, fileURLToPath(new URL("package.json", config.root)));
         // A real file, which people can also look at to see which variables there are.
@@ -51,8 +53,18 @@ export function varde(input: VardeOptions, { layout }: SiteSettings = {}): Astro
           problems,
           settings: { base: config.base, route: options.route, ending: endingOf(config) },
           loaded: null,
+          listeners: new Set(),
+          live: null,
           load: async (context) => (await import("./loader.ts")).loadPages(context, run),
         };
+        const previous = currentRun();
+        previous?.live?.close();
+        if (command === "dev") {
+          run.live = new Live(run, createReader(), logger);
+          // Astro restarts for changes that need not be about the headers. They may have errors just then.
+          if (previous?.root === run.root && JSON.stringify(previous.options) === JSON.stringify(options)) run.loaded = previous.loaded;
+          injectScript("page", `import ${importable(fileURLToPath(new URL(`./notice.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url)))};`);
+        }
         startRun(run);
         problems.set("setup", contrastWarnings(theme).map((message) => (
           { rule: "low-contrast", severity: "warning", message, suggestion: null, file: null, line: 0, column: 0 }
@@ -73,6 +85,11 @@ export function varde(input: VardeOptions, { layout }: SiteSettings = {}): Astro
         updateConfig({ vite: { plugins: [virtualModules(modules)] } });
         injectRoute({ pattern: `${options.route}/[...path]`, entrypoint: new URL("./Route.astro", import.meta.url) });
       },
+      "astro:server:setup": ({ server, refreshContent }) => {
+        // Vite calls this for each server that it makes when it restarts.
+        currentRun()?.live?.attach(server, async () => refreshContent?.(REFRESH));
+      },
+      "astro:server:done": () => currentRun()?.live?.close(),
       "astro:build:done": async ({ dir, logger }) => {
         const run = currentRun();
         if (!run?.loaded) throw new Error('The C++ pages have no content. Add `cpp: defineCollection({ loader: cppLoader() })` to src/content.config.ts, with cppLoader from "varde/loader"');

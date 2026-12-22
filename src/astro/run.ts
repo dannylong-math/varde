@@ -8,6 +8,7 @@ import type { Problem } from "../core/model.ts";
 import type { ResolvedOptions } from "../core/options.ts";
 import { formatProblem } from "../core/format.ts";
 import { isFailure, isStrict } from "../core/severity.ts";
+import type { Live } from "./live.ts";
 import type { Loaded } from "./loader.ts";
 import type { Ending } from "./urls.ts";
 
@@ -55,6 +56,10 @@ export interface Run {
   settings: { base: string; route: string; ending: Ending };
   /** What the pages are made from, once it has been read. */
   loaded: Loaded | null;
+  /** Called with each new model. See `onModelChange`. */
+  listeners: Set<(loaded: Loaded) => void>;
+  /** Follows the files while the development server runs. Null in builds. */
+  live: Live | null;
   /** Reads the headers again. In here, so that Vite never sees the code that calls libclang. */
   load: (context: LoadContext) => Promise<void>;
 }
@@ -67,6 +72,8 @@ export interface LoadContext {
   };
   logger: Log;
   generateDigest: (data: string) => string;
+  /** What `refreshContent` was called with. */
+  refreshContextData?: Record<string, unknown> | undefined;
 }
 
 export interface Log {
@@ -84,6 +91,25 @@ export function startRun(run: Run): void {
 
 /** Undefined where the pages are rendered in another process, as with some adapters. */
 export const currentRun = (): Run | undefined => shared[KEY];
+
+/**
+ * The one place where a new model takes effect: the pages are made from it from now on. Astro stores it right after
+ * this, and then reloads the pages that are open.
+ */
+export function showModel(run: Run, loaded: Loaded): void {
+  run.loaded = loaded;
+  run.problems.set("model", loaded.model.problems);
+  for (const listener of run.listeners) listener(loaded);
+}
+
+/**
+ * Calls `listener` with each new model: the first, and in the development server each one that differs from the one
+ * before. What is computed from the model and kept has to be computed again then. Returns what ends that.
+ */
+export function onModelChange(run: Run, listener: (loaded: Loaded) => void): () => void {
+  run.listeners.add(listener);
+  return () => void run.listeners.delete(listener);
+}
 
 /** CI services set `CI`, usually to `true`. */
 export const isCI = (env: Record<string, string | undefined>): boolean => ![undefined, "", "0", "false"].includes(env["CI"]);

@@ -9,7 +9,7 @@ C++ documentation tool for Astro. `SPEC.md` is the source of truth; section numb
 - `bun run test`: Vitest unit tests on Node. **Never `bun test`**, which starts Bun's own runner.
 - `bun run test:real`: tests that need libclang, Doxygen 1.18.0 and the pinned Fugacity.
 - `bun run test:coverage`: both, with the 100% rule. One file: `bunx vitest run src/clang/ffi.real.test.ts`.
-- `bun run test:browser`: builds the playground, the demo of `test/model` and Fugacity's site (`test/fugacity`) with each preset, then Playwright. Needs `bun run fugacity`. `VARDE_TEST_PORT` changes the ports.
+- `bun run test:browser`: builds the playground, the demo of `test/model` and Fugacity's site (`test/fugacity`) with each preset, then Playwright. The tests of the live preview need no build: `VARDE_TEST_SITES=none bunx playwright test live.browser`. Needs `bun run fugacity`. `VARDE_TEST_PORT` changes the ports.
 - `bun run demo`: development server for that demo (`test/demo`), to work on the components without libclang.
 - `bun run fugacity:build [name]`: only Fugacity's sites, or one of `test/fugacity/sites.js`.
 - `bun run test:faults [words]`: puts each fault of `test/faults.js` into a temporary copy and requires a test to fail. When code that a fault changes has moved, update the fault.
@@ -45,6 +45,7 @@ Node can strip, and import with `.ts` extensions.
 - Source offsets are UTF-16 indexes into the file text. libclang reports UTF-8 bytes; `src/clang` converts.
 - Components contain no literal colours or font names, only CSS variables.
 - Every generated link goes through the one function that adds `base`: `src/astro/urls.ts`.
+- Everything that computes something from the model and keeps it listens to `onModelChange` in `src/astro/run.ts`: the development server replaces the model while it runs. In it, `src/astro/live.ts` decides what is shown, and `reader.ts` reads in another process.
 - `src/astro/check` compares the finished HTML of every build with the model. New content on a page must be known to it, and what it finds is a mistake in varde.
 - Astro 7 renders Markdown with Sätteri: write Sätteri plugins, not remark or rehype plugins. It also removes spaces between inline elements by default, which would corrupt signatures.
 - Look up Astro 7, Starlight and Sätteri in the installed package source or official docs, not from memory.

@@ -6,13 +6,14 @@
  * @property {string} file The file to change.
  * @property {string} from Text that this file contains exactly once.
  * @property {string} to What to put there.
- * @property {{ site: string, tests: string }} [browser] For what only a browser can see: the site to build, and a
- *   pattern for the names of the tests to run. Without it, everything that Vitest runs.
+ * @property {{ site: string | null, tests: string }} [browser] For what only a browser can see: the site to build, if
+ *   the tests don't start their own, and a pattern for the names of the tests to run. Without it, everything that Vitest runs.
  */
 
 const DEMO = { site: "demo-article", tests: "article, (phone|laptop), light" };
 const SIDEBAR = { site: "fugacity-article", tests: "Fugacity article, laptop the menu" };
 const SEARCH = { site: "fugacity-article", tests: "the search article: (Nasa7::SpeciesInput|calc_pressure)$" };
+const LIVE = { site: null, tests: "live\\.browser.* (a symbol is edited|broken code leaves|a restart by Astro)" };
 
 /** @type {Fault[]} */
 export const FAULTS = [
@@ -192,14 +193,14 @@ export const FAULTS = [
   {
     name: "throw the old pages away before the new ones are there",
     file: "src/astro/loader.ts",
-    from: "  let loaded: Loaded;\n",
-    to: "  let loaded: Loaded;\n  context.store.clear();\n",
+    from: "    const started = performance.now();\n    showModel(",
+    to: "    const started = performance.now();\n    context.store.set({ id: ENTRY, data: {} });\n    showModel(",
   },
   {
     name: "build with the old pages when the headers can't be read",
     file: "src/astro/loader.ts",
-    from: 'if (run.command !== "dev" || !context.store.has(ENTRY)) throw error;',
-    to: "if (!context.store.has(ENTRY)) throw error;",
+    from: "    showModel(run, read(run.options, run.root));\n",
+    to: "    try {\n      showModel(run, read(run.options, run.root));\n    } catch (error) {\n      if (context.store.has(ENTRY)) return;\n      throw error;\n    }\n",
   },
   {
     name: "let a build in CI pass with a broken link",
@@ -218,6 +219,82 @@ export const FAULTS = [
     file: "src/astro/index.ts",
     from: "checkBuild(fileURLToPath(dir), run.loaded, run.settings)",
     to: "[]",
+  },
+  // ------------------------------------------------------------ live preview
+  {
+    name: "show what was read before the last change",
+    file: "src/astro/latest.ts",
+    from: "if (this.#settled !== this.#changes) continue;",
+    to: "if (this.#changes < 0) continue;",
+  },
+  {
+    name: "read a file that is only half saved",
+    file: "src/astro/latest.ts",
+    from: "setTimeout(resolve, this.#delay)",
+    to: "setTimeout(resolve, 0 * this.#delay)",
+  },
+  {
+    name: "replace good pages with those of broken code",
+    file: "src/astro/live.ts",
+    from: "if (errors.length > 0) {",
+    to: "if (errors.length > 999) {",
+  },
+  {
+    name: "keep every change back in a project that has errors already",
+    file: "src/astro/live.ts",
+    from: "newProblems(before.model.problems.filter(isIncomplete), problems.filter(isIncomplete))",
+    to: "newProblems([], problems.filter(isIncomplete))",
+  },
+  {
+    name: "still complain after the code has been repaired",
+    file: "src/astro/live.ts",
+    from: '    this.#notify("code", null);\n',
+    to: "",
+  },
+  {
+    name: "do not notice new headers",
+    file: "src/astro/live.ts",
+    from: "(this.#patterns.matches(path) || this.#inputs.has(path))",
+    to: "this.#inputs.has(path)",
+  },
+  {
+    name: "leave the store empty after Astro has emptied it",
+    file: "src/astro/loader.ts",
+    from: "  if (!run.loaded) return;\n",
+    to: "  if (!run.loaded || run.live?.notices.length) return;\n",
+  },
+  {
+    name: "wait forever for a process that has crashed",
+    file: "src/astro/reader.ts",
+    from: '.on("exit", onExit)',
+    to: "",
+  },
+  {
+    name: "leave the process that reads the headers behind",
+    file: "src/astro/reader-process.ts",
+    from: 'process.on("disconnect", () => process.exit());\n',
+    to: "setInterval(() => {}, 1000);\n",
+  },
+  {
+    name: "read again but leave the pages as they are",
+    file: "src/astro/index.ts",
+    from: "refreshContent?.(REFRESH)",
+    to: "void refreshContent",
+    browser: LIVE,
+  },
+  {
+    name: "say only in the terminal that the code is broken",
+    file: "src/astro/notice.ts",
+    from: '  import.meta.hot.on("varde:notices", show);\n',
+    to: "",
+    browser: LIVE,
+  },
+  {
+    name: "forget the good pages when Astro restarts",
+    file: "src/astro/index.ts",
+    from: "run.loaded = previous.loaded;",
+    to: "run.loaded = null;",
+    browser: LIVE,
   },
   // ------------------------------------------------------------ what only a browser can see
   {
