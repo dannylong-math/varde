@@ -5,13 +5,14 @@
  * the documented headers. It never stops an edit: when it fails itself, it says so and exits normally.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 const HEADER = /\.(?:h|hh|hp|hpp|hxx|h\+\+|inl|ipp|tpp|txx|cuh|dox)$/i;
 const CONFIG = "varde.config.mjs";
-/** Claude Code stops the hook after 30 s, and then nobody would hear why. */
+/** For all configs together. Claude Code stops the hook after 30 s, and then nobody would hear why. */
 const TIME_LIMIT = 25_000;
+const DEADLINE = Date.now() + TIME_LIMIT;
 /** Claude Code shows only the start of longer texts than 10,000 characters. */
 const [MOST_PROBLEMS, MOST_CHARACTERS] = [20, 9_000];
 
@@ -89,14 +90,34 @@ function findProgram(config) {
 function lint(file, config) {
   // Without a shell, so any file name is safe. An absolute path can't look like an option.
   const { stdout, stderr, error, signal } = spawnSync(process.execPath, [findProgram(config), "lint", "--json", "--config", config, file], {
-    cwd: dirname(config), encoding: "utf8", timeout: TIME_LIMIT, maxBuffer: 2 ** 28, windowsHide: true,
+    cwd: dirname(config), encoding: "utf8", timeout: Math.max(1, DEADLINE - Date.now()), killSignal: "SIGKILL", maxBuffer: 2 ** 28, windowsHide: true,
   });
   if (error) throw /** @type {NodeJS.ErrnoException} */ (error).code === "ETIMEDOUT" ? new Error(`varde lint took more than ${TIME_LIMIT / 1000} s`) : error;
   // Exit code 1 can also mean that it found something, so look at what it wrote.
   if (stdout.trim() === "") throw new Error(stderr.trim() || `varde lint stopped without a result (${signal ?? "no signal"})`);
-  const report = JSON.parse(stdout);
+  let report;
+  try {
+    report = JSON.parse(stdout);
+  } catch {
+    throw new Error(`varde lint wrote something else than a report: ${stdout.trim().slice(0, 200)}`);
+  }
   if (report.version !== 1) throw new Error("This plugin does not fit the installed version of varde. Update both");
   return report;
+}
+
+/** Follows links, so that one folder has one name. @param {string} path */
+function realPath(path) {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+}
+
+/** @param {string} file @param {string} folder */
+function isInside(file, folder) {
+  const path = relative(folder, file);
+  return !isAbsolute(path) && !/^\.\.(?:[/\\]|$)/.test(path);
 }
 
 /** @param {string} file @param {Problem[]} problems @param {string} folder */
@@ -121,14 +142,25 @@ function describe(file, problems, folder) {
 function main() {
   const { tool_input: input, cwd } = JSON.parse(readFileSync(0, "utf8"));
   if (typeof input?.file_path !== "string" || !HEADER.test(input.file_path)) return;
-  const folder = resolve(process.env["CLAUDE_PROJECT_DIR"] ?? cwd);
-  const file = resolve(cwd, input.file_path);
+  const file = realPath(resolve(cwd, input.file_path));
+  // Claude may work in another folder than where it started, such as a worktree. Elsewhere, nothing is run, because the
+  // config and the program there may be anybody's.
+  const folder = [cwd, process.env["CLAUDE_PROJECT_DIR"] ?? cwd].map(realPath).find((candidate) => isInside(file, candidate));
+  if (folder === undefined) return;
+  /** @type {unknown[]} */
+  const failures = [];
   for (const config of findConfigs(file, folder)) {
-    const { problems, unknownFiles } = lint(file, config);
-    if (unknownFiles.length > 0) continue;
-    if (problems.length > 0) say({ context: describe(file, problems, folder) });
-    return;
+    try {
+      const { problems, unknownFiles } = lint(file, config);
+      if (unknownFiles.length > 0) continue;
+      if (problems.length > 0) say({ context: describe(file, problems, folder) });
+      return;
+    } catch (error) {
+      // Another config may be the one for this header.
+      failures.push(error);
+    }
   }
+  if (failures.length > 0) throw failures[0];
 }
 
 try {

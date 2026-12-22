@@ -59,12 +59,15 @@ async function main(argv: string[]): Promise<number> {
   }
   // Only now: an old Node cannot load these.
   if (command !== "doctor") {
+    // What a config file prints must not get into the result.
+    const print = console.log;
+    console.log = console.info = console.debug = console.error;
     const { explain } = await import("./explain.ts");
     const options = { cwd: process.cwd(), config: values.config };
     try {
-      if (command === "lint") return await printLint({ ...options, files }, values.json ?? false);
+      if (command === "lint") return await printLint({ ...options, files }, { json: values.json ?? false, print });
       const { dump } = await import("./dump.ts");
-      console.log(await dump(options));
+      print(await dump(options));
       return 0;
     } catch (error) {
       const message = explain(error);
@@ -79,10 +82,10 @@ async function main(argv: string[]): Promise<number> {
   return checks.some((check) => check.status === "failed") ? 1 : 0;
 }
 
-async function printLint(options: LintOptions, json: boolean): Promise<number> {
+async function printLint(options: LintOptions, { json, print }: { json: boolean; print: (text: string) => void }): Promise<number> {
   const { lint, formatReport } = await import("./lint.ts");
   const report = await lint(options);
-  console.log(json ? JSON.stringify(report, null, 2) : formatReport(report));
+  print(json ? JSON.stringify(report, null, 2) : formatReport(report));
   for (const file of report.unknownFiles) console.error(`${file} is not among the \`headers\` and \`docs\` of the config`);
   if (report.failed) return 1;
   return report.unknownFiles.length > 0 ? 2 : 0;

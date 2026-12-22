@@ -1,6 +1,6 @@
 /** Runs the hook of the Claude Code plugin the way Claude Code does, in projects in a temporary folder. */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -132,6 +132,32 @@ it("keeps its message short enough to be shown", () => {
   expect(context).toContain("more. Run varde lint");
 });
 
+it("goes on to the next config when one doesn't work", () => {
+  // Comes first.
+  write("repo/demo/varde.config.mjs", "throw new Error('Not this one');");
+  expect(edit(join(root, "repo/include/shop.hpp"))).toMatchObject({ context: expect.stringContaining("@parm") as string, user: undefined });
+  configure("repo/docs/site", { headers: ["none.hpp"] });
+  expect(edit(join(root, "repo/include/shop.hpp")).user).toContain("Not this one");
+});
+
+it("is not confused by what the config prints", () => {
+  const options = { headers: ["../../include/*.hpp"], namespaces: ["shop"] };
+  write("repo/docs/site/varde.config.mjs", `console.log("loading");\nexport default ${JSON.stringify(options)};`);
+  expect(edit(join(root, "repo/include/shop.hpp"))).toMatchObject({ context: expect.stringContaining("@parm") as string, user: undefined });
+});
+
+it("runs nothing outside the project", () => {
+  write("other/varde.config.mjs", "throw new Error('Run');");
+  expect(edit(write("other/shop.hpp", BAD))).toEqual(nothing);
+});
+
+it("follows links to the project", () => {
+  rmSync(join(root, "repo/.git"));
+  symlinkSync(join(root, "repo"), join(root, "link"));
+  const input = { tool_name: "Edit", cwd: join(root, "link"), tool_input: { file_path: join(root, "repo/include/shop.hpp") } };
+  expect(edit("", input).context).toContain("in include/shop.hpp:");
+});
+
 describe("a failure of its own", () => {
   it.each<[string, () => void, string]>([
     ["varde is not installed", () => rmSync(join(root, "repo/node_modules"), { recursive: true }), "is not installed for"],
@@ -139,7 +165,7 @@ describe("a failure of its own", () => {
     ["the config is wrong", () => configure("repo/docs/site", { namespaces: [] }), "Invalid varde options"],
     ["varde crashes", () => install("throw new TypeError('Oops');"), "Oops"],
     ["varde says nothing", () => install("process.kill(process.pid);"), "stopped without a result"],
-    ["varde prints something else", () => install("console.log('Hello');"), "Hello"],
+    ["varde prints something else", () => install("console.log('Hello');"), "something else than a report: Hello"],
     ["the report has another form", () => install("console.log('{\"version\": 2}');"), "Update both"],
   ])("says so when %s", (_, breakIt, reason) => {
     breakIt();

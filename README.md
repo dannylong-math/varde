@@ -54,9 +54,9 @@ Options are in `varde.config.mjs`, which both the website and the `varde` comman
 name that file with `--config`:
 
 ```sh
-npx varde lint                       # everything
-npx varde lint ../include/shop.hpp   # reports only this file, but reads all, so that links work
-npx varde lint --json                # for programs
+npx --no varde lint                       # everything
+npx --no varde lint ../include/shop.hpp   # reports only this file, but reads all, so that links work
+npx --no varde lint --json                # for programs
 ```
 
 ```text
@@ -68,6 +68,8 @@ npx varde lint --json                # for programs
 ```
 
 [SPEC.md, section 10.1](SPEC.md) lists the rules. `undocumented` is off unless the config has `lint: { undocumented: true }`.
+
+`--no` keeps npx from downloading a program when varde is not installed.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -98,7 +100,7 @@ editors.
 `claude-plugin/` has a skill that teaches Claude to write comments for varde, and a hook that runs `varde lint` after Claude
 edits a header, and gives Claude the problems in that file. The hook says nothing when there are none, and does nothing in a
 project without `varde.config.mjs`. It looks for the config in the folders around the header up to the root of the
-repository, and up to two levels below each of those. It handles files with the usual extensions of headers, such as `.h` and `.hpp`, and `.dox`.
+repository, and up to two levels below each of those. Headers outside the folder that Claude works in are left alone. It handles files with the usual extensions of headers, such as `.h` and `.hpp`, and `.dox`.
 
 To try the plugin in one session, start Claude Code in your project with:
 
@@ -106,7 +108,8 @@ To try the plugin in one session, start Claude Code in your project with:
 claude --plugin-dir /path/to/varde/claude-plugin
 ```
 
-To install it for longer, use these commands inside Claude Code. This copies the plugin, so update it after a change:
+To install it for longer, use these commands inside Claude Code. It then uses the files in that folder, and takes over changes in
+the next session:
 
 ```text
 /plugin marketplace add /path/to/varde

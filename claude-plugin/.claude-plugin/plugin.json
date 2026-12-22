@@ -1,6 +1,5 @@
 {
   "name": "varde",
-  "version": "0.0.0",
   "description": "Teaches Claude to write C++ documentation comments for varde, and checks them after each edit of a header",
   "author": {
     "name": "Danny Long",
