@@ -88,6 +88,30 @@ describe("findLibraries", () => {
     expect(names("linux")).toEqual(["usr/lib/llvm-22/lib/libclang.so"]);
   });
 
+  it("follows the links that Homebrew makes to its versioned folders", () => {
+    file("opt/homebrew/Cellar/llvm/22.1.2/lib/libclang.dylib");
+    file("opt/homebrew/Cellar/llvm@20/20.1.8/lib/libclang.dylib");
+    link("opt/homebrew/opt/llvm", "../Cellar/llvm/22.1.2");
+    link("opt/homebrew/opt/llvm@20", "../Cellar/llvm@20/20.1.8");
+    expect(names("darwin")).toEqual([
+      "opt/homebrew/opt/llvm/lib/libclang.dylib",
+      "opt/homebrew/opt/llvm@20/lib/libclang.dylib",
+    ]);
+  });
+
+  it("reads the version from the file that a link leads to", () => {
+    file("opt/new/libclang.so.22.1");
+    link("usr/local/lib/libclang.so", "../../../opt/new/libclang.so.22.1");
+    file("usr/lib/llvm-18/lib/libclang.so");
+    expect(names("linux")).toEqual(["usr/local/lib/libclang.so", "usr/lib/llvm-18/lib/libclang.so"]);
+  });
+
+  it("skips links that lead nowhere", () => {
+    link("usr/lib/llvm-22/lib/libclang.so", "libclang.so.1");
+    file("usr/lib/llvm-18/lib/libclang.so");
+    expect(names("linux")).toEqual(["usr/lib/llvm-18/lib/libclang.so"]);
+  });
+
   it("finds nothing on other systems", () => {
     expect(names("win32")).toEqual([]);
   });
@@ -145,6 +169,18 @@ describe("openClang", () => {
     expect(open({ env })).toMatchObject({ source: "environment", library: { major: 20 } });
     install("two", 21);
     expect(open({ env, libclang: join(root, "two") })).toMatchObject({ source: "option", library: { major: 21 } });
+  });
+
+  it("uses the newest that works in a folder with several", () => {
+    file("several/lib/libclang-18.so.18", "clang version 18.1.0");
+    file("several/lib/clang/18/include/stddef.h");
+    file("several/lib/libclang-22.so.22", "clang version 22.1.0");
+    file("several/lib/clang/22/include/stddef.h");
+    file("several/lib/libclang-23.so.23");
+    link("several/lib/libclang-24.so", "nowhere");
+    expect(open({ libclang: join(root, "several") })).toMatchObject({ source: "option", library: { major: 22 } });
+    rmSync(join(root, "several/lib/clang"), { recursive: true });
+    expect(failure({ libclang: join(root, "several") })).toMatchObject({ part: "headers" });
   });
 
   it("reads the environment and the platform of the process by default", () => {
