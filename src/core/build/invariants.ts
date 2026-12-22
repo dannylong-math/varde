@@ -6,7 +6,7 @@ import type { Documentation, Model, Problem, SymbolRef } from "../model.ts";
 import type { RawDecl, RawProgram, Token } from "../raw.ts";
 import type { DocsEntry, ParsedComment } from "../comments/parse.ts";
 import type { SourceText } from "./source.ts";
-import { textOf } from "./entities.ts";
+import { isTag, textOf } from "./entities.ts";
 import { visitDocs } from "./tree.ts";
 
 export interface Evidence {
@@ -187,18 +187,21 @@ function checkSignatures({ program: { decls, files }, sources }: Evidence): Prob
     const signature = squash(textOf(decl.signature));
     // In `int a, *b;`, the signature of `b` leaves `a` out.
     const isAlone = kind === "namespace" || starts.get(startOf(decl)) === 1;
-    const isRight = kind === "macro" ? signature === squash(MACRO.exec(source.slice(range.start, range.end))?.[0] ?? "")
-      : isAlone ? isWhole(signature, written) || (isMacroUse(textOf(decl.signature), kind) && written.startsWith(signature))
+    const [start = null] = MACRO.exec(source.slice(range.start, range.end)) ?? [];
+    const isRight = kind === "macro" ? start !== null && signature === squash(start)
+      : isAlone ? isWhole(signature, written, kind) || (isMacroUse(textOf(decl.signature), kind) && written.startsWith(signature))
       : splits(signature, squash(source.slice(nameRange.start, nameRange.end))).some(([before, after]) =>
-        isSubsequence(before, squash(source.slice(range.start, nameRange.start))) && isWhole(after, squash(source.slice(nameRange.start, range.end))));
+        isSubsequence(before, squash(source.slice(range.start, nameRange.start))) && isWhole(after, squash(source.slice(nameRange.start, range.end)), kind));
     if (isRight) return [];
     return [violation(`The signature of ${decl.qualifiedName} is not what the header says: ${textOf(decl.signature)}`, decl.range)];
   })];
 }
 
 /** Whether a signature is the start of what is written, and goes on up to where a declaration can end. */
-const isWhole = (signature: string, written: string): boolean =>
-  signature !== "" && written.startsWith(signature) && /^(?:[{;=:,]|try\b|$)/.test(written.slice(signature.length));
+const isWhole = (signature: string, written: string, kind: RawDecl["kind"]): boolean =>
+  signature !== "" && written.startsWith(signature) && /^(?:[{;=:,]|try\b|$)/.test(written.slice(signature.length)) &&
+  // The bases of a class and the type of an enum are a part of it.
+  !(isTag(kind) && written.charAt(signature.length) === ":");
 
 /** The start of a `#define`, without what the macro stands for. */
 const MACRO = /^\s*#(?:\s|\\\r?\n)*define(?:\s|\\\r?\n)+[\p{L}_$][\p{L}\p{N}_$]*(?:\([^)]*\))?/u;

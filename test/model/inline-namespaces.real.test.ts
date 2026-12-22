@@ -76,6 +76,13 @@ void other();
     expect(link(both, "f::Twice")).toBe("f::Twice means several things: f::v1::Twice, f::Twice");
   });
 
+  it("are found when they are at the top, or in a header that is not documented", () => {
+    const top = modelOf("inline namespace v1 { struct A {}; }\n/// See @ref v1 and @ref v1::A.\nvoid go();", { namespaces: ["::"] });
+    expect(problems(top)).toEqual(["unresolved-link a.hpp:2 v1 is hidden, so nothing can link to it"]);
+    const other = modelOf({ "a.hpp": '#include "b.h"\n/// Goes.\nvoid g::v1::go();\n', "b.h": "namespace g { inline namespace v1 { void go(); } }" }, { namespaces: ["::"] });
+    expect(Object.values(other.symbols).map(({ qualifiedName }) => qualifiedName)).toEqual(["g::v1::go"]);
+  });
+
   it("have a page when they are documented", () => {
     const documented = modelOf("namespace f {\n/// The first version.\ninline namespace v1 { struct Box {}; } }");
     expect(pages(documented)).toEqual(["f f", "f/v1 f::v1", "f/Box f::Box"]);

@@ -10,6 +10,7 @@ describe("a default value that only another declaration has is in the signature"
   it.each([
     ["template <class T, class U = int> struct A;", "template <class T, class U> struct A {};", "template <class T, class U = int> struct A"],
     ["template <class = int, int = 3> struct A;", "template <class T, /* b */ int N> struct A final {};", "template <class T = int, int N = 3> struct A final"],
+    ["template <class = int, int = 3> struct A;", "template <class, int> struct A {};", "template <class = int, int = 3> struct A"],
     ["template <class T, class V = T*> struct A;", "template <class U, class W> struct A {};", "template <class U, class W = U*> struct A"],
     ["struct B {}; template <template <class> class T, class U = B> struct A;", "template <template <class> class T, class U> struct A {};", "template <template <class> class T, class U = B> struct A"],
     ["template <class T, class U = int> struct A;", "template <class T, class U> struct EXPORT A {};", "template <class T, class U = int> struct A"],
@@ -21,6 +22,11 @@ describe("a default value that only another declaration has is in the signature"
     expect(textOf(symbol.signature)).toBe(signature);
     // Links in it work as anywhere else.
     if (signature.endsWith("U = B> struct A")) expect(symbol.signature).toContainEqual({ kind: "symbol", text: "B", target: (called(model, "B")[0] as Symbol).id });
+  });
+
+  it("also when it names a parameter of the class around it", () => {
+    const model = modelOf("namespace f {\ntemplate <class T> struct B { template <class U = T*> struct A; };\n/// About it.\ntemplate <class T> template <class U> struct B<T>::A {};\n}");
+    expect(textOf((called(model, "A")[0] as Symbol).signature)).toBe("template <class T> template <class U = T*> struct B<T>::A");
   });
 
   it("but not where a macro makes the parameters", () => {

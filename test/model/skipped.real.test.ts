@@ -16,6 +16,8 @@ it.each([
   ["#if __cplusplus > 209900L\n/// One.\nint a;\n#endif", "#if __cplusplus > 209900L", FOREIGN],
   ["#ifdef WIN32\n/// One.\nint a;\n#endif", "#ifdef WIN32", FOREIGN],
   ["#ifdef __clang__\nint b;\n#if 0\n#endif\n#else\n/// One.\nint a;\n#endif", "the #else of #ifdef __clang__", FOREIGN],
+  ["#ifdef WITH_IT\nint a; ///< One.\n#endif", "#ifdef WITH_IT", "Define WITH_IT in `compile.defines` to document this code"],
+  ['#if 1\nconst char* s = R"(\n#endif\n)";\n#else\n/// One.\nint a;\n#endif', "#if", DECIDE],
   ["#if 1\n#elif defined(B)\n/// One.\nint a;\n#endif", "#elif defined(B)", DECIDE],
 ])("names the condition in %j", (code, condition, suggestion) => {
   const { problems } = modelOf(`${code}\nnamespace f { int x; }`);

@@ -389,8 +389,6 @@ class FileAttacher {
     const ended = this.#byEnd.slice(countWhere(this.#byEnd, ({ range }) => range.end < first), countWhere(this.#byEnd, ({ range }) => range.end <= previous));
     // Of several, the one that starts last: in `struct { int x; } point;`, that is not the class.
     const decl = ended.toSorted((a, b) => a.range.start - b.range.start).at(-1);
-    const macro = this.#macros[countWhere(this.#macros, ({ range }) => range.end <= start) - 1];
-    if (macro && macro.range.end > previous && macro.range.endLine === source.position(start).line) return { decl: macro };
     if (decl) return { decl };
     const around = this.#decls.around(start);
     const nearby = around && this.#inside(around, start, ({ range }) => isBetween(range.end, /^[\s,;]*$/));

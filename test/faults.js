@@ -153,7 +153,7 @@ export const FAULTS = [
     name: "leave a default value of another declaration out of the signature",
     noticedBy: "a default value that only another declaration has is in the signature",
     file: "src/core/build/defaults.ts",
-    from: "added.reduceRight((tokens, { before, value }) => insert(tokens, before, value), main.signature)",
+    from: "added.reduceRight((tokens, { count, value }) => insert(tokens, count, value), main.signature)",
     to: "main.signature",
   },
   {
@@ -451,7 +451,7 @@ export const FAULTS = [
     noticedBy: "mistakes stop every build: a file that is not the project's own",
     file: "src/load/examples.ts",
     from: "return folders.some((folder) => isVisibleIn(folder, path)) && ",
-    to: "return ",
+    to: "return true || ",
   },
   {
     name: "follow a link out of the folders with examples",

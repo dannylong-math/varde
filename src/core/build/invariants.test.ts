@@ -145,12 +145,14 @@ describe("finds", () => {
       ["variable", "b", "int b[2] = {}, *c;", "int b[2]", "int b", "int", ""],
       ["variable", "c", "int b[2] = {}, *c;", "int *c", "*", "int"],
       ["macro", "M", "#define M(x) x", "#define M(x)", "#define M(x) x", "#define M", ""],
-      ["struct", "A", "struct A final : B {};", "struct A final", "struct A", "struct"],
+      ["struct", "A", "struct A final : B {};", "struct A final : B", "struct A final", "struct A", "struct"],
       ["function", "g", "void g() try {} catch (...) {}", "void g()", "void g"],
     ] as const) {
       expect(wrong(kind, name, written, whole), whole).toEqual([]);
       for (const part of parts) expect(wrong(kind, name, written, part), `${name}: ${part}`).toHaveLength(1);
     }
+    // Something else than a definition stands there.
+    for (const part of ["int f", ""]) expect(wrong("macro", "f", "int f(int x) const noexcept;", part)).toHaveLength(1);
   });
 
   it("words of a comment that are nowhere", () => {

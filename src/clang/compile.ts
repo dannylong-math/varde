@@ -131,9 +131,10 @@ function resolvePaths(args: readonly string[], root: string): string[] {
     if (options.includes(before)) return arg.startsWith("-") ? arg : absolute(before, arg);
     const option = options.find((name) => arg.startsWith(name) && arg !== name);
     if (option === undefined) return arg;
-    const [, equals = "", value = ""] = /^(=?)(.*)$/s.exec(arg.slice(option.length)) ?? [];
+    const value = arg.slice(option.length);
+    if (!value.startsWith("=")) return option + absolute(option, value);
     // `-I=a` means a folder in the one of `--sysroot`.
-    return equals !== "" && !option.startsWith("--") ? arg : option + equals + absolute(option, value);
+    return option.startsWith("--") ? `${option}=${absolute(option, value.slice(1))}` : arg;
   });
 }
 const PLAIN_OPTIONS = ["-D", "-U"];

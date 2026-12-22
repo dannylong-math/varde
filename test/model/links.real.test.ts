@@ -78,6 +78,7 @@ void go();
   const [text = ""] = lines(model, /^: See/);
   for (const name of ["H::operator bool", "H::operator const char*", "H::operator bool() const", "H::value() const &", "H::value() &&", "H::other()"]) expect(text).toContain(`{${name} -> f/H#`);
   expect(text).toContain("} & more.");
+  expect(problems(modelOf("namespace f {\n/// See @ref operator\nvoid go();\n}"))).toEqual(["unresolved-link a.hpp:2 operator matches nothing"]);
 });
 
 describe("suggestions", () => {
@@ -98,6 +99,9 @@ void go();
       "detail::Y is hidden, so nothing can link to it. Write the full name, such as f::Y",
     ]);
     for (const name of ["f::a::X", "f::b::X", "f::Y::Only", "f::Y"]) expect(guide(model, name)).toMatch(/^f\/\S+$/);
+    // Another `f` is nearer here.
+    const nested = modelOf("namespace f {\nnamespace g { struct X {}; }\nnamespace f {\n/// See @ref X.\nvoid go();\n}\n}");
+    expect(suggestions(nested)).toEqual(["X matches nothing. Write the full name, such as ::f::g::X"]);
     expect(guide(model, "f::nope")).toBe("f::nope matches nothing. Correct the name, or write it without a link");
   });
 

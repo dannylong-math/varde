@@ -88,8 +88,9 @@ export class SourceText {
       else if (text.startsWith("#endif")) open.pop();
       else open.at(-1)?.push(text);
     }
-    const all = open.at(-1) ?? [];
-    const last = all.at(-1) ?? "";
+    // An `#endif` in a string can end one too early.
+    const all = open.at(-1) ?? ["#if"];
+    const last = all.at(-1) as string;
     if (!/^#else\b/.test(last)) return { condition: last, words: last };
     // To get into the other half, the condition must not hold, so there is nothing to define.
     const condition = all.at(-2) as string;

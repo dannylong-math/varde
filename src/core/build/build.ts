@@ -120,9 +120,13 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
     placements: Object.fromEntries(plan.placements), suppressed: listSuppressed(entities, rules), problems: sortProblems(problems, [...sources.keys()]),
     ...(leftOut.length > 0 ? { inlineNamespaces: leftOut } : {}),
   };
-  const at = (parts: readonly Part[], ...docs: (Documentation | null | undefined)[]): Evidence["shown"] => parts.map(({ entry, param }) => ({ entry, isAboutParam: param !== undefined, docs: docs.map((one) => one ?? null) }));
+  const at = (parts: readonly Part[], ...docs: (Documentation | null | undefined)[]): Evidence["shown"] =>
+    parts.map(({ entry, param }) => ({ entry, isAboutParam: param !== undefined, docs: docs.map((one) => one ?? null) }));
   const shown = [
-    ...visible.flatMap((entity) => at(partsOf(entity), symbols[entity.id]?.docs, ...(symbols[entity.id]?.requirements ?? []).map(({ docs }) => docs))),
+    ...visible.flatMap((entity) => {
+      const { docs, requirements } = symbols[entity.id] as Symbol;
+      return at(partsOf(entity), docs, ...requirements.map((one) => one.docs));
+    }),
     ...[...attached.groups.values()].flatMap(({ id, parts }) => at(parts, groups[id]?.docs)), ...sections.flatMap(({ id, part }) => at([part], namedSections[id]?.docs)),
     ...[...attached.files].flatMap(([path, parts]) => at(parts, sourceFiles[path]?.docs)),
   ];

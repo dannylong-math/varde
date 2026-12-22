@@ -10,6 +10,7 @@ it.each([
   ["template <class T> template <class U> struct A<T>::C<U*> { int y; };", "C"],
   ["template <class T> struct A<T>::B { int y; };", "B"],
   ["struct P::Q { int y; };", "Q"],
+  ["template <> struct A<int>::B { int y; };", "B"],
 ])("reads all of %j", (code, name) => {
   const model = modelOf(`namespace f {
 template <class T> struct A { struct B; template <class U> struct C; };

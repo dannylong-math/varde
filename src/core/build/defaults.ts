@@ -9,7 +9,7 @@ import type { SourceText } from "./source.ts";
  */
 export function withDefaults(main: RawDecl, decls: readonly RawDecl[], sources: ReadonlyMap<string, SourceText>): RawDecl {
   const { code } = sources.get(main.range.file) as SourceText;
-  const added: { before: string; value: Token[] }[] = [];
+  const added: { count: number; value: Token[] }[] = [];
   const complete = <T extends Param | TemplateParam>(get: (decl: RawDecl) => readonly T[]): T[] => get(main).map((param, i) => {
     const name = param.name ?? find(decls, (decl) => get(decl)[i]?.name);
     if (param.default) return { ...param, name };
@@ -18,34 +18,32 @@ export function withDefaults(main: RawDecl, decls: readonly RawDecl[], sources: 
     // It can name the parameters before it, which may be called something else here.
     const names = new Map([...from.templateParams.map((one, at) => [one.name, main.templateParams[at]?.name] as const), ...from.params.map((one, at) => [one.name, main.params[at]?.name] as const)]);
     const value = (get(from)[i]?.default as Token[]).map((token): Token => (token.kind === "param" ? { kind: "param", text: names.get(token.text) ?? token.text } : token));
-    added.push({ before: squash(code.slice(main.range.start, param.range.end)), value });
+    added.push({ count: code.slice(main.range.start, param.range.end).replace(/\s+/g, "").length, value });
     return { ...param, name, default: value };
   });
   const templateParams = complete((decl) => decl.templateParams);
   const params = complete((decl) => decl.params);
   // From the last to the first, so that what comes before stays as it is in the code.
-  const signature = added.reduceRight((tokens, { before, value }) => insert(tokens, before, value), main.signature);
+  const signature = added.reduceRight((tokens, { count, value }) => insert(tokens, count, value), main.signature);
   return { ...main, params, templateParams, signature };
 }
 
-/** Puts a default value after the part of a signature that is `before` without spaces, if a parameter ends there. */
-function insert(signature: Token[], before: string, value: Token[]): Token[] {
-  let written = "";
-  for (const [i, { text }] of signature.entries()) {
-    for (let at = 1; at <= text.length; at++) {
-      if (squash(written + text.slice(0, at)) !== before) continue;
-      const rest = text.slice(at);
-      // A macro can make the parameters, and then there is no place for it.
-      if (!/^\s*[,>)]/.test(rest + textOf(signature.slice(i + 1)))) return signature;
-      const token = signature[i] as Token;
-      return [...signature.slice(0, i), { ...token, text: text.slice(0, at) }, { kind: "text", text: " = " }, ...value, ...(rest === "" ? [] : [{ ...token, text: rest }]), ...signature.slice(i + 1)];
-    }
-    written += text;
-  }
-  return signature;
+/** Puts a default value after the part of a signature that has `count` characters without spaces, if a parameter ends there. */
+function insert(signature: Token[], count: number, value: Token[]): Token[] {
+  const text = textOf(signature);
+  let at = 0;
+  for (let left = count; left > 0 && at < text.length; at++) if (/\S/.test(text.charAt(at))) left--;
+  // A macro can make the parameters, and then there is no place for it.
+  if (!/^\s*[,>)]/.test(text.slice(at))) return signature;
+  let start = 0;
+  return signature.flatMap((token) => {
+    const split = at - start;
+    start += token.text.length;
+    if (split <= 0 || split > token.text.length) return [token];
+    const [before, after] = [token.text.slice(0, split), token.text.slice(split)].map((part): Token => ({ ...token, text: part })) as [Token, Token];
+    return [before, { kind: "text", text: " = " }, ...value, ...(after.text === "" ? [] : [after])];
+  });
 }
-
-const squash = (text: string): string => text.replace(/\s+/g, "");
 
 function find<T>(decls: readonly RawDecl[], get: (decl: RawDecl) => T | null | undefined): T | null {
   for (const decl of decls) {
