@@ -284,6 +284,13 @@ export const FAULTS = [
     browser: LIVE,
   },
   {
+    name: "wait too long before reading again",
+    file: "src/astro/live.ts",
+    from: "const DELAY = 60;",
+    to: "const DELAY = 3000;",
+    browser: { site: null, tests: "live\\.browser.* an edit is seen" },
+  },
+  {
     name: "say only in the terminal that the code is broken",
     file: "src/astro/notice.ts",
     from: '  import.meta.hot.on("varde:notices", show);\n',
