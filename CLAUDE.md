@@ -12,7 +12,7 @@ C++ documentation tool for Astro. `SPEC.md` is the source of truth; section numb
 - `bun run test:browser`: builds the playground, the demo of `test/model` and Fugacity's site (`test/fugacity`) with each preset, then Playwright. Needs `bun run fugacity`. `VARDE_TEST_PORT` changes the ports.
 - `bun run demo`: development server for that demo (`test/demo`), to work on the components without libclang.
 - `bun run fugacity:build [name]`: only Fugacity's sites, or one of `test/fugacity/sites.js`.
-- `bun run test:faults [words]`: puts each fault of `test/faults.js` into a temporary copy and requires a test to fail. When code that a fault changes has moved, update the fault.
+- `bun run test:faults [words]`: puts each fault of `test/faults.js` into a temporary copy and requires the test that is meant for it (`noticedBy`) to fail. When code that a fault changes has moved, update the fault.
 - `bun run test:package`: installs the packed package in empty projects, with and without Starlight, and builds the playground's pages there, on plain Node.
 - `bun run fugacity`: fetch the pinned Fugacity commit into `.cache/fugacity`.
 
