@@ -240,7 +240,7 @@ export function fullIndex(model: Model): IndexPart[] {
 
 /** The headers whose comment about the file says something. */
 export const documentedFiles = ({ files }: Model) =>
-  Object.values(files).flatMap(({ path, docs }) => (docs !== null && docs.brief.length + docs.body.length > 0 ? [{ path, docs }] : []));
+  Object.values(files).flatMap(({ path, include, docs }) => (docs !== null && docs.brief.length + docs.body.length > 0 ? [{ name: include ?? path, docs }] : []));
 
 export const FILES_PART = { id: partId("index-files"), title: "Headers" };
 

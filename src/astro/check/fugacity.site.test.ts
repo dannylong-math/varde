@@ -72,3 +72,8 @@ it("shows every formula of the comments", () => {
   expect(written.length).toBeGreaterThan(100);
   expect(written.filter(({ tex }) => !shown.has(compact(tex))).map(({ place, tex }) => `${place} ${tex}`)).toEqual([]);
 });
+
+it("names the headers as in an `#include`", () => {
+  const text = scans[0]?.content ?? "";
+  for (const name of ["fugacity/fugacity.hpp", "fugacity/core/horner.hpp"]) expect(text).toContain(name);
+});

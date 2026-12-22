@@ -228,9 +228,11 @@ export interface Problem {
 
 // ---------------------------------------------------------------- everything
 
-/** A header or comment file. `docs` come from comments with `@file`. */
+/** A header or comment file. `docs` come from comments with `@file`, and from the one that opens the file. */
 export interface SourceFile {
   path: string;
+  /** What to write in `#include <...>`; null for files that are in no include folder. */
+  include: string | null;
   docs: Documentation | null;
 }
 

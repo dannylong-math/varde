@@ -27,9 +27,9 @@ const files = documentedFiles(site.model);
   {files.length > 0 && (
     <Fragment>
       <h2 id={FILES_PART.id} class="varde-group-heading">{FILES_PART.title}</h2>
-      {files.map(({ path, docs }) => (
+      {files.map(({ name, docs }) => (
         <div class="varde-file">
-          <h3><code>{path}</code></h3>
+          <h3><code>{name}</code></h3>
           <Documentation site={site} docs={docs} level={3} />
         </div>
       ))}

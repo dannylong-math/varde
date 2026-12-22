@@ -79,8 +79,8 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
     id, title, docs: documents.ofOther([part]), isFamily: families.names.has(id), location,
     parent: scope !== null && scope.kind !== "namespace" ? scope.id : null,
   }]));
-  const sourceFiles: Record<string, SourceFile> = Object.fromEntries(files.map(({ source: { path } }) =>
-    [path, { path, docs: documents.ofOther(attached.files.get(path) ?? []) }]));
+  const sourceFiles: Record<string, SourceFile> = Object.fromEntries(files.map(({ source: { path, include } }) =>
+    [path, { path, include, docs: documents.ofOther(attached.files.get(path) ?? []) }]));
   const pages = Object.fromEntries(plan.pages.map((page) => {
     const docs = symbols[page.symbol ?? ""]?.docs ?? groups[page.group ?? ""]?.docs ?? namedSections[page.namedSection ?? ""]?.docs ?? null;
     return [page.key, { ...page, docs }];
