@@ -430,8 +430,8 @@ export const FAULTS = [
     name: "do not notice new headers",
     noticedBy: "a change counts for all files that decide about the pages",
     file: "src/astro/live.ts",
-    from: "(this.#patterns.matches(path) || this.#inputs.has(path))",
-    to: "this.#inputs.has(path)",
+    from: "if (this.#patterns.matches(path) || this.#inputs.has(path))",
+    to: "if (this.#inputs.has(path))",
   },
   {
     name: "leave the store empty after Astro has emptied it",
