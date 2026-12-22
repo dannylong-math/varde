@@ -32,8 +32,15 @@ export class Names {
   /** For guesses, only full names count. */
   readonly #full: Place;
 
-  /** `namespaces` is the option with that name: names can also be written as inside one of these. */
-  constructor(model: Model, namespaces: readonly string[]) {
+  readonly #isStrict: boolean;
+
+  /**
+   * @param namespaces The option with that name: names can also be written as inside one of these.
+   * @param isStrict For a model that doesn't say what it has left out: only full names are found, as a shorter one
+   *   could mean something hidden.
+   */
+  constructor(model: Model, namespaces: readonly string[], isStrict = false) {
+    this.#isStrict = isStrict;
     const entities = entitiesOf(model);
     this.#model = model;
     this.#entities = entities;
@@ -46,7 +53,10 @@ export class Names {
   /** Where a link leads that its author has written as one. */
   link(name: string): NamedPlace {
     const resolution = this.#lookup.resolve(name, this.#anywhere);
-    return resolution.kind === "found" ? resolution : this.#miss(name, resolution);
+    if (resolution.kind !== "found") return this.#miss(name, resolution);
+    const full = this.#fullName(resolution.target);
+    if (!this.#isStrict || writtenName(name) === unspaced(full)) return resolution;
+    return { kind: "missing", message: `${name} is not a full name, and a page that a server makes can only link to those`, suggestion: `Write ${full}` };
   }
 
   /**
@@ -57,13 +67,14 @@ export class Names {
     const query = parseQuery(code);
     if (!query || (query.parts.length < 2 && !query.isGlobal)) return null;
     const exact = this.#lookup.resolve(code, this.#full);
-    if (exact.kind === "found") return exact;
+    if (exact.kind === "found") return this.#isStrict && writtenName(code) !== unspaced(this.#fullName(exact.target)) ? null : exact;
     if (exact.kind === "ambiguous") return this.#unclear(code, exact);
     // In a call such as `f::area(x, y)`, the arguments are no types.
     const parts = query.parts.map(({ name, args }) => name + args);
     for (let count = parts.length; count > 0; count--) {
       const known = this.#lookup.resolve(parts.slice(0, count).join("::"), this.#full);
       if (known.kind === "none") continue;
+      if (this.#isStrict) return null;
       if (known.kind === "found" && count === parts.length) return known;
       if (known.kind === "found" && !this.#isWhole(known.target)) return null;
       // What is hidden exists, so nobody has made a mistake.
@@ -87,6 +98,12 @@ export class Names {
     const chosen = ordered[overload - 1];
     if (chosen !== undefined) return { kind: "found", ids: [chosen] };
     return { kind: "missing", message: `${name} has no overload ${overload}`, suggestion: ordered.length > 1 ? `Choose one from 1 to ${ordered.length}` : "Leave the number out" };
+  }
+
+  /** With the arguments of the specialisation that it is in, which its qualified name doesn't have. */
+  #fullName({ main: { name, specializationArgs, parent } }: Entity): string {
+    const around = this.#entities.get(parent ?? "");
+    return `${around ? `${this.#fullName(around)}::` : ""}${name}${specializationArgs ?? ""}`;
   }
 
   /** Whether the model has everything that can be named inside of this. */
@@ -121,6 +138,9 @@ export class Names {
       [`${qualifiedName}(${params.map(({ type }) => textOf(type)).join(", ")})`, ...qualifiers].join(" "));
   }
 }
+
+const writtenName = (name: string): string | undefined => parseQuery(name)?.parts.map((part) => part.name + part.args).join("::");
+const unspaced = (name: string): string => name.replace(/\s/g, "");
 
 const NOWHERE: SourceRange = { file: "", start: 0, end: 0, line: 0, column: 0, endLine: 0 };
 

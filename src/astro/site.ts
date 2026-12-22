@@ -19,6 +19,8 @@ export interface SiteOptions {
   namespaces?: string[];
   /** What the model has left out, when it isn't in it: names in guides must not lead past it to something else. */
   hidden?: readonly Suppressed[];
+  /** Something has been left out, but nobody knows what, so that only full names in guides can be links. */
+  fullNames?: boolean;
   /** The `math.macros` option. */
   macros?: Record<string, string>;
   /** Address of a place in the source code, for the links to it. Default: no such links. */
@@ -78,7 +80,7 @@ export function createSite(options: SiteOptions): Site {
     model,
     urls,
     get names() {
-      return (names ??= new Names(options.hidden ? { ...model, suppressed: [...options.hidden] } : model, options.namespaces ?? []));
+      return (names ??= new Names(options.hidden ? { ...model, suppressed: [...options.hidden] } : model, options.namespaces ?? [], options.fullNames));
     },
     home,
     from: (address) => siteAt(range, address),

@@ -136,6 +136,32 @@ describe("embedded names", () => {
   });
 });
 
+describe("where nobody knows what is hidden", () => {
+  const CODE = `
+namespace f {
+struct Tree { int visible; private: struct Leaf { int x; }; };
+struct Leaf { int y; };
+template <class T> struct Box { void add(int); private: void add(double); };
+namespace detail { struct Root { int z; }; }
+}
+namespace g { struct Root { int z; }; struct Sub : f::Tree {}; }
+`;
+  it("only full names are found, so that no link leads past something hidden", () => {
+    const all = modelOf(CODE, { namespaces: ["f", "g"], include: { private: false } });
+    const [known, strict] = [new Names(all, ["f::detail", "f", "g"]), new Names({ ...all, suppressed: [] }, ["f::detail", "f", "g"], true)];
+    const pageOf = (found: ReturnType<Names["guess"]>) => (found?.kind === "found" ? `${found.place.page}#${found.place.anchor ?? ""}` : null);
+    const NAMES = ["f::Tree", "::f::Tree", "f::Tree::visible", "f::Leaf", "g::Root::z", "f::Box", "f::Box::add", "f::Box::add(int)", "f::Box::add(double)", "Leaf", "Root", "Tree", "f::Box<int>", "f::Tree::Leaf", "f::detail::Root", "g::Sub::visible"];
+    const found = NAMES.filter((name) => pageOf(strict.link(name)) !== null);
+    expect(found).toEqual(NAMES.slice(0, 8));
+    for (const name of found) expect(pageOf(strict.link(name)), name).toBe(pageOf(known.link(name)));
+    for (const name of NAMES) expect([null, pageOf(known.guess(name))], name).toContain(pageOf(strict.guess(name)));
+    expect(strict.link("Leaf")).toEqual({ kind: "missing", message: "Leaf is not a full name, and a page that a server makes can only link to those", suggestion: "Write f::Leaf" });
+    expect(strict.guess("f::Tree")).toMatchObject({ kind: "found" });
+    expect(strict.guess("f::nope")).toBeNull();
+    expect(strict.guess("f::Box<int>")).toBeNull();
+  });
+});
+
 it("finds everything in Fugacity by its full name", () => {
   const options = fugacityOptions();
   const all = loadModel(options, fugacity());
