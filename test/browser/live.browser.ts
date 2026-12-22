@@ -1,6 +1,7 @@
 // Live preview: a real development server, and headers that change while a page is open. SPEC.md section 11.7.
-import { cpSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test as base } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -23,9 +24,11 @@ interface Site extends DevServer {
   move: (path: string, to: string) => void;
 }
 
+const STARLIGHT = '{ integrations: [starlight({ title: "Live", plugins: [cppDocs(options)] })] }';
+
 /** Copies, so that nobody's headers change. */
-async function withSite(options: string, folders: Record<string, string>, use: (site: Site) => Promise<void>, files: Record<string, string> = {}): Promise<void> {
-  const project = createProject('{ integrations: [starlight({ title: "Live", plugins: [cppDocs(options)] })] }', {
+async function withSite(options: string, folders: Record<string, string>, use: (site: Site) => Promise<void>, files: Record<string, string> = {}, config = STARLIGHT): Promise<void> {
+  const project = createProject(config, {
     "varde.config.mjs": `export default ${options};\n`,
     "src/content/docs/index.md": "---\ntitle: Start\n---\nHello.\n",
     ...files,
@@ -33,7 +36,7 @@ async function withSite(options: string, folders: Record<string, string>, use: (
   try {
     for (const [to, from] of Object.entries(folders)) cpSync(from, join(project.folder, to), { recursive: true });
     const server = await project.dev();
-    const at = (path: string): string => join(project.folder, path);
+    const at = (path: string): string => resolve(project.folder, path);
     const site: Site = {
       ...server,
       read: (path) => readFileSync(at(path), "utf8"),
@@ -324,6 +327,76 @@ test("a restart by Astro keeps the good pages, and the preview goes on", async (
   await see(notice(page)).toBeEmpty();
 });
 
+test("the notice about new options survives a restart by Astro, which does not use them either", async ({ page, orchard }) => {
+  await page.goto(`${orchard.url}/api/`);
+  orchard.edit("varde.config.mjs", "headers", "route: '/reference', headers");
+  await see(notice(page)).toContainText("varde.config.mjs has changed.");
+  orchard.edit("astro.config.mjs", 'title: "Live"', 'title: "Restarted"');
+  await see(page.locator("header.header")).toContainText("Restarted");
+  expect((await page.request.get(`${orchard.url}/reference/`)).status()).toBe(404);
+  await see(notice(page)).toContainText("varde.config.mjs has changed.");
+});
+
+test("a mistake in Astro's configuration does not end the preview", async ({ page }) => {
+  const config = `{ integrations: [
+    starlight({ title: "Live", plugins: [cppDocs(options)] }),
+    { name: "other", hooks: { "astro:config:setup": () => { /* here */ } } },
+  ] }`;
+  await withSite(PLAYGROUND, { include: join(repo, "playground/include") }, async (site) => {
+    await page.goto(`${site.url}/api/orchard/Tree/`);
+    site.edit("astro.config.mjs", "/* here */", 'throw new Error("A mistake");');
+    await see.poll(site.output).toContain("Continuing with previous valid configuration");
+    site.edit(TREE, "A fruit tree.", "A tree with apples.");
+    await see(content(page)).toContainText("A tree with apples.");
+    site.edit("astro.config.mjs", 'throw new Error("A mistake");', "");
+    await see.poll(() => site.output().split("server restarted").length).toBe(2);
+    site.edit(TREE, "A tree with apples.", "A tree with pears.");
+    await see(content(page)).toContainText("A tree with pears.");
+  }, {}, config);
+});
+
+test("what a build makes outside of the site can be deleted and made again", async ({ page }) => {
+  const outside = mkdtempSync(join(tmpdir(), "varde-outside-"));
+  const database = join(outside, "build/deep/compile_commands.json");
+  const define = (name: string): string => JSON.stringify([{ directory: outside, file: "a.cpp", arguments: ["c++", `-D${name}`, "-c", "a.cpp"] }]);
+  const header = (name: string): string => `#ifdef ${name}\n/// Made for ${name}.\nstruct ${name}_tree {};\n#endif\n`;
+  try {
+    mkdirSync(dirname(database), { recursive: true });
+    writeFileSync(database, define("SMALL"));
+    mkdirSync(join(outside, "include"));
+    writeFileSync(join(outside, "include/a.hpp"), `#pragma once\nnamespace orchard {\n${header("SMALL")}${header("LARGE")}}\n`);
+    const options = `{ headers: ["${outside}/include/*.hpp"], namespaces: ["orchard"], compile: { compileCommands: "${database}" } }`;
+    await withSite(options, {}, async (site) => {
+      await page.goto(`${site.url}/api/`);
+      await see(entry(page, "SMALL_tree")).toHaveCount(1);
+      rmSync(join(outside, "build"), { recursive: true });
+      await see(notice(page)).toContainText("The headers can't be read.");
+      site.save(database, define("LARGE"));
+      await see(entry(page, "LARGE_tree")).toHaveCount(1);
+      await see(notice(page)).toBeEmpty();
+      site.save(database, define("SMALL"));
+      await see(entry(page, "SMALL_tree")).toHaveCount(1);
+    });
+  } finally {
+    rmSync(outside, { recursive: true });
+  }
+});
+
+test("notices also appear where Astro's client router changes the pages", async ({ page }) => {
+  const layout = `---\nimport { ClientRouter } from "astro:transitions";\nconst { title, indexUrl } = Astro.props;\n---
+<html lang="en"><head><title>{title}</title><ClientRouter /></head><body><a class="up" href={indexUrl}>Up</a><main><h1>{title}</h1><slot /></main></body></html>`;
+  await withSite(PLAYGROUND, { include: join(repo, "playground/include") }, async (site) => {
+    await page.goto(`${site.url}/api/orchard/Tree/`);
+    await expect(notice(page)).toHaveCount(1);
+    await mark(page);
+    await page.locator("a.up").click();
+    await see(page.getByRole("heading", { level: 1 })).toHaveText("API reference");
+    expect(await isMarked(page)).toBe(true);
+    site.edit(TREE, "class Tree {", "class Tree { int =");
+    await see(notice(page)).toContainText("The C++ code has errors.");
+  }, { "src/Mine.astro": layout, "src/pages/index.astro": "<p>Start</p>" }, '{ integrations: [varde(options, { layout: "src/Mine.astro" })] }');
+});
+
 const PENG = "lib/include/fugacity/residual_models/peng_robinson.hpp";
 
 test("Fugacity: an edit is seen within two seconds", async ({ page, fugacitySite }) => {
@@ -345,6 +418,21 @@ test("Fugacity: an edit is seen within two seconds", async ({ page, fugacitySite
   test.info().annotations.push({ type: "time", description: report });
   console.log(report);
   expect(tries.some(({ seen, limit }) => seen < limit), report).toBe(true);
+});
+
+test("Fugacity: someone who saves without a pause still sees something", async ({ page, fugacitySite }) => {
+  const address = `${fugacitySite.url}/api/fugacity/PengRobinson/`;
+  await page.goto(address);
+  const text = fugacitySite.read(PENG);
+  let saves = 0;
+  // Faster than the headers can be read, on any computer.
+  const timer = setInterval(() => fugacitySite.save(PENG, text.replaceAll("Peng-Robinson residual model.", `Peng-Robinson, edit ${++saves}.`)), 200);
+  try {
+    await see(content(page)).toContainText(/Peng-Robinson, edit \d+\./);
+  } finally {
+    clearInterval(timer);
+  }
+  await see(content(page)).toContainText(`Peng-Robinson, edit ${saves}.`);
 });
 
 test("Fugacity: a symbol is added, renamed and deleted, and broken code is survived", async ({ page, fugacitySite }) => {

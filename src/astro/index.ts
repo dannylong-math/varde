@@ -43,6 +43,7 @@ export interface SiteSettings {
 export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}): AstroIntegration {
   const options = parseOptions(input);
   const problems = new Problems();
+  let run: Run;
   return {
     name: "varde",
     hooks: {
@@ -55,14 +56,13 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
         const file = fileURLToPath(new URL("theme.css", folder));
         writeFileSync(file, themeCss(theme, fonts.families));
 
-        const run: Run = {
+        run = {
           options,
           root: fileURLToPath(config.root),
           command,
           problems,
           settings: { base: config.base, route: options.route, ending: endingOf(config) },
           loaded: null,
-          listeners: new Set(),
           live: null,
           flexible: [],
           guides: [],
@@ -75,15 +75,12 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
           },
           load: async (context) => (await import("./loader.ts")).loadPages(context, run),
         };
-        const previous = currentRun();
-        previous?.live?.close();
         if (command === "dev") {
           run.live = new Live(run, createReader(), logger);
-          // Astro restarts for changes that need not be about the headers. They may have errors just then.
-          if (previous?.root === run.root && JSON.stringify(previous.options) === JSON.stringify(options)) run.loaded = previous.loaded;
           injectScript("page", `import ${importable(fileURLToPath(new URL(`./notice.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url)))};`);
         }
-        startRun(run);
+        // When Astro restarts, the old server may have to go on: see `astro:server:setup`.
+        if (command !== "dev" || !currentRun()?.live) startRun(run);
         problems.set("setup", contrastWarnings(theme).map((message) => (
           { rule: "low-contrast", severity: "warning", message, suggestion: null, file: null, line: 0, column: 0 }
         )));
@@ -115,14 +112,18 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
         if (options.math.guides) injectScript("page", `import ${importable(beside(`client.${extension}`))};`);
       },
       "astro:routes:resolved": ({ routes }) => {
-        const run = currentRun();
-        if (run) run.flexible = routes.filter(({ isPrerendered, type }) => !isPrerendered || type === "redirect").map(({ patternRegex }) => patternRegex);
+        run.flexible = routes.filter(({ isPrerendered, type }) => !isPrerendered || type === "redirect").map(({ patternRegex }) => patternRegex);
       },
       "astro:server:setup": ({ server, refreshContent }) => {
+        // Only now is it certain that Astro does not go on with the server from before, as it does after a mistake in
+        // its configuration.
+        const previous = currentRun();
+        if (previous && previous !== run) run.live?.takeOver(previous);
+        startRun(run);
         // Vite calls this for each server that it makes when it restarts.
-        currentRun()?.live?.attach(server, async () => refreshContent?.(REFRESH));
+        run.live?.attach(server, async () => refreshContent?.(REFRESH));
       },
-      "astro:server:done": () => currentRun()?.live?.close(),
+      "astro:server:done": () => run.live?.close(),
     },
   };
 }

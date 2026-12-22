@@ -15,7 +15,8 @@ process.on("message", ({ options, root }: Request) => {
     // The rest are mistakes in varde.
     answer = { error: error instanceof Error ? ((isExplained ? null : error.stack) ?? error.message) : String(error) };
   }
-  process.send?.(answer);
+  // The server may have ended meanwhile. Without a function for the error, that would be printed in the terminal.
+  process.send?.(answer, undefined, undefined, () => {});
 });
 // Ctrl+C in a terminal is meant for the server, which then ends.
 process.on("SIGINT", () => {});

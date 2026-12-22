@@ -290,6 +290,13 @@ describe("other files", () => {
     return program;
   };
 
+  it("reports a missing file of -include, and where it could be", () => {
+    const root = project({ "a.hpp": "namespace f { void one(); }" });
+    const { diagnostics, includes } = readProgram(parseOptions({ headers: ["a.hpp"], namespaces: ["f"], compile: { includes: ["b"], arguments: ["-include", "none.h"] } }), root);
+    expect(diagnostics).toMatchObject([{ message: "'none.h' file not found" }]);
+    expect(includes).toEqual([`${process.cwd()}/none.h`, `${root}/a.hpp`, `${root}/b/none.h`].sort());
+  });
+
   it("finds what a file that isn't configured includes in a namespace", () => {
     const { decls } = read(
       { "a.inc": "struct A {};\n", "other.h": 'namespace outer {\n#include "a.inc"\n}\n', "b.hpp": '#include "other.h"\n' },
