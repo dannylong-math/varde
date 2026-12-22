@@ -63,6 +63,22 @@ it("has no links to files that git doesn't have, such as generated headers", () 
   expect(problem).toContain("no links to the source of include/version.hpp");
 });
 
+it("takes the folder that the options name for headers outside git, such as a downloaded release", () => {
+  const lib = join(root, "lib");
+  const files = ["../../include/a b.hpp"];
+  const site = join(lib, "docs/site");
+  expect(sourceLinks(files, site, { repo, ref: "v1" }).problem).toContain("set `repoRoot` to the folder that corresponds to its root, and `ref` to its tag");
+  const expected = { urls: { "../../include/a b.hpp": `${repo}/blob/v1/include/a%20b.hpp#L{line}` }, problem: null };
+  expect(sourceLinks(files, site, { repo, ref: "v1", repoRoot: "../.." })).toEqual(expected);
+  expect(sourceLinks(files, site, { repo, repoRoot: "../.." }).problem).toContain("Set `ref`");
+  expect(sourceLinks(files, site, { repo, ref: "v1", repoRoot: "../nowhere" }).problem).toContain(`the folder ${join(lib, "docs/nowhere")} of the option \`repoRoot\` does not exist`);
+  expect(sourceLinks(files, site, { repo, ref: "v1", repoRoot: "." }).problem).toContain(`not in ${site}, the folder of the option \`repoRoot\``);
+  expect(sourceLinks([...files, "../../../other/c.hpp"], site, { repo, ref: "v1", repoRoot: "../.." })).toEqual({ ...expected, problem: `There are no links to the source of ../../../other/c.hpp, because they are not in ${lib}` });
+  // The copy can be part of another repository, which `repo` is not about.
+  git(root, "init", "--quiet");
+  expect(sourceLinks(files, site, { repo, ref: "v1", repoRoot: "../.." })).toEqual(expected);
+});
+
 it("has no links without the address of a repository, or without a repository or a commit", () => {
   const other = join(root, "other");
   expect(sourceLinks(["c.hpp"], other, {})).toEqual({ urls: {}, problem: null });

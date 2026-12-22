@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import type { ResolvedOptions } from "../core/options.ts";
 
 export interface SourceLinks {
   /** Addresses by the path that the model has, with `{line}` where the number of the line belongs. */
@@ -47,17 +48,22 @@ function pattern(repo: string, ref: string): (path: string) => string {
  * @param files Paths relative to `root`.
  * @param root Folder of the configuration.
  */
-export function sourceLinks(files: readonly string[], root: string, { repo, ref }: { repo?: string | undefined; ref?: string | undefined }): SourceLinks {
+export function sourceLinks(files: readonly string[], root: string, { repo, ref, repoRoot }: Partial<Pick<ResolvedOptions, "repo" | "ref" | "repoRoot">>): SourceLinks {
   if (repo === undefined) return { urls: {}, problem: null };
+  const given = repoRoot === undefined ? null : resolve(root, repoRoot);
+  if (given !== null && !existsSync(given)) return { urls: {}, problem: `There are no links to the source, because the folder ${given} of the option \`repoRoot\` does not exist` };
+  const top = given === null ? null : realpathSync(given);
   // Through links, because the repository has the file where it really is.
   const places = files.map((file) => {
     const path = realpathSync(resolve(root, file));
-    return { file, path, repository: repositoryOf(path) };
+    return { file, path, repository: top === null ? repositoryOf(path) : path.startsWith(join(top, "/")) ? top : null };
   });
   // Of several, the one with the configuration: others may be submodules, for which `repo` is not the address.
-  const own = repositoryOf(join(realpathSync(root), "x"));
+  const own = top ?? repositoryOf(join(realpathSync(root), "x"));
   const repository = places.some((place) => place.repository === own) ? own : places.find((place) => place.repository !== null)?.repository;
-  if (!repository) return { urls: {}, problem: "There are no links to the source, because the headers are not in a git repository" };
+  if (!repository) return { urls: {}, problem: top === null
+    ? "There are no links to the source, because the headers are not in a git repository. If they are a copy of one, such as a downloaded release, set `repoRoot` to the folder that corresponds to its root, and `ref` to its tag"
+    : `There are no links to the source, because the headers are not in ${top}, the folder of the option \`repoRoot\`` };
   const commit = ref ?? git(repository, "rev-parse", "HEAD")?.trim() ?? null;
   if (commit === null) {
     return { urls: {}, problem: `There are no links to the source, because git can't tell which commit is checked out in ${repository}. Set \`ref\`` };
@@ -65,13 +71,13 @@ export function sourceLinks(files: readonly string[], root: string, { repo, ref 
   const address = pattern(repo, commit);
   const inRepository = (path: string): string => relative(repository, path).replaceAll(sep, "/");
   // Generated headers are often in the repository's folder, but not in the repository. Without git, all count as known.
-  const tracked = git(repository, "ls-files", "-z")?.split("\0");
+  const tracked = existsSync(join(repository, ".git")) ? git(repository, "ls-files", "-z")?.split("\0") : undefined;
   const known = tracked && new Set(tracked);
   const isInside = (place: (typeof places)[number]): boolean => place.repository === repository && (!known || known.has(inRepository(place.path)));
   const inside = places.filter(isInside);
   const outside = places.filter((place) => !isInside(place)).map(({ file }) => file);
   return {
     urls: Object.fromEntries(inside.map(({ file, path }) => [file, address(inRepository(path))])),
-    problem: outside.length === 0 ? null : `There are no links to the source of ${outside.join(", ")}, because git does not have them in ${repository}`,
+    problem: outside.length === 0 ? null : `There are no links to the source of ${outside.join(", ")}, because ${tracked ? "git does not have them in" : "they are not in"} ${repository}`,
   };
 }

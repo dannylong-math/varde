@@ -135,6 +135,11 @@ export const optionsSchema = z.strictObject({
   repo: z.url({ protocol: /^https?$/, error: "Expected an address such as https://github.com/me/library" }).optional(),
   /** Branch, tag or commit that these links lead to. Default: the commit that is checked out. */
   ref: z.string().regex(/^[^\s?#]+$/, "Expected a branch, tag or commit").optional(),
+  /**
+   * The folder that corresponds to the root of the repository, for headers outside git, such as a downloaded release.
+   * It needs `ref`. Default: the folder with `.git` above the headers.
+   */
+  repoRoot: path.optional(),
   include: include.prefault({}),
   families: families.prefault({}),
   units: units.prefault({}),
