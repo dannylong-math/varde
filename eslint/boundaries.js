@@ -12,7 +12,11 @@ const root = fileURLToPath(new URL("..", import.meta.url));
  */
 const ALLOWED = {
   // Pure: the same input always gives the same output, without files, clock, network or environment.
-  core: { folders: [], packages: ["zod"] },
+  // `satteri` is Astro's Markdown parser: native code, but its functions are synchronous and depend only on their
+  // arguments. Only importing it is not pure: that looks for the binary for this platform, with `fs` and
+  // `process.env`, and throws when it is missing. So only `src/core/comments/markdown.ts` imports it, and
+  // `src/index.ts`, which every config file loads, must not reach that file.
+  core: { folders: [], packages: ["zod", "satteri"] },
   // The only code that calls libclang.
   clang: { folders: ["core"], packages: ["node", "koffi"] },
   astro: { folders: ["core", "clang"], packages: ["node", "astro"] },
