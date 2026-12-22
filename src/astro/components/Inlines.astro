@@ -1,0 +1,56 @@
+---
+/** Running text. Everything is on one line where white space would otherwise change the text. */
+import type { Inline } from "../../core/model.ts";
+import type { Site } from "../site.ts";
+import Math from "./Math.astro";
+
+interface Props {
+  site: Site;
+  inlines: Inline[];
+}
+const { site, inlines } = Astro.props;
+const link = (target: string | null) => (target === null ? null : site.symbolUrl(target));
+---
+
+{inlines.map((node) => {
+  switch (node.type) {
+    case "text":
+      return node.text;
+    case "emphasis":
+      return <em><Astro.self site={site} inlines={node.children} /></em>;
+    case "strong":
+      return <strong><Astro.self site={site} inlines={node.children} /></strong>;
+    case "strikethrough":
+      return <del><Astro.self site={site} inlines={node.children} /></del>;
+    case "code": {
+      const url = node.ref && link(node.ref.target);
+      return url ? <a href={url}><code>{node.text}</code></a> : <code>{node.text}</code>;
+    }
+    case "math":
+      return <Math site={site} tex={node.tex} />;
+    case "link": {
+      const url = site.urls.written(node.url);
+      return url === null
+        ? <Astro.self site={site} inlines={node.children} />
+        : <a href={url} title={node.title}><Astro.self site={site} inlines={node.children} /></a>;
+    }
+    case "symbol": {
+      const url = link(node.ref.target);
+      return url === null
+        ? <Astro.self site={site} inlines={node.children} />
+        : <a href={url}><Astro.self site={site} inlines={node.children} /></a>;
+    }
+    case "image": {
+      const url = site.urls.written(node.url);
+      return url === null ? node.alt : <img src={url} alt={node.alt} title={node.title} loading="lazy" />;
+    }
+    case "anchor":
+      return <span id={node.id} class="varde-anchor"></span>;
+    case "break":
+      return <br />;
+    case "html":
+      return <code>{node.html}</code>;
+    case "unknown-command":
+      return <code class="varde-invalid" title="This command is not supported">{node.text}</code>;
+  }
+})}

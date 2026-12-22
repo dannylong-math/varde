@@ -1,0 +1,14 @@
+---
+import type { Unit } from "../../core/model.ts";
+import { formatUnit } from "../unit.ts";
+
+interface Props {
+  unit: Unit | null;
+}
+const { unit } = Astro.props;
+const text = unit && formatUnit(unit);
+---
+
+{unit && (text === null
+  ? <span class="varde-unit"><span aria-hidden="true">–</span><span class="varde-hidden">dimensionless</span></span>
+  : <span class="varde-unit">{text}</span>)}

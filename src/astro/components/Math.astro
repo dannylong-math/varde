@@ -1,0 +1,19 @@
+---
+/** A formula, rendered by KaTeX at build time. The style sheet and its fonts are served from the site. */
+import "./katex.css";
+import type { Site } from "../site.ts";
+
+interface Props {
+  site: Site;
+  tex: string;
+  display?: boolean;
+}
+const { site, tex, display = false } = Astro.props;
+const html = site.math(tex, display);
+---
+
+{html === null
+  ? <code class="varde-invalid" title="KaTeX can't read this formula">{tex.trim()}</code>
+  : display
+    ? <div class="varde-equation varde-scroll" data-label="Equation" set:html={html} />
+    : <Fragment set:html={html} />}

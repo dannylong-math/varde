@@ -1,0 +1,11 @@
+---
+/** A C++ name that may break at sensible places, so that long ones fit on a phone. */
+import { splitName } from "../outline.ts";
+
+interface Props {
+  name: string;
+}
+const parts = splitName(Astro.props.name);
+---
+
+{parts.map((part, index) => <Fragment>{index > 0 && <wbr />}{part}</Fragment>)}

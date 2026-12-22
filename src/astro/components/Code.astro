@@ -1,0 +1,13 @@
+---
+import type { Site } from "../site.ts";
+
+interface Props {
+  site: Site;
+  text: string;
+  lang: string;
+}
+const { site, text, lang } = Astro.props;
+const html = await site.highlight(text.replace(/^(?:[ \t]*\n)+|\s+$/g, ""), lang);
+---
+
+<div class="varde-code varde-scroll" data-label="Example code" set:html={html} />
