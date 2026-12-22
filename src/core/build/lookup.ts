@@ -6,6 +6,7 @@
  */
 import type { Placement, SymbolRef } from "../model.ts";
 import { type Entity, isCallable, isClass, squeeze, textOf } from "./entities.ts";
+import { isInline, shownScope } from "./inline.ts";
 import { push } from "./tree.ts";
 
 /** One part of a name such as `a::Box<int>::get`. */
@@ -115,7 +116,9 @@ export class Lookup {
   resolve(text: string, place: Place): Resolution {
     const found = this.find(text, place);
     if (found.kind !== "symbols") return found;
-    const visible = found.entities.filter(({ id }) => this.#placements.has(id));
+    // `fmt::v12` is shown as `fmt`.
+    const shown = new Set(found.entities.map((entity) => shownScope(entity) ?? entity));
+    const visible = [...shown].filter(({ id }) => this.#placements.has(id));
     const [target] = visible;
     if (!target) return { kind: "hidden" };
     const placementOf = ({ id }: Entity): Placement => this.#placements.get(id) as Placement;
@@ -194,9 +197,10 @@ const symbols = (entities: Entity[]): Found => (entities.length === 0 ? { kind: 
 
 const isScope = ({ main: { kind } }: Entity): boolean => isClass(kind) || kind === "namespace" || kind === "enum";
 
-function isTransparent({ main: { kind, isAnonymous, signature } }: Entity): boolean {
+function isTransparent({ main }: Entity): boolean {
+  const { kind, isAnonymous, signature } = main;
   if (kind === "enum") return !/\benum (?:class|struct)\b/.test(textOf(signature));
-  return isAnonymous || (kind === "namespace" && /^inline\b/.test(textOf(signature)));
+  return isAnonymous || isInline(main);
 }
 
 /** Of a template and its specialisations, the one with these arguments. Any other arguments mean the template. */

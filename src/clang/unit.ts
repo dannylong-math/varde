@@ -501,6 +501,7 @@ class UnitReader {
     // What comes out of a macro has no name in the file.
     const own = entry.name !== null && !isGenerated(entry) && { id, range: symbol === "conversion" ? ([shape.name[0], shape.name[0] + 1] as const) : shape.name };
     const emit = (tokens: readonly number[]): Token[] => this.#emit(facts, tokens);
+    const isImpliedInline = symbol === "namespace" && unit.is(cursor, "inlineNamespace") && !shape.attributes.includes("inline");
     return {
       id,
       kind: symbol,
@@ -523,7 +524,7 @@ class UnitReader {
       params: this.#params(entry),
       returnType: this.#returnType(entry),
       type: this.#type(entry),
-      attributes: shape.attributes,
+      attributes: isImpliedInline ? ["inline", ...shape.attributes] : shape.attributes,
       qualifiers: this.#qualifiers(entry),
       bases: this.#bases(entry),
       requirements: shape.requirements.map(({ tokens, range }) => ({ tokens: emit(list(tokens)), range: this.#range(facts, range) })),

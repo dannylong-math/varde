@@ -135,7 +135,8 @@ export interface RawDecl {
   type: Token[] | null;
   /**
    * Attributes and specifiers as written, such as `nodiscard`, `constexpr`, `static`, `noexcept`, `explicit`,
-   * `override`, `= default` (also for `=default`), `= 0`, and macros that stand for them.
+   * `override`, `= default` (also for `=default`), `= 0`, and macros that stand for them. An inline namespace always has
+   * `inline`, also where only a macro or an earlier declaration says so.
    */
   attributes: string[];
   /** `const`, `volatile`, `&` and `&&` after the parameters of a member function, in source order. */

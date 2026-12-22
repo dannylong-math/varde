@@ -29,10 +29,10 @@ function violation(message: string, place?: { file: string; line: number; column
   return { rule: "invariant", severity: "error", message, suggestion: "This is a mistake in varde. Please report it", file, line, column };
 }
 
-/** Each symbol is on exactly one page or in the list of hidden ones. */
-function checkSymbols({ symbols, suppressed, pages, placements }: Model, { decls }: RawProgram): Problem[] {
+/** Each symbol is on exactly one page or in one of the lists of those without: hidden ones and inline namespaces. */
+function checkSymbols({ symbols, suppressed, inlineNamespaces = [], pages, placements }: Model, { decls }: RawProgram): Problem[] {
   const hidden = new Map<string, number>();
-  for (const { id } of suppressed) hidden.set(id, (hidden.get(id) ?? 0) + 1);
+  for (const { id } of [...suppressed, ...inlineNamespaces]) hidden.set(id, (hidden.get(id) ?? 0) + 1);
   const shown = new Map<string, string[]>();
   for (const { key, symbol, sections } of Object.values(pages)) {
     for (const id of [...(symbol === null ? [] : [symbol]), ...sections.flatMap((section) => section.symbols)]) shown.set(id, [...(shown.get(id) ?? []), key]);

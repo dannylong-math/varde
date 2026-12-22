@@ -102,9 +102,15 @@ export interface Symbol {
   kind: SymbolKind;
   name: string;
   specializationArgs: string | null;
+  /** The name to show. Unlike in `RawDecl`, without inline namespaces, unless they tell two things apart. */
   qualifiedName: string;
-  /** As in `RawDecl`. It is the only id here that can be of a hidden symbol: a namespace outside the documented ones. */
+  /**
+   * Id of the class, enum or namespace before its name in `qualifiedName`; null in the global scope. It is the only id
+   * here, besides the next one, that can be of a hidden symbol: a namespace outside the documented ones.
+   */
   parent: string | null;
+  /** Id of the inline namespace that it is directly in, when `qualifiedName` leaves that out. See `Model.inlineNamespaces`. */
+  inlineNamespace?: string;
   access: Access;
   signature: Token[];
   templateParams: TemplateParam[];
@@ -203,6 +209,7 @@ export type SuppressionRule =
 
 export interface Suppressed {
   id: string;
+  /** In full, as in `RawDecl`, with the arguments of a specialisation. */
   qualifiedName: string;
   kind: SymbolKind;
   rule: SuppressionRule;
@@ -246,5 +253,10 @@ export interface Model {
   pages: Record<string, Page>;
   placements: Record<string, Placement>;
   suppressed: Suppressed[];
+  /**
+   * Inline namespaces that have no page, because everything in them is shown in the scope around them. Links to one go
+   * there. Missing if there are none.
+   */
+  inlineNamespaces?: Pick<Suppressed, "id" | "qualifiedName">[];
   problems: Problem[];
 }

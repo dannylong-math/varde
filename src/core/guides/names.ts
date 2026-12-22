@@ -5,6 +5,7 @@
  * gone to as JSON. The rules are those for comments, because the same `Lookup` applies them.
  */
 import { type Entity, textOf } from "../build/entities.ts";
+import { namespaceNames, namespacesCalled } from "../build/inline.ts";
 import { Lookup, parseQuery, type Place, type Resolution } from "../build/lookup.ts";
 import { MISSES, suggestName } from "../build/misses.ts";
 import { push } from "../build/tree.ts";
@@ -40,7 +41,9 @@ export class Names {
     this.#lookup = new Lookup(entities, new Map(Object.entries(model.placements)));
     this.#visible = Object.keys(model.symbols).map((id) => entities.get(id) as Entity);
     this.#full = { scopes: [null], fallback: [], params: new Set() };
-    this.#anywhere = { ...this.#full, fallback: this.#visible.filter(({ main }) => main.kind === "namespace" && namespaces.includes(main.qualifiedName)) };
+    const names = namespaceNames([...entities.values()].flatMap(({ decls }) => decls));
+    const listed = new Set(namespaces.flatMap((name) => namespacesCalled(name, names)));
+    this.#anywhere = { ...this.#full, fallback: this.#visible.filter(({ main, decls: [first] }) => main.kind === "namespace" && listed.has(first?.qualifiedName as string)) };
   }
 
   /** Where a link leads that its author has written as one. */
@@ -125,27 +128,56 @@ export class Names {
 const NOWHERE: SourceRange = { file: "", start: 0, end: 0, line: 0, column: 0, endLine: 0 };
 
 /** What `Lookup` reads of the symbols. The rest is left empty: it was used up when the model was made. */
-function entitiesOf({ symbols, suppressed }: Model): Map<string, Entity> {
+function entitiesOf({ symbols, suppressed, inlineNamespaces = [] }: Model): Map<string, Entity> {
   const entities = new Map<string, Entity>();
-  for (const symbol of Object.values(symbols)) entities.set(symbol.id, entityOf(symbol.id, { ...hiddenDecl(symbol), ...shownDecl(symbol) }));
+  const leftOut = inlineNamespaces.map((one) => ({ ...one, kind: "namespace" as const }));
+  const others = [...suppressed, ...leftOut];
+  const fullName = fullNames(symbols, others);
+  for (const symbol of Object.values(symbols)) entities.set(symbol.id, entityOf(symbol.id, { ...hiddenDecl(symbol), ...shownDecl(symbol) }, fullName(symbol)));
   // The model has only the names of hidden symbols, but those say what they are in.
   const scopes = new Map<string, string[]>();
-  for (const { id, qualifiedName, kind } of [...Object.values(symbols), ...suppressed]) {
+  for (const { id, qualifiedName, kind } of [...Object.values(symbols).map((symbol) => ({ ...symbol, qualifiedName: fullName(symbol) })), ...others]) {
     if (["namespace", "class", "struct", "union", "enum"].includes(kind)) push(scopes, qualifiedName, id);
   }
-  for (const one of suppressed) {
+  for (const one of others) {
     const parts = parseQuery(one.qualifiedName)?.parts;
     const own = parts?.at(-1);
     // Something anonymous can't be named.
     if (!parts || !own) continue;
     const parent = scopes.get(parts.slice(0, -1).map(({ name, args }) => name + args).join("::"))?.[0] ?? null;
-    entities.set(one.id, entityOf(one.id, { ...hiddenDecl(one), name: own.name, specializationArgs: own.args || null, parent }));
+    const isLeftOut = leftOut.some(({ id }) => id === one.id);
+    const decl = { ...hiddenDecl(one), name: own.name, specializationArgs: own.args || null, parent, attributes: isLeftOut ? ["inline"] : [] };
+    entities.set(one.id, { ...entityOf(one.id, decl, one.qualifiedName), isLeftOut });
   }
-  for (const entity of entities.values()) entities.get(entity.main.parent ?? "")?.children.push(entity);
+  for (const entity of entities.values()) {
+    entity.scope = entities.get(entity.main.parent ?? "") ?? null;
+    entity.scope?.children.push(entity);
+  }
   return entities;
 }
 
-const shownDecl = ({ location, docs: _docs, requirements: _requirements, ...symbol }: Symbol): Partial<RawDecl> => ({ ...symbol, range: location });
+/** Gives the names back the inline namespaces that `Symbol` leaves out. */
+function fullNames(symbols: Model["symbols"], others: readonly Pick<Suppressed, "id" | "qualifiedName">[]): (symbol: Symbol) => string {
+  const names = new Map(others.map(({ id, qualifiedName }) => [id, qualifiedName]));
+  const nameOf = (symbol: Symbol): string => {
+    const known = names.get(symbol.id);
+    if (known !== undefined) return known;
+    const parent = realParent(symbol) ?? "";
+    const scope = symbols[parent] ? nameOf(symbols[parent]) : names.get(parent);
+    // An unknown scope is one that is not in the headers.
+    const name = scope === undefined ? symbol.qualifiedName : [scope, symbol.name].filter(Boolean).join("::");
+    names.set(symbol.id, name);
+    return name;
+  };
+  return nameOf;
+}
+
+const realParent = ({ parent, inlineNamespace }: Symbol): string | null => inlineNamespace ?? parent;
+
+const shownDecl = (symbol: Symbol): Partial<RawDecl> => {
+  const { location, docs: _docs, requirements: _requirements, ...decl } = symbol;
+  return { ...decl, parent: realParent(symbol), range: location };
+};
 
 const hiddenDecl = ({ id, qualifiedName, kind }: Pick<Suppressed, "id" | "qualifiedName" | "kind">): RawDecl => ({
   id, qualifiedName, kind, name: "", specializationArgs: null, parent: null, access: "public", range: NOWHERE, nameRange: NOWHERE,
@@ -153,7 +185,7 @@ const hiddenDecl = ({ id, qualifiedName, kind }: Pick<Suppressed, "id" | "qualif
   qualifiers: [], bases: [], requirements: [], specializationOf: null, isFriend: false, isAnonymous: false,
 });
 
-const entityOf = (id: string, main: RawDecl): Entity => ({
-  id, main, included: main, decls: [main], parts: [], isDocumented: false, isInternal: false, location: main.range, groups: [], section: null,
-  children: [], params: new Set(), tparams: new Set(), names: { params: new Map(), tparams: new Map() },
+const entityOf = (id: string, main: RawDecl, fullName: string): Entity => ({
+  id, main, included: main, decls: [{ ...main, qualifiedName: fullName }], parts: [], isDocumented: false, isInternal: false, location: main.range, groups: [], section: null,
+  children: [], scope: null, isLeftOut: false, params: new Set(), tparams: new Set(), names: { params: new Map(), tparams: new Map() },
 });

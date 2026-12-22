@@ -17,7 +17,7 @@ export interface Entity {
   id: string;
   /** In order of precedence. */
   decls: RawDecl[];
-  /** The declaration that is shown. */
+  /** The declaration that is shown. Its `qualifiedName` is the one to show, as in `Symbol`; those in `decls` have all. */
   main: RawDecl;
   parts: Part[];
   isDocumented: boolean;
@@ -29,6 +29,10 @@ export interface Entity {
   groups: Membership["groups"];
   section: string | null;
   children: Entity[];
+  /** The scope before its name: `parent`, or one further out when that is an inline namespace. See `inline.ts`. */
+  scope: Entity | null;
+  /** An inline namespace that has no page, because everything in it is shown in the scope around it. */
+  isLeftOut: boolean;
   /** Names of its parameters, in any of its declarations. */
   params: Set<string>;
   /** Names of its template parameters. */
@@ -64,7 +68,10 @@ export function mergeDeclarations(program: RawProgram, attached: Attachments): M
   for (const decl of program.decls) push(byId, decl.id, decl);
   const entities = new Map<string, Entity>();
   for (const [id, decls] of byId) entities.set(id, merge(id, decls, attached));
-  for (const entity of entities.values()) entities.get(entity.main.parent ?? "")?.children.push(entity);
+  for (const entity of entities.values()) {
+    entity.scope = entities.get(entity.main.parent ?? "") ?? null;
+    entity.scope?.children.push(entity);
+  }
   return entities;
 }
 
@@ -95,6 +102,8 @@ function merge(id: string, written: readonly RawDecl[], attached: Attachments): 
     groups: own.length > 0 ? own : decls.flatMap((decl) => membershipOf(decl).groups),
     section: decls.map((decl) => membershipOf(decl).section).find((section) => section !== null) ?? null,
     children: [],
+    scope: null,
+    isLeftOut: false,
     params: new Set(decls.flatMap(({ params }) => params.flatMap(({ name }) => name ?? []))),
     tparams: new Set(decls.flatMap(({ templateParams }) => templateParams.flatMap(({ name }) => name ?? []))),
     names: namesIn([main, ...decls], main),
@@ -226,10 +235,11 @@ function hideVersions(entities: ReadonlyMap<string, Entity>, rules: Map<string, 
 }
 
 export function listSuppressed(entities: ReadonlyMap<string, Entity>, rules: ReadonlyMap<string, SuppressionRule>): Suppressed[] {
-  return [...entities.values()].flatMap(({ id, main }) => {
+  return [...entities.values()].flatMap(({ id, main, decls: [first] }) => {
     const rule = rules.get(id);
     if (!rule) return [];
-    const own = main.isAnonymous ? `${main.qualifiedName === "" ? "" : "::"}(${main.kind})` : (main.specializationArgs ?? "");
-    return [{ id, qualifiedName: main.qualifiedName + own, kind: main.kind, rule }];
+    const { qualifiedName } = first as RawDecl;
+    const own = main.isAnonymous ? `${qualifiedName === "" ? "" : "::"}(${main.kind})` : (main.specializationArgs ?? "");
+    return [{ id, qualifiedName: qualifiedName + own, kind: main.kind, rule }];
   });
 }

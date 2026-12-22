@@ -298,6 +298,7 @@ TypeScript, because the tool runs inside Astro's own process. It calls libclang'
 Names from `std::` stay as text for now.
 
 - The innermost scope that knows the first part of a name decides, as in C++. That includes base classes and the names of the classes themselves. If what it finds is hidden, there is no link, rather than one to something else further out. Using directives and declarations are not followed.
+- Inline namespaces are left out of the names, titles and addresses that the site shows, so `fmt::v12::format` is `fmt::format`, and links survive the next version. Both forms can be written. Where that would give two things the same name, both keep their full names; one that is documented itself keeps its page.
 - The name of an overloaded function leads to the section of all its overloads, and `f(int)` or `f() const` to one of them.
 - `@ref`, `@see` and `@copydoc` must lead somewhere, or `unresolved-link` reports them. Names in backticks, and names with `::` or `()` in running text, are guesses: they become links when they match and stay as they are when they don't.
 - In comments that are in no namespace, such as those of files and groups, names are looked up in the listed namespaces.
