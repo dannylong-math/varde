@@ -9,7 +9,8 @@ import { FONT_ROLES, PRESET_NAMES, resolveTheme } from "../core/theme.ts";
 import { codeThemes } from "../starlight/code-theme.ts";
 import { cppDocs } from "../starlight/index.ts";
 import { resolveFonts } from "./fonts.ts";
-import { CONFIG_MODULE, LAYOUT_MODULE, loadStyles, THEME_MODULE, varde, virtualModules } from "./index.ts";
+import { addLinks, cppLinks, CONFIG_MODULE, LAYOUT_MODULE, loadStyles, THEME_MODULE, varde, virtualModules } from "./index.ts";
+import { PLUGIN } from "./guides/plugin.ts";
 import { currentRun } from "./run.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "varde-theme-"));
@@ -64,9 +65,11 @@ describe("the integration", () => {
     const updateConfig = vi.fn<(config: { vite?: { plugins: ReturnType<typeof virtualModules>[] } }) => void>();
     const injectRoute = vi.fn();
     const place = pathToFileURL(`${folder}/generated/`);
+    const addMiddleware = vi.fn();
+    const processor = { name: "satteri", options: { mdastPlugins: [{ name: "other" }], features: { math: undefined, directive: true } } };
     await varde(options({ colors: { light: { accent: "#e0957f" } } })).hooks["astro:config:setup"]?.({
-      config: { root: pathToFileURL(`${folder}/`), base: "/docs", build: { format: "directory" }, trailingSlash: "never" },
-      command: "build", injectRoute, updateConfig, createCodegenDir: () => place,
+      config: { root: pathToFileURL(`${folder}/`), base: "/docs", build: { format: "directory" }, trailingSlash: "never", markdown: { processor } },
+      command: "build", injectRoute, injectScript: vi.fn(), addMiddleware, updateConfig, createCodegenDir: () => place,
     } as never);
 
     expect(currentRun()?.problems.all()).toContainEqual(expect.objectContaining({ rule: "low-contrast", message: expect.stringContaining("Low contrast in light mode: accent #e0957f") }));
@@ -79,6 +82,21 @@ describe("the integration", () => {
     expect(code).toContain("source-serif-4");
     expect(plugin?.load(`\0${CONFIG_MODULE}`)).toContain('export const ending = "";');
     expect(plugin?.load(`\0${LAYOUT_MODULE}`)).toContain("Layout.astro");
+    expect(addMiddleware).toHaveBeenCalledWith({ order: "post", entrypoint: expect.stringMatching(/guides\/middleware\.ts$/) as string });
+    expect(processor.options.mdastPlugins.map(({ name }) => name)).toEqual([PLUGIN, "other"]);
+    expect(processor.options.features).toEqual({ math: true, directive: true });
+  });
+
+  it("adds the plugin for guides only once, and leaves other processors and settings alone", () => {
+    const own = { name: "satteri", options: { mdastPlugins: [{ name: "other" }, cppLinks()], features: { math: false } } };
+    expect(addLinks(own as never, true)).toBe(true);
+    expect(own.options.mdastPlugins.map(({ name }) => name)).toEqual(["other", PLUGIN]);
+    expect(own.options.features).toEqual({ math: false });
+    const plain: { name: string; options: { features?: unknown; mdastPlugins?: unknown[] } } = { name: "satteri", options: {} };
+    addLinks(plain as never, false);
+    expect(plain.options.mdastPlugins).toHaveLength(1);
+    expect(plain.options.features).toBeUndefined();
+    expect(addLinks({ name: "unified", options: {} } as never, true)).toBe(false);
   });
 
   it("only answers for its own module", () => {

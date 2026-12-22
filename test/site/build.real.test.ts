@@ -142,7 +142,8 @@ it("finds links of other pages to the API that lack the base", () => {
   });
   const { status, output } = build({ CI: "true" });
   expect(status).not.toBe(0);
-  expect(output).toMatch(/The page \/docs\/ links to \/api\/lib\/cut\/, but there is no such page/);
+  expect(output).toMatch(/index\.md:4: The link to \/api\/lib\/cut\/ leads nowhere: there is no such page/);
+  expect(output).toContain("Write /docs/api/lib/cut/: the site is served from /docs");
   expect(output).toContain("varde found 1 problem:");
 });
 

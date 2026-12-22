@@ -93,11 +93,16 @@ try {
     return project;
   };
 
-  const project = create("starlight", ["src", "include", "astro.config.mjs", "varde.config.mjs"], {});
+  const project = create("starlight", ["src", "include", "examples", "astro.config.mjs", "varde.config.mjs"], {});
   console.log(run("npx", ["--no-install", "varde", "doctor"], project));
   run("npx", ["--no-install", "astro", "build", "--base", "/library/docs"], project);
   if (!existsSync(join(project, "dist/index.html"))) throw new Error("The site was not built");
   checkSite(project, "/library/docs");
+  const guide = readFileSync(join(project, "dist/harvest/index.html"), "utf8");
+  for (const part of ['<a href="/library/docs/api/orchard/Tree/"><code dir="auto">orchard::Tree</code></a>', "varde-embed", "harvest.cpp, line 8", 'class="katex"']) {
+    if (!guide.includes(part)) throw new Error(`The guide does not contain ${part}`);
+  }
+  if (guide.includes("data-varde-")) throw new Error("The middleware has not finished the guide");
   // Nothing of the development server is in a built site.
   const scripts = globSync("dist/**/*.{js,html}", { cwd: project }).filter((path) => readFileSync(join(project, path), "utf8").includes("varde:notices"));
   if (scripts.length > 0) throw new Error(`These belong only in the development server: ${JSON.stringify(scripts)}`);

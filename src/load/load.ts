@@ -1,11 +1,11 @@
 /** Reads a project from disk into a model. The command line and Astro both start here. */
-import { readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
 import { readProgram } from "../clang/read.ts";
 import { buildModel } from "../core/build/build.ts";
 import { fillSnippets } from "../core/build/snippets.ts";
 import type { Model } from "../core/model.ts";
 import type { ResolvedOptions } from "../core/options.ts";
+import { examplePaths, firstFile } from "./examples.ts";
 
 export interface Project {
   model: Model;
@@ -23,12 +23,11 @@ export interface Project {
  */
 export function loadProject(options: ResolvedOptions, root: string): Project {
   const examples = new Set<string>();
-  const folders = [".", ...options.examples].map((folder) => resolve(root, folder));
   const read = (file: string): string | null => {
-    const candidates = folders.map((folder) => resolve(folder, file));
+    const candidates = examplePaths(options, root, file);
     for (const candidate of candidates) examples.add(candidate);
-    const path = candidates.find((candidate) => statSync(candidate, { throwIfNoEntry: false })?.isFile());
-    return path === undefined ? null : readFileSync(path, "utf8");
+    const path = firstFile(candidates);
+    return path === null ? null : readFileSync(path, "utf8");
   };
   const program = readProgram(options, root);
   const model = fillSnippets(buildModel(program, options), read);

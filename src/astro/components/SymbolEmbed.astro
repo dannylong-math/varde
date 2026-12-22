@@ -1,0 +1,44 @@
+---
+/** Part of an API page on another page. */
+import "virtual:varde/theme";
+import "./varde.css";
+import { embedSymbol } from "../guides/embed.ts";
+import type { SymbolProps } from "../guides/embed.ts";
+import type { Position } from "../guides/marks.ts";
+import type { Site } from "../site.ts";
+import Documentation from "./Documentation.astro";
+import Invalid from "./Invalid.astro";
+import Name from "./Name.astro";
+import Signature from "./Signature.astro";
+import Source from "./Source.astro";
+
+interface Props {
+  site: Site;
+  of: SymbolProps;
+  position: Position;
+}
+const { of, position } = Astro.props;
+const { shown, problem } = embedSymbol(of, Astro.props.site, position);
+const { model, urls } = Astro.props.site;
+const page = shown && model.pages[shown.url.page];
+const url = page ? urls.page(page.path, shown.url.anchor) : "";
+// Its comment was written for its own page.
+const site = Astro.props.site.from(url.replace(/#.*$/, ""));
+const isUndocumented = shown?.items.every(({ symbol }) => symbol.docs === null) ?? false;
+---
+
+<div class="varde varde-embed not-content" data-pagefind-ignore>
+  {shown?.items[0] && <p class="varde-embed__name"><a href={url}><Name name={shown.items[0].symbol.qualifiedName + (shown.items[0].symbol.specializationArgs ?? "")} /></a></p>}
+  {problem && <p><Invalid problem={problem} /></p>}
+  {shown?.items.map(({ symbol, docs, hasSignature, hasSource }) => (hasSignature || docs !== null || hasSource) && (
+    <div class="varde-overload">
+      {hasSignature && <Signature site={site} symbol={symbol} />}
+      {docs && <Documentation site={site} docs={docs} level={2} />}
+      {hasSource && <Source site={site} symbol={symbol} />}
+    </div>
+  ))}
+  {isUndocumented && !problem && <p class="varde-undocumented">Not documented.</p>}
+</div>
+<script>
+  import "../client.ts";
+</script>

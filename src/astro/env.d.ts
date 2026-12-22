@@ -15,6 +15,8 @@ declare module "virtual:varde/config" {
   export const base: string;
   export const ending: import("./urls.ts").Ending;
   export const macros: Record<string, string>;
+  export const namespaces: string[];
+  export const guides: import("./guides/backlinks.ts").GuideSettings | null;
 }
 
 declare module "virtual:varde/layout" {

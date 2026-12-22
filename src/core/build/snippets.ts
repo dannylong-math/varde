@@ -5,15 +5,27 @@ import { changeDocs } from "./tree.ts";
 
 const MARK = /^[^\n]*(?:\/\/[!/]|\/\*[!*]|#|<!--)[ \t]*\[([^\]\n]+)\][^\n]*(?:\n|$(?![^]))/gm;
 
+export interface Snippet {
+  text: string;
+  /** Where it starts in the file, for a link to it. */
+  line: number;
+  /** How often the mark with this tag is in the file. Only the first two count. */
+  marks: number;
+}
+
 /** The lines between the two marks `//! [tag]`, without marks. Without a tag, the whole file. Null if there is no such region. */
-export function extractSnippet(text: string, tag: string | null): string | null {
+export function findSnippet(text: string, tag: string | null): Snippet | null {
   const source = text.replaceAll("\r\n", "\n");
   const name = tag?.replace(/^\[(.*)\]$/, "$1").trim();
   const marks = [...source.matchAll(MARK)].filter(([, found = ""]) => found.trim() === name);
   const [first, second] = marks;
   if (name !== undefined && (!first || !second)) return null;
-  const region = first && second ? source.slice(first.index + first[0].length, second.index) : source;
-  return trimCode(region.replace(MARK, ""));
+  const start = first && second ? first.index + first[0].length : 0;
+  const region = source.slice(start, second?.index);
+  // The first line with something in it, apart from marks.
+  const [before] = /^(?:[ \t]*\n)*/.exec(region.replace(MARK, "\n")) as RegExpExecArray;
+  const line = (source.slice(0, start) + before).split("\n").length;
+  return { text: trimCode(region.replace(MARK, "")), line, marks: marks.length };
 }
 
 /** Fills in the text of all `@snippet`s, and reports those that can't be found. `read` returns null for a missing file. */
@@ -24,7 +36,7 @@ export function fillSnippets(model: Model, read: (file: string) => string | null
     const block = (node: Block): Block => {
       if (node.type !== "snippet") return node;
       const content = read(node.file);
-      const text = content === null ? null : extractSnippet(content, node.tag);
+      const text = content === null ? null : (findSnippet(content, node.tag)?.text ?? null);
       if (text !== null) return { ...node, text };
       const { file, line, column } = docs.range;
       const message = content === null ? `There is no example file ${node.file}` : `${node.file} has no region [${String(node.tag)}]`;

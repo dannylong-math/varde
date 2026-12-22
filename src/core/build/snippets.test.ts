@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { docs, model, symbol } from "../../../test/doxygen/hand-written.ts";
 import type { Block, Documentation, Model } from "../model.ts";
-import { extractSnippet, fillSnippets } from "./snippets.ts";
+import { findSnippet, fillSnippets } from "./snippets.ts";
 
-describe("extractSnippet", () => {
+describe("findSnippet", () => {
   it.each([
     ["a\n//! [x]\n  b\n    c\n//! [x]\nd\n", "x", "b\n  c"],
     ["//! [x]\r\nb\r\n//! [x]\r\n", "[x]", "b"],
@@ -14,12 +14,23 @@ describe("extractSnippet", () => {
     ["//! [x]\na\n//! [x]\nb\n", null, "a\nb"],
     ["int a[3];\n", null, "int a[3];"],
   ])("takes the region out of %j", (text, tag, expected) => {
-    expect(extractSnippet(text, tag)).toBe(expected);
+    expect(findSnippet(text, tag)?.text).toBe(expected);
+  });
+
+  it.each([
+    ["a\n//! [x]\nb\n//! [x]\n", "x", 3, 2],
+    // Empty lines and other marks before the first line are not shown.
+    ["//! [x]\n\n  //! [y]\n\n  b\n  //! [y]\n  c\n//! [x]\n", "x", 5, 2],
+    ["//! [x]\n\n  //! [y]\n\n  b\n  //! [y]\n  c\n//! [x]\n", "y", 5, 2],
+    ["\r\n\r\na\r\n", null, 3, 0],
+    ["//! [x]\na\n//! [x]\n//! [x]\nb\n//! [x]\n", "x", 2, 4],
+  ])("knows where the region of %j with the tag %s starts, and how many marks there are", (text, tag, line, marks) => {
+    expect(findSnippet(text, tag)).toMatchObject({ line, marks });
   });
 
   it("needs both marks", () => {
-    expect(extractSnippet("a\n", "x")).toBeNull();
-    expect(extractSnippet("//! [x]\na\n", "x")).toBeNull();
+    expect(findSnippet("a\n", "x")).toBeNull();
+    expect(findSnippet("//! [x]\na\n", "x")).toBeNull();
   });
 });
 

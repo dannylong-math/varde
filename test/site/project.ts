@@ -2,12 +2,16 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
+
+// Only Astro itself depends on this package.
+const satteri = createRequire(createRequire(import.meta.url).resolve("astro/package.json")).resolve("@astrojs/markdown-satteri");
 
 export interface Built {
   status: number | null;
@@ -55,7 +59,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** @param config The argument of `defineConfig`, in which `varde`, `cppDocs` and `starlight` can be used. @param imports More lines for the top of that file. */
+/** @param config The argument of `defineConfig`, in which `varde`, `cppDocs`, `cppLinks`, `satteri` and `starlight` can be used. @param imports More lines for the top of that file. */
 export function createProject(config: string, files: Record<string, string>, imports = ""): Project {
   // Inside the repository, for its `node_modules`.
   const parent = join(root, "test/site/tmp");
@@ -73,7 +77,8 @@ export function createProject(config: string, files: Record<string, string>, imp
     "astro.config.mjs": `
 import starlight from "@astrojs/starlight";
 import { varde } from ${JSON.stringify(join(root, "src/astro/index.ts"))};
-import { cppDocs } from ${JSON.stringify(join(root, "src/starlight/index.ts"))};
+import { cppDocs, cppLinks } from ${JSON.stringify(join(root, "src/starlight/index.ts"))};
+import { satteri } from ${JSON.stringify(satteri)};
 ${imports}
 const site = ${config};
 // Its default is inside node_modules, which all projects share.
@@ -82,7 +87,8 @@ export default { site: "https://varde.example", cacheDir: "./.cache", ...site };
     "src/content.config.ts": CONTENT,
     ...files,
   });
-  const { CI: _ci, VITEST: _vitest, NODE_ENV: _env, ...outer } = process.env;
+  // Vitest sets those of `import.meta.env`, and Astro would take them for its own: then drafts are pages, for example.
+  const { CI: _ci, VITEST: _vitest, NODE_ENV: _env, BASE_URL: _base, MODE: _mode, DEV: _dev, PROD: _prod, SSR: _ssr, ...outer } = process.env;
   const environment = { ...outer, NO_COLOR: "1", FORCE_COLOR: "0", ASTRO_TELEMETRY_DISABLED: "1" };
   const astro = join(root, "node_modules/astro/bin/astro.mjs");
   // eslint-disable-next-line no-control-regex

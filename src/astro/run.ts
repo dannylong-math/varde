@@ -8,12 +8,17 @@ import type { Problem } from "../core/model.ts";
 import type { ResolvedOptions } from "../core/options.ts";
 import { formatProblem } from "../core/format.ts";
 import { isFailure, isStrict } from "../core/severity.ts";
+import type { Guide, GuideSettings } from "./guides/backlinks.ts";
+import type { Example, GuideMention } from "./guides/files.ts";
 import type { Live } from "./live.ts";
 import type { Loaded } from "./loader.ts";
 import type { Ending } from "./urls.ts";
 
-/** Where problems come from. Those of one source are replaced together when it is read again. */
-export type ProblemSource = "setup" | "model" | "pages" | "check";
+/**
+ * Where problems come from. Those of one source are replaced together when it is read again. For the hand-written
+ * pages that is each page, by its address.
+ */
+export type ProblemSource = "setup" | "model" | "pages" | `guide ${string}` | "check";
 
 /** The one place that collects problems, whatever finds them. */
 export class Problems {
@@ -60,6 +65,15 @@ export interface Run {
   listeners: Set<(loaded: Loaded) => void>;
   /** Follows the files while the development server runs. Null in builds. */
   live: Live | null;
+  /** The hand-written pages, as they were when their links to the API were last collected. */
+  guides: readonly Guide[];
+  guideSettings: GuideSettings | null;
+  /** Addresses that need no file: redirects, and pages that a server makes. */
+  flexible: readonly RegExp[];
+  /** What a guide says about C++. `body` is without front matter, and `file` relative to `root`. */
+  readGuide: (body: string, file: string) => Promise<GuideMention[]>;
+  /** An example file for `<CppSnippet>`, or null if there is none. It is read again each time. */
+  readExample: (file: string) => Promise<Example | null>;
   /** Reads the headers again. In here, so that Vite never sees the code that calls libclang. */
   load: (context: LoadContext) => Promise<void>;
 }

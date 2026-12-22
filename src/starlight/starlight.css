@@ -57,11 +57,11 @@
   }
 
   /* The title and the text of an API page belong together. */
-  main:has(.varde) .content-panel:first-of-type {
+  main:has(.varde[data-kind]) .content-panel:first-of-type {
     padding-block-end: 0;
   }
 
-  main:has(.varde) .content-panel + .content-panel {
+  main:has(.varde[data-kind]) .content-panel + .content-panel {
     border-block-start: 0;
     padding-block-start: 1rem;
   }

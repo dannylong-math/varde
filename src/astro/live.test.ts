@@ -35,6 +35,7 @@ function start(root = "/site", options: Partial<VardeOptions> = {}) {
   const run: Run = {
     options: parseOptions({ headers: ["../lib/**/*.hpp"], docs: ["groups.dox"], namespaces: ["a"], ...options }), root, command: "dev",
     problems: new Problems(), settings: { base: "/", route: "/api", ending: "/" }, loaded: null, listeners: new Set(), live: null, load: vi.fn(),
+    guides: [], guideSettings: null, flexible: [], readGuide: vi.fn(), readExample: vi.fn(),
   };
   const close = vi.fn();
   const read = (): Promise<Reading> => {
