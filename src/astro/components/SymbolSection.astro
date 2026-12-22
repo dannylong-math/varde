@@ -7,7 +7,7 @@
  * room, so a hidden copy of the name (`data-spacer`, shown by CSS) keeps the room for the bar.
  */
 import type { PageSection } from "../../core/model.ts";
-import { membersOf, splitName } from "../outline.ts";
+import { membersOf, splitName, subjectsOf } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Documentation from "./Documentation.astro";
 import MemberTable from "./MemberTable.astro";
@@ -23,7 +23,7 @@ interface Props {
 }
 const { site, section, level } = Astro.props;
 const Heading = `h${level}` as "h2" | "h3";
-const symbols = section.symbols.map((id) => site.symbol(id));
+const symbols = subjectsOf(site.model, section);
 const documented = symbols.filter(({ docs }) => docs !== null);
 const others = symbols.filter(({ docs }) => docs === null);
 const anchorOf = (id: string) => {
@@ -31,9 +31,8 @@ const anchorOf = (id: string) => {
   return anchor === section.anchor ? undefined : (anchor ?? undefined);
 };
 const isMixed = new Set(symbols.map(({ access }) => access)).size > 1;
-const members = symbols.flatMap((symbol) =>
-  membersOf(site.model, symbol).filter(({ id }) => !section.symbols.includes(id)),
-);
+const members = symbols.flatMap((symbol) => membersOf(site.model, symbol));
+const access = symbols[0]?.access ?? "public";
 ---
 
 <section class="varde-symbol" aria-labelledby={section.anchor} data-spacer={splitName(section.title).join("\u200b")}>
@@ -63,6 +62,6 @@ const members = symbols.flatMap((symbol) =>
         ))}
       </div>
     )}
-    {members.length > 0 && <MemberTable site={site} symbols={members} label={`Members of ${section.title}`} level={level} />}
+    {members.length > 0 && <MemberTable site={site} symbols={members} label={`Members of ${section.title}`} level={level} access={access} />}
   </div>
 </section>

@@ -1,5 +1,6 @@
 ---
 /** A part of a page: a table of small members, then a box for each function. */
+import { subjectsOf } from "../outline.ts";
 import type { PageGroup } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Documentation from "./Documentation.astro";
@@ -13,10 +14,16 @@ interface Props {
 }
 const { site, group } = Astro.props;
 const level = group.title === null ? 2 : 3;
+const { model } = site;
+const members = group.rows.flatMap((section) => subjectsOf(model, section));
+// The name that overloads share leads to the first one.
+const anchors = Object.fromEntries(group.rows.map((section) => [subjectsOf(model, section)[0]?.id, section.anchor]));
+/** Members of the page's class need only their own name. */
+const outer = group.pages.map(({ symbol }) => site.symbol(symbol ?? "").parent)[0];
 ---
 
-{group.title !== null && !group.collapsed && <h2 id={group.id} class="varde-group-heading">{group.title}</h2>}
+{group.title !== null && group.access === "public" && <h2 id={group.id} class="varde-group-heading">{group.title}</h2>}
 {group.named?.docs && <Documentation site={site} docs={group.named.docs} level={2} />}
-{group.pages.length > 0 && <SymbolList site={site} items={group.pages} label={group.title ?? ""} />}
-{group.members.length > 0 && <MemberTable site={site} symbols={group.members} label={group.title ?? "Members"} level={level} />}
+{group.pages.length > 0 && <SymbolList site={site} items={group.pages} label={group.title ?? ""} within={outer} />}
+{members.length > 0 && <MemberTable site={site} symbols={members} anchors={anchors} label={group.title ?? "Members"} level={level - 1} access={group.access} />}
 {group.sections.map((section) => <SymbolSection site={site} section={section} level={level} />)}

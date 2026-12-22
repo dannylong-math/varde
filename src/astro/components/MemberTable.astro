@@ -1,6 +1,7 @@
 ---
 /** Data members, type aliases and enumerators: one row each, because they are too small for a box. */
 import type { Symbol } from "../../core/model.ts";
+import type { Access } from "../../core/raw.ts";
 import { arrange } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Blocks from "./Blocks.astro";
@@ -16,9 +17,14 @@ interface Props {
   symbols: Symbol[];
   /** What the rows are, such as "Data members", for screen readers. */
   label: string;
+  /** Level of the heading that the table is below. */
   level: number;
+  /** Other anchors that lead to a row, by id of the symbol. */
+  anchors?: Record<string, string>;
+  /** What the text around the table says already: other rows show theirs. */
+  access?: Access;
 }
-const { site, symbols, label, level } = Astro.props;
+const { site, symbols, label, level, anchors = {}, access = "public" } = Astro.props;
 const hasUnits = symbols.some(({ docs }) => (docs?.unit ?? null) !== null);
 ---
 
@@ -34,9 +40,11 @@ const hasUnits = symbols.some(({ docs }) => (docs?.unit ?? null) !== null);
     {symbols.map((symbol) => {
       const place = symbol.docs ? site.at(symbol.docs.range) : site;
       const { first, text } = symbol.docs ? arrange(symbol.docs) : { first: [], text: [] };
+      const anchor = site.model.placements[symbol.id]?.anchor ?? undefined;
+      const other = anchors[symbol.id];
       return (
-        <tr role="row" id={site.model.placements[symbol.id]?.anchor ?? undefined}>
-          <th role="rowheader" scope="row"><code><Name name={symbol.name} /></code></th>
+        <tr role="row" id={anchor}>
+          <th role="rowheader" scope="row">{other !== undefined && other !== anchor && <span id={other} class="varde-anchor"></span>}<code><Name name={symbol.name + (symbol.specializationArgs ?? "")} /></code>{symbol.access !== "public" && symbol.access !== access && <span class="varde-direction">{symbol.access}</span>}</th>
           <td role="cell">
             <Blocks site={place} blocks={first} level={level} />
             {symbol.docs

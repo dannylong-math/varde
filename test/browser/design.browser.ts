@@ -1,7 +1,7 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test as base } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { outline } from "../../src/astro/outline.ts";
+import { outline, subjectsOf } from "../../src/astro/outline.ts";
 import { resolveTheme } from "../../src/core/theme.ts";
 import { SITES } from "../demo/sites.js";
 import { demoModel, REVIEW_PAGES } from "../model/index.ts";
@@ -18,6 +18,7 @@ type Site = (typeof SITES)[number];
 const [article] = SITES;
 const address = ({ port, base }: Site, path: string) => `http://localhost:${port}${base.replace(/\/$/, "")}${path}`;
 const PRESSURE = "/api/fugacity/pressure/";
+const EVERYTHING = "/api/specimen/everything/";
 const PENG_ROBINSON = "/api/fugacity/PengRobinson/";
 
 /** Fails when the page has errors, or asks for something that is missing or on another server. */
@@ -164,6 +165,7 @@ test.describe("the checks notice when a rule is broken", () => {
     ["functions close together", "gaps", ".varde-symbol { margin-block-start: 2rem !important }"],
     ["much room inside", "gaps", ".varde-overload > .varde-table { margin-block-start: 4rem }"],
     ["much room at the bottom", "gaps", ".varde-symbol__body { padding-block-end: 4rem }"],
+    ["a high bar that covers the text", "names", ".varde-symbol__bar { min-height: 8rem; inset-block-start: var(--varde-sticky-top) }"],
     ["a name that scrolls away", "names", ".varde-symbol__bar { position: static }"],
     ["a name behind Starlight's header", "names", ":root { --varde-sticky-top: 0px !important }"],
     ["a page that is too wide", "sideways", ".varde-signature { width: 200vw }"],
@@ -192,7 +194,7 @@ test("the signatures in the browser are those of the model", async ({ page }) =>
     await open(page, address(article, `/api/${path}/`));
     const shown = await page.locator(".varde-signature").evaluateAll((list) => list.map((element) => element.textContent));
     const entry = pageAt(path);
-    const ids = outline(demoModel, entry).flatMap(({ sections }) => sections.flatMap(({ symbols }) => symbols));
+    const ids = outline(demoModel, entry).flatMap(({ sections }) => sections.flatMap((section) => subjectsOf(demoModel, section).map(({ id }) => id)));
     for (const id of [entry.symbol, ...ids].filter((id) => id !== null)) {
       expect(shown, id).toContain(demoModel.symbols[id]?.signature.map(({ text }) => text).join(""));
     }
@@ -212,6 +214,86 @@ test("a link to a function goes to its start, also from further down in the same
     await expect(contents.locator('a[aria-current="true"]')).toHaveText(name);
     await page.evaluate(() => history.replaceState(null, "", location.pathname));
   }
+});
+
+for (const [size, viewport] of Object.entries(SIZES)) {
+  test(`a link to an overload or a member shows its first line, ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    for (const place of [`${PRESSURE}#calc_pressure-02be`, `${EVERYTHING}#Status-failed`, `/dev/plain/fugacity/pressure/#calc_pressure-02be`]) {
+      await open(page, address(article, place));
+      const target = page.locator(`[id="${place.split("#")[1] ?? ""}"]`);
+      await expect(target).toBeInViewport();
+      const { top, bar } = await target.evaluate((element) => ({
+        top: element.getBoundingClientRect().top,
+        bar: element.closest(".varde-symbol")?.querySelector(".varde-symbol__bar")?.getBoundingClientRect().bottom ?? Infinity,
+      }));
+      expect(top, place).toBeGreaterThanOrEqual(bar);
+    }
+  });
+}
+
+test("a badly written address does no harm", async ({ page }) => {
+  await open(page, `${address(article, PRESSURE)}#100%`);
+  await expect(page.locator(".varde-symbol").first()).toBeVisible();
+});
+
+test("a long title breaks between words", async ({ page }) => {
+  await page.setViewportSize(SIZES.phone);
+  for (const path of [EVERYTHING, "/dev/plain/specimen/everything/"]) {
+    await open(page, address(article, path));
+    const lines = await page.locator("h1").evaluate((title) => {
+      const found = new Map<number, string>();
+      const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (let at = 0; at < (node.textContent?.length ?? 0); at++) {
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          const top = Math.round(range.getBoundingClientRect().top);
+          found.set(top, (found.get(top) ?? "") + range.toString());
+        }
+      }
+      return [...found.values()].map((line) => line.trim()).filter(Boolean);
+    });
+    expect(lines.join("")).toBe(pageAt("specimen/everything").title);
+    expect(lines.length).toBeGreaterThan(2);
+    for (const line of lines) expect(line).toMatch(/^([A-Z]|specimen)[^]*([a-z]|::)$/);
+    expect(lines[0]).toBe("specimen::");
+  }
+});
+
+test.describe("tables on a phone", () => {
+  test.use({ viewport: SIZES.phone });
+
+  test("a table in a description keeps its columns", async ({ page }) => {
+    await open(page, address(article, EVERYTHING));
+    const rows = await page.locator(".varde-members .varde-text-table tr").evaluateAll((list) =>
+      list.map((row) => [...row.children].map((cell) => ({ x: Math.round(cell.getBoundingClientRect().left), y: Math.round(cell.getBoundingClientRect().top) }))));
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.map(({ x }) => x)).toEqual(rows[0]?.map(({ x }) => x));
+      expect(new Set(row.map(({ y }) => y)).size).toBe(1);
+    }
+  });
+
+  test("the columns have names for screen readers, and everyone sees what the rows are", async ({ page }) => {
+    await open(page, address(article, EVERYTHING));
+    const table = page.getByRole("table").filter({ hasText: "OtherModel" }).last();
+    await expect(table.getByRole("columnheader")).toHaveText(["Template parameter", "Description", "Unit", "Parameter", "Description", "Unit"]);
+    for (const name of ["Template parameter", "Parameter"]) {
+      const box = await table.getByRole("columnheader", { name, exact: true }).boundingBox();
+      expect(box?.height).toBeGreaterThan(12);
+    }
+  });
+});
+
+test("the reading width is that of the theme", async ({ page }) => {
+  await page.setViewportSize(SIZES.wide);
+  await open(page, address(article, PRESSURE));
+  const width = () => page.locator(".varde").evaluate((element) => element.getBoundingClientRect().width);
+  expect(await width()).toBe(46 * 16);
+  await page.addStyleTag({ content: ":root { --varde-width: 40rem }" });
+  expect(await width()).toBe(40 * 16);
 });
 
 test("a link to a private member opens the part that it is in", async ({ page }) => {
@@ -235,7 +317,10 @@ test.describe("without Starlight", () => {
     test(`the pages look the same, ${mode}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: mode });
       for (const path of REVIEW_PAGES) {
+        await page.setViewportSize(SIZES.phone);
         await open(page, address(article, `/dev/plain/${path}/`));
+        expect(await sideways(page), `${path} on a phone`).toEqual([]);
+        await page.setViewportSize(SIZES.laptop);
         expect(await boxes(page, titles(path))).toEqual([]);
         expect(await overlaps(page)).toEqual([]);
         expect(await sideways(page)).toEqual([]);
@@ -300,6 +385,27 @@ test.describe("with the keyboard", () => {
     await expect(wide).not.toHaveAttribute("data-more");
     await page.setViewportSize({ width: 3000, height: 900 });
     await expect(page.locator(".varde-equation:not([tabindex])").first()).toBeVisible();
+  });
+
+  test("examples are a stop only when there is something to scroll, and then only one", async ({ page }) => {
+    await page.setViewportSize(SIZES.wide);
+    await open(page, address(article, PENG_ROBINSON));
+    const stops = page.locator(".varde-code[tabindex], .varde-code [tabindex]");
+    await expect(stops).toHaveCount(0);
+    await page.setViewportSize(SIZES.phone);
+    await expect(stops).toHaveCount(1);
+  });
+
+  test("a font that arrives late counts too", async ({ page }) => {
+    await page.setViewportSize(SIZES.wide);
+    await open(page, address(article, PENG_ROBINSON));
+    const box = page.locator(".varde-code");
+    // Wider text in a box of the same size, which is what a new font does.
+    await box.evaluate((element) => { (element.querySelector("pre") as HTMLElement).style.letterSpacing = "1em"; });
+    await page.waitForTimeout(100);
+    await expect(box).not.toHaveAttribute("tabindex");
+    await page.evaluate(() => document.fonts.dispatchEvent(new Event("loadingdone")));
+    await expect(box).toHaveAttribute("tabindex", "0");
   });
 
   test("private members can be opened", async ({ page }) => {

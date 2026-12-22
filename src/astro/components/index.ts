@@ -8,6 +8,7 @@ export { default as Blocks } from "./Blocks.astro";
 export { default as Code } from "./Code.astro";
 export { default as Documentation } from "./Documentation.astro";
 export { default as Inlines } from "./Inlines.astro";
+export { default as Name } from "./Name.astro";
 export { default as MemberTable } from "./MemberTable.astro";
 export { default as ReferenceTable } from "./ReferenceTable.astro";
 export { default as Signature } from "./Signature.astro";

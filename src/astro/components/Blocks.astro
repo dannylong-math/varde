@@ -1,6 +1,7 @@
 ---
 /** A description: paragraphs, lists, formulas, notes and so on. */
 import type { Block, NoteKind } from "../../core/model.ts";
+import { settleHeadings } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Code from "./Code.astro";
 import Inlines from "./Inlines.astro";
@@ -9,10 +10,11 @@ import Math from "./Math.astro";
 interface Props {
   site: Site;
   blocks: Block[];
-  /** Level of the heading that this text is below. */
-  level: number;
+  /** Level of the heading that this text is below. Null for blocks inside others: their headings are settled. */
+  level: number | null;
 }
-const { site, blocks, level } = Astro.props;
+const { site, level } = Astro.props;
+const blocks = level === null ? Astro.props.blocks : settleHeadings(Astro.props.blocks, level);
 const LABELS: Record<Exclude<NoteKind, "par">, string> = {
   note: "Note",
   warning: "Warning",
@@ -34,14 +36,14 @@ const isSerious = (kind: NoteKind) => ["warning", "attention", "deprecated"].inc
     case "paragraph":
       return <p><Inlines site={site} inlines={block.children} /></p>;
     case "heading": {
-      const Heading = `h${globalThis.Math.min(6, level + block.level)}` as "h2";
+      const Heading = `h${block.level}` as "h2";
       return <Heading class="varde-text-heading"><Inlines site={site} inlines={block.children} /></Heading>;
     }
     case "list": {
       const List = block.ordered ? "ol" : "ul";
       return (
         <List start={block.ordered && block.start !== 1 ? block.start : undefined}>
-          {block.items.map((item) => <li><Astro.self site={site} blocks={item} level={level} /></li>)}
+          {block.items.map((item) => <li><Astro.self site={site} blocks={item} level={null} /></li>)}
         </List>
       );
     }
@@ -71,7 +73,7 @@ const isSerious = (kind: NoteKind) => ["warning", "attention", "deprecated"].inc
     case "verbatim":
       return <div class="varde-code varde-scroll" data-label="Text"><pre>{block.text}</pre></div>;
     case "quote":
-      return <blockquote><Astro.self site={site} blocks={block.children} level={level} /></blockquote>;
+      return <blockquote><Astro.self site={site} blocks={block.children} level={null} /></blockquote>;
     case "rule":
       return <hr />;
     case "html":
@@ -82,7 +84,7 @@ const isSerious = (kind: NoteKind) => ["warning", "attention", "deprecated"].inc
           <p class="varde-note__label">
             {block.kind === "par" ? <Inlines site={site} inlines={block.title ?? []} /> : LABELS[block.kind]}
           </p>
-          <div class="varde-text"><Astro.self site={site} blocks={block.children} level={level} /></div>
+          <div class="varde-text"><Astro.self site={site} blocks={block.children} level={null} /></div>
         </div>
       );
   }

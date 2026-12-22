@@ -17,15 +17,15 @@ interface Props {
 const { docs, level } = Astro.props;
 const site = Astro.props.site.at(docs.range);
 const { first, text } = arrange(docs);
-const hasText = docs.brief.length + first.length + text.length > 0;
+const hasText = docs.brief.length + first.length + text.length > 0 || docs.unit !== null;
 ---
 
 {hasText && (
   <div class="varde-text">
     <Blocks site={site} blocks={first} level={level} />
-    {docs.brief.length > 0 && (
+    {(docs.brief.length > 0 || docs.unit) && (
       <p>
-        <Inlines site={site} inlines={docs.brief} />{docs.unit && <Fragment>{" "}<span class="varde-brief-unit">Unit: <Unit unit={docs.unit} /></span></Fragment>}
+        <Inlines site={site} inlines={docs.brief} />{docs.unit && <Fragment>{docs.brief.length > 0 && " "}<span class="varde-brief-unit">Unit: <Unit unit={docs.unit} /></span></Fragment>}
       </p>
     )}
     <Blocks site={site} blocks={text} level={level} />

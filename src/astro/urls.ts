@@ -7,9 +7,10 @@ export interface Urls {
   page(path: string, anchor?: string | null): string;
   /**
    * An address that someone wrote in a comment. Addresses that start with `/` mean the root of the site. Null for
-   * what a browser would run instead of open, such as `javascript:`.
+   * what a browser would run instead of open, such as `javascript:`. `page` is the address of the page that it was
+   * written for, when it is shown on another one: relative addresses start there.
    */
-  written(url: string): string | null;
+  written(url: string, page?: string | null): string | null;
 }
 
 const encode = (path: string) => path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
@@ -23,12 +24,15 @@ export function createUrls(base: string, route: string): Urls {
       const folders = [encode(route), encode(path)].filter(Boolean).map((part) => `${part}/`).join("");
       return `${start}/${folders}${anchor === null ? "" : `#${encodeURIComponent(anchor)}`}`;
     },
-    written(url) {
+    written(url, page = null) {
       // Browsers ignore white space and control characters in a scheme, and so must this.
       // eslint-disable-next-line no-control-regex
       const scheme = /^([a-z][a-z\d+.-]*):/i.exec(url.replace(/[\u0000- ]/g, ""))?.[1]?.toLowerCase();
       if (scheme) return ["http", "https", "mailto"].includes(scheme) ? url : null;
-      return url.startsWith("/") && !url.startsWith("//") ? start + url : url;
+      if (url.startsWith("/")) return url.startsWith("//") ? url : start + url;
+      if (page === null) return url;
+      const { pathname, search, hash } = new URL(url, new URL(page, "http://site.invalid"));
+      return pathname + search + hash;
     },
   };
 }

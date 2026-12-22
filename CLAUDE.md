@@ -11,7 +11,7 @@ C++ documentation tool for Astro. `SPEC.md` is the source of truth; section numb
 - `bun run test:coverage`: both, with the 100% rule. One file: `bunx vitest run src/clang/ffi.real.test.ts`.
 - `bun run test:browser`: builds the playground and the demo of `test/model` with each preset, then Playwright. `VARDE_TEST_PORT` changes the ports.
 - `bun run demo`: development server for that demo (`test/demo`), to work on the components without libclang.
-- `bun run test:package`: installs the packed package in an empty project, on plain Node.
+- `bun run test:package`: installs the packed package in empty projects, with and without Starlight, and builds pages of `test/model` there, on plain Node.
 - `bun run fugacity`: fetch the pinned Fugacity commit into `.cache/fugacity`.
 
 Unit tests are `*.test.ts` next to the code; `*.component.test.ts` render components with Astro's container API; tests that need real programs are `*.real.test.ts`.

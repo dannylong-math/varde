@@ -84,7 +84,7 @@ describe("the integration", () => {
 });
 
 describe("the Starlight plugin", () => {
-  type Config = { customCss?: string[]; expressiveCode?: unknown };
+  type Config = { customCss?: string[]; expressiveCode?: unknown; components?: Record<string, string> };
   async function setup(config: Config, theme?: VardeOptions["theme"]): Promise<Config> {
     let result = config;
     await cppDocs(options(theme)).hooks["config:setup"]?.({
@@ -99,8 +99,14 @@ describe("the Starlight plugin", () => {
     expect(dirname(customCss[1] ?? "")).toMatch(/src\/starlight$/);
   });
 
+  it("has a title component for long names, unless the site has its own", async () => {
+    expect(await setup({ components: { Footer: "./F.astro" } })).toMatchObject({ components: { Footer: "./F.astro", PageTitle: expect.stringMatching(/starlight\/PageTitle\.astro$/) as string } });
+    expect(await setup({ components: { PageTitle: "./T.astro" } })).toMatchObject({ components: { PageTitle: "./T.astro" } });
+  });
+
   it("gives code blocks the colours of the theme, unless the site has chosen its own", async () => {
     expect(await setup({})).toMatchObject({ expressiveCode: { themes: [{ type: "dark" }, { type: "light" }] } });
+    expect(await setup({ expressiveCode: true })).toMatchObject({ expressiveCode: { themes: [{ type: "dark" }, { type: "light" }] } });
     expect(await setup({ expressiveCode: { themes: ["nord"] } })).toMatchObject({ expressiveCode: { themes: ["nord"] } });
     expect(await setup({ expressiveCode: false })).toMatchObject({ expressiveCode: false });
     expect(codeThemes(themeOf({ colors: { dark: { text: "white" } } }))).toBeNull();

@@ -1,0 +1,10 @@
+---
+/** Starlight's title, but a C++ name breaks at sensible places. `VardePage` says when the title is one. */
+import Default from "@astrojs/starlight/components/PageTitle.astro";
+import Name from "../astro/components/Name.astro";
+
+const { title } = Astro.locals.starlightRoute.entry.data;
+const isName = Astro.locals.vardeName === title;
+---
+
+{isName ? <h1 id="_top" class="varde-title"><Name name={title} isTitle /></h1> : <Default />}

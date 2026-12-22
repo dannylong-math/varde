@@ -1,6 +1,6 @@
 /** Decides what is on a page and in which order. The contents list uses the same data, so that both agree. */
 import type { Block, Documentation, Model, NamedSection, Page, PageSection, Symbol } from "../core/model.ts";
-import type { SymbolKind, Token } from "../core/raw.ts";
+import type { Access, SymbolKind, Token } from "../core/raw.ts";
 
 export interface Heading {
   depth: number;
@@ -13,11 +13,12 @@ export interface PageGroup {
   id: string;
   title: string | null;
   named: NamedSection | null;
-  collapsed: boolean;
+  /** Protected and private members are collapsed. */
+  access: Access;
   /** Pages of nested classes. */
   pages: Page[];
   /** Shown as rows of one table. */
-  members: Symbol[];
+  rows: PageSection[];
   /** Shown as bounded boxes. */
   sections: PageSection[];
 }
@@ -31,12 +32,22 @@ function symbolOf(model: Model, id: string): Symbol {
   return symbol;
 }
 
-/** What is inside a class or enum that is shown on another symbol's page. */
+/** Enums, and unions and classes without a name, have no page. Their small members are in their box. */
+const isContainer = ({ kind, isAnonymous }: Symbol) => kind === "enum" || isAnonymous;
+
+/** What is shown inside the box of a symbol, as rows of a table. */
 export function membersOf(model: Model, symbol: Symbol): Symbol[] {
   const page = model.placements[symbol.id]?.page;
+  if (page === undefined || !isContainer(symbol)) return [];
   return Object.values(model.symbols).filter(
-    (member) => member.parent === symbol.id && page !== undefined && model.placements[member.id]?.page === page,
+    (member) => member.parent === symbol.id && ROWS.includes(member.kind) && model.placements[member.id]?.page === page,
   );
+}
+
+/** The symbols that a section is about: an enum, without its enumerators. */
+export function subjectsOf(model: Model, { symbols }: PageSection): Symbol[] {
+  const all = symbols.map((id) => symbolOf(model, id));
+  return all.filter((symbol) => !all.some((other) => other.id === symbol.parent && membersOf(model, other).includes(symbol)));
 }
 
 const PARTS = [
@@ -50,91 +61,127 @@ const PARTS = [
 
 const slug = (title: string) => title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
 
+/** Id of a heading that is not a symbol. No anchor of a symbol contains two hyphens in a row. */
+export const partId = (name: string) => `part--${name}`;
+
+const ACCESS = [
+  { access: "public", title: "" },
+  { access: "protected", title: "Protected members" },
+  { access: "private", title: "Private members" },
+] as const;
+
 /** The groups of a page, without empty ones. */
 export function outline(model: Model, page: Page): PageGroup[] {
   const shown = new Set(page.sections.flatMap((section) => section.symbols));
-  const sections = page.sections.filter(({ symbols }) => {
-    if (symbols.includes(page.symbol ?? "")) return false;
-    // Members of a class or enum that has a box on this page are inside that box.
-    return !symbols.every((id) => {
-      const { parent } = symbolOf(model, id);
-      return parent !== null && parent !== page.symbol && shown.has(parent);
+  const sections = page.sections.filter((section) => {
+    const subjects = subjectsOf(model, section);
+    if (subjects.some(({ id }) => id === page.symbol)) return false;
+    // What is in the box of an enum on this page needs no place of its own.
+    return !subjects.every((symbol) => {
+      const parent = symbol.parent !== null && shown.has(symbol.parent) ? symbolOf(model, symbol.parent) : null;
+      return parent !== null && membersOf(model, parent).includes(symbol);
     });
   });
-  const group = (id: string, title: string | null, list: PageSection[], extra: Partial<PageGroup> = {}): PageGroup => {
+  const ids = new Set<string>();
+  const group = (name: string, title: string | null, list: PageSection[], extra: Partial<PageGroup> = {}): PageGroup => {
+    let id = partId(name);
+    for (let count = 2; ids.has(id); count++) id = partId(`${name}--${count}`);
+    ids.add(id);
     const isRow = (section: PageSection) =>
-      page.kind === "class" && section.symbols.every((symbol) => ROWS.includes(symbolOf(model, symbol).kind));
+      page.kind === "class" && subjectsOf(model, section).every(({ kind }) => ROWS.includes(kind));
     return {
       id,
       title,
       named: null,
-      collapsed: false,
+      access: "public",
       pages: [],
-      members: list.filter(isRow).flatMap(({ symbols }) => symbols.map((symbol) => symbolOf(model, symbol))),
+      rows: list.filter(isRow),
       sections: list.filter((section) => !isRow(section)),
       ...extra,
     };
   };
   const filled = (groups: PageGroup[]) =>
-    groups.filter(({ pages, members, sections }) => pages.length + members.length + sections.length > 0);
+    groups.filter(({ pages, rows, sections, named }) => pages.length + rows.length + sections.length > 0 || named?.docs);
+
+  // Overloads can be in different `@name` blocks. They stay together, in the first one.
+  const blocksOf = (section: PageSection) =>
+    subjectsOf(model, section).map(({ section: id }) => (id === null ? undefined : model.namedSections[id])).filter((block) => block !== undefined);
 
   if (page.kind !== "class") {
     const isIndex = page.kind === "topic" || page.kind === "namespace";
-    return filled([group("defined-here", isIndex ? "Defined here" : null, sections)]);
+    if (!isIndex) return filled([group("defined-here", null, sections)]);
+    // A block of only variables, for example, is not a family.
+    const blocks = [...new Set(sections.flatMap(blocksOf))];
+    return filled([
+      group("defined-here", "Defined here", sections.filter((section) => blocksOf(section).length === 0)),
+      ...blocks.map((block) => group(`named-${slug(block.title)}`, block.title, sections.filter((section) => blocksOf(section)[0] === block), { named: block })),
+    ]);
   }
 
   // Overloads share a box, also when their access differs. It belongs where the most visible one does.
-  const accessOf = ({ symbols }: PageSection) => {
-    const all = symbols.map((symbol) => symbolOf(model, symbol).access);
+  const accessOf = (section: PageSection) => {
+    const all = subjectsOf(model, section).map(({ access }) => access);
     return all.includes("public") ? "public" : all.includes("protected") ? "protected" : "private";
   };
-  const namedOf = ({ symbols }: PageSection) => {
-    const section = symbols.map((symbol) => symbolOf(model, symbol).section).find((id) => id !== null);
-    return section === undefined ? null : (model.namedSections[section] ?? null);
-  };
-  const visible = sections.filter((section) => accessOf(section) === "public");
-  const nestedPages = Object.values(model.pages).filter(
+  const nested = nestedPages(model, page).map((entry) => {
+    const symbol = symbolOf(model, entry.symbol ?? "");
+    return { entry, access: symbol.access, block: symbol.section === null ? undefined : model.namedSections[symbol.section] };
+  });
+  const blocks = [...new Set([...sections.flatMap(blocksOf), ...nested.flatMap(({ block }) => block ?? [])])];
+  const described = new Set<NamedSection>();
+  return filled(ACCESS.flatMap(({ access, title }) => {
+    const members = sections.filter((section) => accessOf(section) === access);
+    const pagesIn = (block?: NamedSection) => nested.filter((one) => one.access === access && one.block === block).map(({ entry }) => entry);
+    const loose = members.filter((section) => blocksOf(section).length === 0);
+    const kindOf = (section: PageSection) => subjectsOf(model, section)[0]?.kind ?? "macro";
+    const partOf = (section: PageSection) => PARTS.find((part) => part.has(kindOf(section)))?.id;
+    const hasDestructor = loose.some((section) => subjectsOf(model, section).some(({ kind }) => kind === "destructor"));
+    const plain = access !== "public"
+      ? [group(`${access}-members`, title, loose, { access, pages: pagesIn() })]
+      : PARTS.map((part) =>
+          group(
+            part.id,
+            part.id === "special-members" && hasDestructor ? "Constructors and destructor" : part.title,
+            loose.filter((section) => partOf(section) === part.id),
+            part.id === "member-types" ? { pages: pagesIn() } : {},
+          ),
+        );
+    const named = blocks.flatMap((block) => {
+      const list = members.filter((section) => blocksOf(section)[0] === block);
+      const pages = pagesIn(block);
+      // A block whose members are all shown with those of another one still has its description here.
+      const isLost = access === "public" && ![...sections.map((section) => blocksOf(section)[0]), ...nested.map((one) => one.block)].includes(block);
+      if (list.length + pages.length === 0 && !isLost) return [];
+      const isFirst = !described.has(block);
+      described.add(block);
+      return [group(`named-${slug(block.title)}`, title === "" ? block.title : `${title}: ${block.title}`, list, { named: isFirst ? block : null, access, pages })];
+    });
+    return [...plain, ...named];
+  }));
+}
+
+/** The pages of the classes inside a class. */
+const nestedPages = (model: Model, page: Page): Page[] =>
+  Object.values(model.pages).filter(
     (other) => other.symbol !== null && other !== page && model.symbols[other.symbol]?.parent === page.symbol,
   );
 
-  const hasDestructor = visible.some(({ symbols }) => symbols.some((id) => symbolOf(model, id).kind === "destructor"));
-  const parts = new Map<string, PageSection[]>(PARTS.map(({ id }) => [id, []]));
-  const named = new Map<NamedSection, PageSection[]>();
-  for (const section of visible) {
-    const block = namedOf(section);
-    const kind = symbolOf(model, section.symbols[0] ?? "").kind;
-    if (block) named.set(block, [...(named.get(block) ?? []), section]);
-    else parts.get(PARTS.find((part) => part.has(kind))?.id ?? "")?.push(section);
-  }
-  return filled([
-    ...PARTS.map(({ id, title }) =>
-      group(id, id === "special-members" && hasDestructor ? "Constructors and destructor" : title, parts.get(id) ?? [], id === "member-types" ? { pages: nestedPages } : {}),
-    ),
-    ...[...named].map(([block, list]) => group(`named-${slug(block.title)}`, block.title, list, { named: block })),
-    ...(["protected", "private"] as const).map((access) =>
-      group(
-        `${access}-members`,
-        access === "protected" ? "Protected members" : "Private members",
-        sections.filter((section) => accessOf(section) === access),
-        { collapsed: true },
-      ),
-    ),
-  ]);
+/** The class that a class is nested in, if it has a page. */
+export function outerClass(model: Model, symbol: Symbol): Symbol | null {
+  const outer = symbol.parent === null ? undefined : model.symbols[symbol.parent];
+  return outer && ["class", "struct", "union"].includes(outer.kind) && model.placements[outer.id] ? outer : null;
 }
 
 // ---------------------------------------------------------------- relations
 
+/** Everything that is on a page. What isn't has been left out on purpose, and must not show up in a list. */
+const placed = (model: Model) => Object.values(model.symbols).filter(({ id }) => model.placements[id] !== undefined);
+
 const mentions = (id: string, tokens: Token[]) => tokens.some((token) => token.kind === "symbol" && token.target === id);
 
-/** The symbols that a concept constrains, and the concepts that build on it. */
+/** The symbols that name a concept: `template<Concept T>`, `requires Concept<T>`, `Concept auto`, and other concepts. */
 export function constrainedBy(model: Model, id: string): Symbol[] {
-  return Object.values(model.symbols).filter((symbol) => {
-    if (symbol.id === id) return false;
-    if (symbol.kind === "concept") return mentions(id, symbol.signature);
-    return [...symbol.templateParams.map(({ introducer }) => introducer), ...symbol.constraints].some((tokens) =>
-      mentions(id, tokens),
-    );
-  });
+  return placed(model).filter((symbol) => symbol.id !== id && mentions(id, symbol.signature));
 }
 
 /** A concept's requirements, if any has a comment. Without comments, the definition shows them well enough. */
@@ -142,11 +189,11 @@ export const documentedRequirements = ({ requirements }: Symbol) =>
   requirements.some(({ docs }) => docs !== null) ? requirements : [];
 
 export function specializationsOf(model: Model, id: string): Symbol[] {
-  return Object.values(model.symbols).filter(({ specializationOf }) => specializationOf === id);
+  return placed(model).filter(({ specializationOf }) => specializationOf === id);
 }
 
 export function derivedFrom(model: Model, id: string): Symbol[] {
-  return Object.values(model.symbols).filter(({ bases }) => bases.some(({ target }) => target === id));
+  return placed(model).filter(({ bases }) => bases.some(({ target }) => target === id));
 }
 
 /** Pages under the heading that their kind has in an index. */
@@ -164,7 +211,7 @@ export function indexOf(model: Model, page: Page): { id: string; title: string; 
     [["family", "function"], "Functions"],
   ];
   return titles
-    .map(([kinds, title]) => ({ id: `index-${slug(title)}`, title, pages: children.filter(({ kind }) => kinds.includes(kind)) }))
+    .map(([kinds, title]) => ({ id: partId(`index-${slug(title)}`), title, pages: children.filter(({ kind }) => kinds.includes(kind)) }))
     .filter(({ pages }) => pages.length > 0);
 }
 
@@ -185,6 +232,32 @@ export function arrange(docs: Documentation): { first: Note[]; text: Block[]; co
   };
 }
 
+/**
+ * Gives the headings in a comment the levels that they need in the page, where they are below a heading of `level`.
+ * Whatever level the author starts with, and however many are left out, none is skipped for screen readers.
+ */
+export function settleHeadings(blocks: Block[], level: number): Block[] {
+  const open: number[] = [];
+  const settle = (list: Block[]): Block[] =>
+    list.map((block): Block => {
+      switch (block.type) {
+        case "heading": {
+          while ((open.at(-1) ?? 0) >= block.level) open.pop();
+          open.push(block.level);
+          return { ...block, level: Math.min(6, level + open.length) };
+        }
+        case "list":
+          return { ...block, items: block.items.map(settle) };
+        case "quote":
+        case "note":
+          return { ...block, children: settle(block.children) };
+        default:
+          return block;
+      }
+    });
+  return settle(blocks);
+}
+
 // ---------------------------------------------------------------- contents list
 
 /** The headings of a page with their levels, as Starlight's contents list wants them. */
@@ -192,8 +265,8 @@ export function headings(model: Model, page: Page): Heading[] {
   const list: Heading[] = [];
   const add = (depth: number, id: string, text: string) => list.push({ depth, slug: id, text });
   if (page.kind === "concept" && page.symbol !== null) {
-    if (documentedRequirements(symbolOf(model, page.symbol)).length > 0) add(2, "requirements", "Requirements");
-    if (constrainedBy(model, page.symbol).length > 0) add(2, "constrained-by", "Used by");
+    if (documentedRequirements(symbolOf(model, page.symbol)).length > 0) add(2, partId("requirements"), "Requirements");
+    if (constrainedBy(model, page.symbol).length > 0) add(2, partId("constrained-by"), "Used by");
   }
   if (page.kind === "topic" || page.kind === "namespace") {
     for (const { id, title } of indexOf(model, page)) add(2, id, title);
@@ -203,11 +276,15 @@ export function headings(model: Model, page: Page): Heading[] {
     for (const { anchor, title } of group.sections) add(group.title === null ? 2 : 3, anchor, title);
   }
   if (page.kind === "class" && page.symbol !== null) {
-    if (specializationsOf(model, page.symbol).length > 0) add(2, "specializations", "Specializations");
-    if (derivedFrom(model, page.symbol).length > 0) add(2, "derived", "Derived classes");
+    if (specializationsOf(model, page.symbol).length > 0) add(2, partId("specializations"), "Specializations");
+    if (derivedFrom(model, page.symbol).length > 0) add(2, partId("derived"), "Derived classes");
   }
   return list;
 }
 
-/** Splits a name where it may break: after `_` and `::`, before `<`, and in the middle of `CamelCase`. */
-export const splitName = (name: string): string[] => name.split(/(?<=_|::|,)|(?=<)|(?<=[a-z\d])(?=[A-Z])/);
+/** Splits a name where it may break: after `_`, `::` and `,`, around `<`, and where `CamelCase` or `HTTPServer` has a new word. */
+export const splitName = (name: string): string[] =>
+  name.split(/(?<=_|::|,|<)|(?=<)|(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).filter((part) => part !== "");
+
+/** Whether the title of a page is a C++ name, and not words. */
+export const isNamed = (page: Page) => page.symbol !== null || page.kind === "function";

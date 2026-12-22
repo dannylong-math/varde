@@ -3,7 +3,7 @@
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import type { Page } from "../core/model.ts";
 import ApiPage from "../astro/components/ApiPage.astro";
-import { headings } from "../astro/outline.ts";
+import { headings, isNamed } from "../astro/outline.ts";
 import type { Site } from "../astro/site.ts";
 
 interface Props {
@@ -12,6 +12,8 @@ interface Props {
   backlinks?: { title: string; url: string }[];
 }
 const { site, page, backlinks = [] } = Astro.props;
+// For PageTitle.astro, which gets no properties from Starlight.
+if (isNamed(page)) Astro.locals.vardeName = page.title;
 ---
 
 <StarlightPage frontmatter={{ title: page.title }} headings={headings(site.model, page)}>

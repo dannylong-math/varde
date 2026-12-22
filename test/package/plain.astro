@@ -1,0 +1,10 @@
+---
+// A page of `scripts/test-package.js`, for a site without Starlight.
+import { ApiPage, createSite } from "varde/components";
+import model from "../model.json";
+
+const site = createSite({ model, base: import.meta.env.BASE_URL, route: "/api" });
+export const getStaticPaths = () => Object.values(model.pages).map((page) => ({ params: { path: page.path }, props: { page } }));
+---
+
+<html lang="en"><head><title>{Astro.props.page.title}</title></head><body><ApiPage site={site} page={Astro.props.page} /></body></html>

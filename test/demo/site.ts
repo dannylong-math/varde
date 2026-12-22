@@ -7,8 +7,6 @@ export const site = createSite({
   model: demoModel,
   base: import.meta.env.BASE_URL,
   route: "/api",
-  // The invented page has wrong formulas on purpose.
-  strict: false,
   sourceUrl: ({ file, line }) => `https://github.com/dannylong-math/fugacity/blob/${COMMIT}/${file}#L${line}`,
 });
 

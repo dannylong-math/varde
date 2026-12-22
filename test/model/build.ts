@@ -16,7 +16,9 @@ export function cpp(source: string): Token[] {
   });
 }
 
-export const resolved = (query: string, target: string): SymbolRef => ({ query, target, status: "resolved" });
+/** `model` finds the place, unless it is given. */
+export const resolved = (query: string, target: string, place?: SymbolRef["place"]): SymbolRef =>
+  ({ query, target, status: "resolved", ...(place ? { place } : {}) });
 export const unresolved = (query: string): SymbolRef => ({ query, target: null, status: "unresolved" });
 
 /** Running text: `` `code` ``, `` `name|id` `` for code with a link, and `$tex$`. */
@@ -134,6 +136,11 @@ export const page = (source: PageText): Page => ({
   ...source,
 });
 
+/** An `@name` block, in a class or not. */
+export const namedBlock = (id: string, title: string, brief?: string): NamedSection => ({
+  id, title, parent: null, isFamily: false, location: place("a.hpp", 1), docs: brief === undefined ? null : docs({ brief }, place("a.hpp", 1)),
+});
+
 /** Puts everything together. Placements follow from the pages; `anchors` are those of single overloads and members. */
 export function model(
   parts: { symbols: Symbol[]; pages: Page[]; groups?: Group[]; namedSections?: NamedSection[] },
@@ -149,6 +156,8 @@ export function model(
       entry.docs ??= symbols[entry.symbol]?.docs ?? null;
     }
   }
+  const all = { ...placements, ...anchors };
+  setPlaces(parts, all);
   return {
     version: 1,
     files: {},
@@ -156,8 +165,17 @@ export function model(
     groups: byKey(parts.groups ?? [], ({ id }) => id),
     namedSections: byKey(parts.namedSections ?? [], ({ id }) => id),
     pages: byKey(parts.pages, ({ key }) => key),
-    placements: { ...placements, ...anchors },
+    placements: all,
     suppressed: [],
     problems: [],
   };
+}
+
+/** Gives the links made by `resolved` their place: for one of several overloads, the section of all. */
+function setPlaces(value: unknown, placements: Record<string, Placement>): void {
+  if (typeof value !== "object" || value === null) return;
+  const ref = value as SymbolRef;
+  const placement = ref.status === "resolved" && ref.target !== null ? placements[ref.target] : undefined;
+  if (placement) ref.place ??= { page: placement.page, anchor: placement.section };
+  for (const child of Object.values(value)) setPlaces(child, placements);
 }

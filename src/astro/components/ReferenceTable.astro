@@ -4,8 +4,8 @@ import type { DocParam, Documentation } from "../../core/model.ts";
 import { arrange } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Blocks from "./Blocks.astro";
+import Inlines from "./Inlines.astro";
 import Name from "./Name.astro";
-import Tokens from "./Tokens.astro";
 import Unit from "./Unit.astro";
 
 interface Props {
@@ -84,7 +84,7 @@ const isEmpty = params.length === 0 && !hasResults;
         ))}
         {docs.throws.map(({ type, ref, description }) => (
           <tr role="row">
-            <th role="rowheader" scope="row">Throws <code><Tokens site={site} tokens={[ref.target === null ? { kind: "text", text: type } : { kind: "symbol", text: type, target: ref.target }]} /></code></th>
+            <th role="rowheader" scope="row">Throws <Inlines site={site} inlines={[{ type: "code", text: type, ref }]} /></th>
             <td role="cell"><Blocks site={site} blocks={description} level={level} /></td>
             {hasUnits && <td role="cell" class="varde-cell-unit"></td>}
           </tr>

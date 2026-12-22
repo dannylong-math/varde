@@ -66,6 +66,15 @@
     padding-block-start: 1rem;
   }
 
+  /* The same as Starlight's own title. */
+  .varde-title {
+    margin-block-start: 1rem;
+    color: var(--sl-color-white);
+    font-size: var(--sl-text-h1);
+    font-weight: 600;
+    line-height: var(--sl-line-height-headings);
+  }
+
   .sl-markdown-content {
     font-size: var(--varde-size);
   }

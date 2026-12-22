@@ -1,0 +1,11 @@
+---
+// A page of `scripts/test-package.js`, for a site with Starlight.
+import { createSite } from "varde/components";
+import { VardePage } from "varde/starlight/components";
+import model from "../model.json";
+
+const site = createSite({ model, base: import.meta.env.BASE_URL, route: "/api" });
+export const getStaticPaths = () => Object.values(model.pages).map((page) => ({ params: { path: page.path }, props: { page } }));
+---
+
+<VardePage site={site} page={Astro.props.page} />

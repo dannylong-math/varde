@@ -410,7 +410,6 @@ export const pages: Page[] = [
     title: "fugacity::PengRobinson",
     symbol: PRID,
     sections: [
-      { anchor: "SpeciesInput", title: "SpeciesInput", symbols: [`${PRID}::SpeciesInput`] },
       { anchor: "delta1", title: "delta1", symbols: [`${PRID}::delta1`] },
       { anchor: "delta2", title: "delta2", symbols: [`${PRID}::delta2`] },
       { anchor: "PengRobinson", title: "PengRobinson", symbols: [`${PRID}::PengRobinson~array`, `${PRID}::PengRobinson~span`] },
@@ -419,6 +418,10 @@ export const pages: Page[] = [
       { anchor: "to_pure", title: "to_pure", symbols: [`${PRID}::to_pure`] },
       { anchor: "to_pure_all", title: "to_pure_all", symbols: [`${PRID}::to_pure_all~array`, `${PRID}::to_pure_all~span`] },
     ],
+  }),
+  page({
+    kind: "class", path: "fugacity/PengRobinson/SpeciesInput", title: "fugacity::PengRobinson::SpeciesInput", symbol: `${PRID}::SpeciesInput`,
+    sections: ["T_c", "P_c", "omega"].map((name) => ({ anchor: name, title: name, symbols: [`${PRID}::SpeciesInput::${name}`] })),
   }),
   page({ kind: "concept", path: "fugacity/EquationOfState", title: "fugacity::EquationOfState", symbol: `${N}EquationOfState` }),
   page({
@@ -465,7 +468,7 @@ export const pages: Page[] = [
   }),
 ];
 
-/** Anchors of single overloads and of members that are inside another symbol's box. */
+/** Anchors of single overloads. */
 export const anchors = {
   ...Object.fromEntries(
     ["", "_dT", "_dc", "_dx"].flatMap((suffix) =>
@@ -474,12 +477,6 @@ export const anchors = {
         { page: "fugacity/pressure", anchor: `calc_pressure${suffix}-${index === 0 ? "7c1f" : "02be"}`, section: `calc_pressure${suffix}` },
       ]),
     ),
-  ),
-  ...Object.fromEntries(
-    ["T_c", "P_c", "omega"].map((name) => [
-      `${PRID}::SpeciesInput::${name}`,
-      { page: "fugacity/PengRobinson", anchor: `SpeciesInput-${name}`, section: "SpeciesInput" },
-    ]),
   ),
   [`${PRID}::PengRobinson~array`]: { page: "fugacity/PengRobinson", anchor: "PengRobinson-9d30", section: "PengRobinson" },
   [`${PRID}::PengRobinson~span`]: { page: "fugacity/PengRobinson", anchor: "PengRobinson-41aa", section: "PengRobinson" },
