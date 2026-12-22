@@ -1,0 +1,50 @@
+page topic topics/limits "Limits"
+  from group limits
+  #F_MAX F_MAX
+    = macro F_MAX @7 (group limits)
+      : Largest.
+  #most most
+    = variable f::most @19 (group limits, group kinds)
+      : In two topics.
+page namespace global "Global scope"
+  #F_MAX2 F_MAX2
+    = macro F_MAX2 @11
+      : Largest of two.
+      param a: One.
+      param b: Other.
+page namespace f "f"
+  = namespace f @14-37
+  #pi pi
+    = variable f::pi @34 #pi-*
+    = variable f::pi<int> @35 #pi-*
+  > f/Type
+  > f/Box
+  > f/operator-eq
+page topic topics/kinds "Kinds"
+  from group kinds
+  #Kind Kind
+    = enum f::Kind @21 (group kinds)
+    = enumerator f::Kind::a @21 #Kind-a
+  > f/Type
+  > topics/limits
+page class f/Type "f::Type"
+  = struct f::Type @23-28 (group kinds)
+  #Inner Inner
+    = enum f::Type::Inner @24
+    = enumerator f::Type::Inner::x @24 #Inner-x
+  #Alias Alias
+    = type-alias f::Type::Alias @25
+  #count count
+    = field f::Type::count @29
+page function f/operator-eq "f::operator=="
+  #operator-eq operator==
+    = function f::operator==(Type, Type) @27 (friend)
+page class f/Box "f::Box"
+  = struct f::Box @30-32
+  #Box Box
+    = constructor f::Box::Box(T) @31
+  #Box-deduction-guide Box
+    = deduction-guide f::Box(int) @33
+group limits "Limits"
+group kinds "Kinds"
+hidden outside-namespaces F_OTHER

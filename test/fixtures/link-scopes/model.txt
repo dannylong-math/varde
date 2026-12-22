@@ -1,0 +1,57 @@
+page namespace f "f"
+  = namespace f @2-39
+  #Plain Plain
+    = enum f::Plain @11
+    = enumerator f::Plain::unscoped @11 #Plain-unscoped
+  #Strong Strong
+    = enum f::Strong @12
+    = enumerator f::Strong::scoped @12 #Strong-scoped
+  > f/v1
+  > f/inner
+  > f/Root
+  > f/Base
+  > f/Box
+  > f/outer
+page class f/Root "f::Root"
+  = struct f::Root @4-6
+  #inherited inherited
+    = method f::Root::inherited() @5
+page class f/Base "f::Base"
+  = struct f::Base @7-10
+  #member member
+    = field f::Base::member @8
+  > f/Base/Nested
+page class f/Base/Nested "f::Base::Nested"
+  = struct f::Base::Nested @9
+page namespace f/v1 "f::v1"
+  = namespace f::v1 @13-15
+  > f/v1/versioned
+page function f/v1/versioned "f::v1::versioned"
+  #versioned versioned
+    = function f::v1::versioned() @14
+page class f/Box "f::Box"
+  = struct f::Box @20-29
+    : `Box`, {`member` -> f/Base#member}, {`inherited()` -> f/Root#inherited}, {`Nested` -> f/Base/Nested}, {`own` -> f/Box#own}, {`outer` -> f/outer#outer} and {`Base::Nested` -> f/Base/Nested}.
+    | Text with {own() -> f/Box#own}, {Box::own -> f/Box#own}, {inherited() -> f/Root#inherited} and {f::outer() -> f/outer#outer}; but own alone is a word.
+  #own own
+    = method f::Box::own(int) @23
+      : `own` itself, {`Box` -> f/Box}, `T` and `value`.
+  > f/Box/Inner
+page class f/Box/Inner "f::Box::Inner"
+  = struct f::Box::Inner @25-28
+    : Makes a `Box::Inner`, as in `x.own()` or `std::move`.
+  #deep deep
+    = field f::Box::Inner::deep @27
+      : Sees {`own` -> f/Box#own}, {`Inner` -> f/Box/Inner} and {`outer` -> f/outer#outer}.
+page function f/outer "f::outer"
+  #outer outer
+    = function f::outer() @32
+      : {`unscoped` -> f#Plain-unscoped}, `scoped`, {`Strong::scoped` -> f#Strong-scoped}, {`versioned` -> f/v1/versioned#versioned} and {`f::v1::versioned` -> f/v1/versioned#versioned}.
+page namespace f/inner "f::inner"
+  = namespace f::inner @34-37
+  > f/inner/again
+page function f/inner/again "f::inner::again"
+  #again again
+    = function f::inner::again() @36
+      : {`outer` -> f/outer#outer}, `inner::again`, {`::f::outer` -> f/outer#outer} and `::outer`.
+param-missing a.hpp:22 The comment of f::Box::own does not describe the parameter value

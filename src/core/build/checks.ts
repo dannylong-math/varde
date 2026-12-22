@@ -1,0 +1,149 @@
+/** The rules of SPEC.md section 10.1 that need the finished symbols. The others are found on the way. */
+import katex from "katex";
+import type { Documentation, Problem, RuleName, SuppressionRule } from "../model.ts";
+import type { ResolvedOptions } from "../options.ts";
+import type { RawProgram } from "../raw.ts";
+import type { Position } from "../comments/scan.ts";
+import type { DocsEntry } from "../comments/parse.ts";
+import type { Part } from "./attach.ts";
+import { type Entity, isCallable, isTag, textOf } from "./entities.ts";
+import { type SourceText, startOf } from "./source.ts";
+import { visitDocs } from "./tree.ts";
+
+type Report = (rule: RuleName, message: string, suggestion: string | null, file: string, position: Pick<Position, "line" | "column">) => void;
+
+function collect(check: (report: Report) => void): Problem[] {
+  const problems: Problem[] = [];
+  check((rule, message, suggestion, file, { line, column }) =>
+    problems.push({ rule, severity: "warning", message, suggestion, file, line, column }));
+  return problems;
+}
+
+/** What Clang and the reader reported, and code that they did not see. */
+export function checkReading({ diagnostics, unhandled }: RawProgram, sources: Iterable<SourceText>): Problem[] {
+  const problems: Problem[] = diagnostics.map(({ severity, message, file, line, column }) => ({
+    rule: "clang-error", severity: severity === "warning" ? "warning" : "error", message, file, line, column,
+    suggestion: severity === "warning" ? null : "Correct the code or the `compile` options, because types may be wrong until then",
+  }));
+  for (const { kind, file, line } of unhandled) {
+    const message = `This declaration is not documented, because varde does not know the kind ${kind}`;
+    problems.push({ rule: "unhandled-declaration", severity: "error", message, suggestion: "Report it to varde", file, line, column: 1 });
+  }
+  const skipped = collect((report) => {
+    for (const { path, skipped: ranges } of sources) {
+      for (const { startLine, endLine, comments } of ranges) {
+        const [first] = comments;
+        if (!first) continue;
+        const many = comments.length === 1 ? "a documentation comment" : `${comments.length} documentation comments`;
+        const message = `The preprocessor skips lines ${startLine} to ${endLine}, which contain ${many}`;
+        report("skipped-code", message, "Define the macro in `compile.defines` to document this code", path, startOf(first));
+      }
+    }
+  });
+  return [...problems, ...skipped];
+}
+
+/** Formulas that KaTeX can't read. */
+export function checkMath(entries: Iterable<DocsEntry>, sources: ReadonlyMap<string, SourceText>, macros: Record<string, string>): Problem[] {
+  const check = (docs: Documentation, range: DocsEntry["range"], report: Report): void => {
+    const formula = (tex: string, displayMode: boolean): void => {
+      try {
+        // KaTeX adds the definitions in a formula to `macros`.
+        katex.renderToString(tex, { displayMode, throwOnError: true, strict: "ignore", macros: { ...macros } });
+      } catch (error) {
+        const { message, rawMessage = message } = error as Error & { rawMessage?: string };
+        const line = tex.split("\n").find((one) => !one.startsWith("\\begin{")) ?? "";
+        const { file } = range;
+        report("math-invalid", `KaTeX can't read this formula: ${rawMessage}`, "Correct the formula, or define its commands in `math.macros`", file,
+          (sources.get(file) as SourceText).find(range, line));
+      }
+    };
+    visitDocs(docs, {
+      inline: (node) => {
+        if (node.type === "math") formula(node.tex, false);
+      },
+      block: (node) => {
+        if (node.type === "math") formula(node.tex, true);
+      },
+    });
+  };
+  return collect((report) => {
+    for (const { docs, range } of entries) if (docs) check(docs, range, report);
+  });
+}
+
+/** Whether the comments fit the parameters and results. */
+export function checkParams(entity: Entity, docs: Documentation | null, sources: ReadonlyMap<string, SourceText>): Problem[] {
+  return collect((report) => {
+    for (const part of entity.parts) checkNames(entity, part, sources, report);
+    if (docs) checkComplete(entity, docs, report);
+  });
+}
+
+function checkNames(entity: Entity, { entry }: Part, sources: ReadonlyMap<string, SourceText>, report: Report): void {
+  if (!entry.docs) return;
+  const { docs } = entry;
+  const { kind, qualifiedName, params } = entity.main;
+  const isVariadic = params.some(({ type }) => textOf(type) === "...");
+  // A variable or an alias may stand for a function, whose parameters are only in its type.
+  const hasParams = isCallable(kind) || isTag(kind) || kind === "concept" || kind === "namespace";
+  const roles = [
+    { list: hasParams ? docs.params : [], names: entity.params, what: "parameter" },
+    { list: docs.tparams, names: entity.tparams, what: "template parameter" },
+  ];
+  for (const { list, names, what } of roles) {
+    const described = list.flatMap((param) => param.names);
+    const left = [...names].filter((name) => !described.includes(name));
+    for (const { names: written, line } of list) {
+      for (const name of written) {
+        if (names.has(name) || (name === "..." && isVariadic)) continue;
+        const { file } = docs.range;
+        const source = sources.get(file) as SourceText;
+        const position = source.find({ ...docs.range, start: source.startOfLine(line) }, name);
+        const suggestion = left.length === 1 ? `Did you mean ${left[0] as string}?` : `Correct the name, or remove the description`;
+        report("param-mismatch", `${qualifiedName} has no ${what} ${name}`, suggestion, file, position);
+      }
+    }
+  }
+}
+
+function checkComplete(entity: Entity, docs: Documentation, report: Report): void {
+  const { main, location, decls } = entity;
+  if (!isCallable(main.kind) || main.kind === "macro" || main.kind === "deduction-guide") return;
+  // For these, there is seldom anything to say.
+  if (main.attributes.some((attribute) => /^= (?:default|delete)/.test(attribute))) return;
+  const described = new Set(docs.params.flatMap(({ names }) => names));
+  // A name that does not fit has been reported, and probably means one of these.
+  const isMisnamed = [...described].some((name) => name !== "..." && !entity.params.has(name));
+  const missing = main.params.flatMap(({ name }, i) => {
+    const names = decls.flatMap((decl) => decl.params[i]?.name ?? []);
+    return isMisnamed || name === null || names.some((one) => described.has(one)) ? [] : [name];
+  });
+  const result = textOf(main.returnType ?? []);
+  // Nothing says whether `auto` is `void`.
+  const hasResult = main.kind !== "conversion" && !["", "void", "auto", "decltype(auto)"].includes(result);
+  const parts = [
+    ...(missing.length > 0 ? [`the parameter${missing.length > 1 ? "s" : ""} ${missing.join(", ")}`] : []),
+    ...(hasResult && !docs.returns && docs.retvals.length === 0 ? ["the return value"] : []),
+  ];
+  if (parts.length === 0) return;
+  report("param-missing", `The comment of ${main.qualifiedName} does not describe ${parts.join(" and ")}`, "Add @param and @return", location.file, docs.range.file === location.file ? docs.range : location);
+}
+
+/** Public symbols without documentation. An overload is covered by the documentation of another one. */
+export function checkUndocumented(
+  entities: ReadonlyMap<string, Entity>, rules: ReadonlyMap<string, SuppressionRule>, { lint }: Pick<ResolvedOptions, "lint">,
+): Problem[] {
+  if (!lint.undocumented) return [];
+  const isShown = ({ id }: Entity): boolean => !rules.has(id);
+  const covered = new Set([...entities.values()].filter((entity) => isShown(entity) && entity.isDocumented).map(({ main }) => main.qualifiedName));
+  return collect((report) => {
+    for (const { id, main, location } of entities.values()) {
+      const rule = rules.get(id);
+      const isCounted = !main.isAnonymous && main.access === "public" && !["namespace", "enumerator"].includes(main.kind) &&
+        !main.attributes.some((attribute) => /^= (?:default|delete)/.test(attribute));
+      if (!isCounted || (rule !== undefined && rule !== "undocumented") || covered.has(main.qualifiedName)) continue;
+      report("undocumented", `${main.qualifiedName} has no documentation`, "Add a comment with /// before it", location.file, location);
+    }
+  });
+}

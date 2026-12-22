@@ -1,0 +1,114 @@
+page namespace f "f"
+  = namespace f @2-64
+  #value value
+    = variable f::value @46
+      : Source [K].
+      | Its body, see {far() -> f/far#far}.
+      returns A result. [Pa]
+  > f/source
+  > f/far
+  > f/all
+  > f/own
+  > f/brief
+  > f/details
+  > f/fewer
+  > f/round_a
+  > f/round_b
+  > f/lost
+  > f/none
+  > f/bare
+  > f/shown
+  > f/over
+  > f/picks
+  > f/cannot
+page function f/source "f::source"
+  #source source
+    = function f::source(int, int) @10
+      : Source [K].
+      | Its body, see {far() -> f/far#far}.
+      param x: An x.
+      param y: A y.
+      returns A result. [Pa]
+page function f/far "f::far"
+  #far far
+    = function f::far() @12
+      : Far away.
+page function f/all "f::all"
+  #all all
+    = function f::all(int, int) @15
+      : Source [K].
+      | Its body, see {far() -> f/far#far}.
+      param x: An x.
+      param y: A y.
+      returns A result. [Pa]
+page function f/own "f::own"
+  #own own
+    = function f::own(int, int) @22
+      : Own brief.
+      | Own body.
+      | Source [K].
+      | Its body, see {far() -> f/far#far}.
+      param y: A y.
+      param x: Own x.
+      returns A result. [Pa]
+page function f/brief "f::brief"
+  #brief brief
+    = function f::brief(int) @25
+      : Source [K].
+page function f/details "f::details"
+  #details details
+    = function f::details(int, int) @29
+      : Own.
+      | Its body, see {far() -> f/far#far}.
+      param x: An x.
+      param y: A y.
+      returns A result. [Pa]
+page function f/fewer "f::fewer"
+  #fewer fewer
+    = function f::fewer(int) @32
+      : Source [K].
+      | Its body, see {far() -> f/far#far}.
+      param x: An x.
+      returns A result. [Pa]
+page function f/round_a "f::round_a"
+  #round_a round_a
+    = function f::round_a() @35
+page function f/round_b "f::round_b"
+  #round_b round_b
+    = function f::round_b() @37
+page function f/lost "f::lost"
+  #lost lost
+    = function f::lost() @40
+page function f/none "f::none"
+  #none none
+    = function f::none() @42
+page function f/bare "f::bare"
+  #bare bare
+    = function f::bare() @43
+page function f/shown "f::shown"
+  #shown shown
+    = function f::shown() @53
+      : From a hidden one.
+page function f/over "f::over"
+  #over over
+    = function f::over(int) @56 #over-*
+      : For int.
+    = function f::over(double) @58 #over-*
+      : For double.
+page function f/picks "f::picks"
+  #picks picks
+    = function f::picks(double) @60
+      : For double.
+page function f/cannot "f::cannot"
+  #cannot cannot
+    = function f::cannot(char) @62
+hidden internal-namespace f::detail
+hidden hidden-parent f::detail::hidden
+param-missing a.hpp:24 The comment of f::brief does not describe the parameter x and the return value
+unresolved-link a.hpp:36 round_a copies its documentation from here
+unresolved-link a.hpp:39 Nothing to copy: nothing matches nothing
+unresolved-link a.hpp:41 bare has no documentation to copy
+param-missing a.hpp:55 The comment of f::over does not describe the parameter x
+param-missing a.hpp:57 The comment of f::over does not describe the parameter x
+param-missing a.hpp:59 The comment of f::picks does not describe the parameter x
+unresolved-link a.hpp:61 Nothing copied: over means several symbols

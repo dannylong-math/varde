@@ -1,0 +1,16 @@
+page namespace f "f"
+  = namespace f @11-17
+    : The namespace.
+  > f/go
+page function f/go "f::go"
+  #go go
+    = function f::go() @16
+      : Goes.
+file a.hpp
+  : The first header.
+  | It has b.hpp and {go() -> f/go#go}.
+file b.hpp
+  : The second header.
+  | From another file.
+orphan-comment a.hpp:8 There is no file c.hpp
+orphan-comment b.hpp:7 There is no namespace g in the headers

@@ -1,0 +1,205 @@
+/**
+ * Looks up names that are only text, as C++ would from a given place: SPEC.md section 7.1.
+ *
+ * The innermost scope that knows the first part of a name decides, also when what it finds there is hidden or not the
+ * right thing. So a name never leads past a hidden symbol to another one with the same name further out.
+ */
+import type { Placement, SymbolRef } from "../model.ts";
+import { type Entity, isCallable, isClass, squeeze, textOf } from "./entities.ts";
+
+/** One part of a name such as `a::Box<int>::get`. */
+interface Part {
+  name: string;
+  /** With the brackets; empty if there are none. */
+  args: string;
+}
+
+interface Query {
+  isGlobal: boolean;
+  parts: Part[];
+  /** Types of the parameters; empty for `()`. Null without parentheses. */
+  params: string[] | null;
+  qualifiers: string[];
+}
+
+/** Where a name is written. */
+export interface Place {
+  /** Scopes from the inside out, each a class, enum or namespace, and null for the global scope. */
+  scopes: readonly (Entity | null)[];
+  /** Used one by one when the scopes don't know the name. All that know it must agree. */
+  fallback: readonly Entity[];
+  /** Names of parameters, which hide everything else. */
+  params: ReadonlySet<string>;
+}
+
+export type Found =
+  | { kind: "none" | "parameter" }
+  | { kind: "symbols"; entities: Entity[] };
+
+export type Resolution =
+  | { kind: "none" | "parameter" | "hidden" }
+  | { kind: "ambiguous"; names: string[] }
+  | { kind: "found"; target: Entity; place: NonNullable<SymbolRef["place"]> };
+
+/** Splits at a separator that is not inside brackets. */
+function splitOutside(text: string, separator: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const char = text.charAt(i);
+    if ("<([".includes(char)) depth++;
+    else if (">)]".includes(char)) depth--;
+    else if (depth === 0 && text.startsWith(separator, i)) {
+      parts.push(text.slice(from, i));
+      from = i + separator.length;
+      i = from - 1;
+    }
+  }
+  return [...parts, text.slice(from)];
+}
+
+export function parseQuery(text: string): Query | null {
+  let rest = text.trim();
+  const isGlobal = rest.startsWith("::");
+  if (isGlobal) rest = rest.slice(2);
+  // The brackets of an operator's own name are not like others.
+  const [, before = "", operator] = /^((?:.*::)?)\s*(operator\s*(?:\(\s*\)|\[\s*\]|""\s*\w+|[^\s\w()[\]"]+|\s[^(]+))/s.exec(rest) ?? [];
+  let tail: string;
+  if (operator !== undefined) tail = rest.slice(rest.indexOf(operator, before.length) + operator.length);
+  else {
+    const open = splitOutside(rest.replace(/\(/, "\u0000("), "\u0000")[0]?.length as number;
+    tail = rest.slice(open);
+    rest = rest.slice(0, open);
+  }
+  const [, inside, words] = /^\s*(?:\((.*)\))?\s*((?:const|volatile|noexcept|&&?|\s)*)$/s.exec(tail) ?? [];
+  if (words === undefined) return null;
+  const scopes = splitOutside(operator === undefined ? rest : before.replace(/::$/, ""), "::");
+  const parts = (operator !== undefined && before === "" ? [] : scopes).map((part) => {
+    const [, name = "", args = ""] = /^\s*(~?\s*[\p{L}\p{N}_]+)\s*(<.*>)?\s*$/su.exec(part) ?? [];
+    return { name: name.replace(/\s/g, ""), args: squeeze(args) };
+  });
+  if (operator !== undefined) parts.push({ name: squeeze(operator), args: "" });
+  if (parts.some(({ name }) => name === "")) return null;
+  const params = inside === undefined ? null : splitOutside(inside, ",").map(normaliseType).filter((type) => type !== "");
+  return { isGlobal, parts, params, qualifiers: words.match(/const|volatile|&&?/g) ?? [] };
+}
+
+/** `const int` and `int` are the same type for a parameter. */
+const normaliseType = (type: string): string => squeeze(type).replace(/^const (?!.*[*&])/, "").replace(/ const$/, "");
+
+/** What a finished list of symbols and places can tell about names. */
+export class Lookup {
+  readonly #entities: ReadonlyMap<string, Entity>;
+  readonly #placements: ReadonlyMap<string, Placement>;
+  /** Those in the global scope. */
+  readonly #top: Entity[];
+
+  constructor(entities: ReadonlyMap<string, Entity>, placements: ReadonlyMap<string, Placement>) {
+    this.#entities = entities;
+    this.#placements = placements;
+    this.#top = [...entities.values()].filter(({ main }) => !entities.has(main.parent ?? ""));
+  }
+
+  /** The scopes around something, itself included when it is one. */
+  scopesOf(entity: Entity | null): (Entity | null)[] {
+    if (!entity) return [null];
+    const outer = this.scopesOf(this.#entities.get(entity.main.parent ?? "") ?? null);
+    return isScope(entity) ? [entity, ...outer] : outer;
+  }
+
+  /** A single place to link to, if there is exactly one. */
+  resolve(text: string, place: Place): Resolution {
+    const found = this.find(text, place);
+    if (found.kind !== "symbols") return found;
+    const visible = found.entities.filter(({ id }) => this.#placements.has(id));
+    const [target] = visible;
+    if (!target) return { kind: "hidden" };
+    const placementOf = ({ id }: Entity): Placement => this.#placements.get(id) as Placement;
+    const { page, anchor, section } = placementOf(target);
+    const isShared = visible.every((other) => placementOf(other).page === page && placementOf(other).section === section);
+    if (visible.length === 1 || isShared) return { kind: "found", target, place: { page, anchor: visible.length === 1 ? anchor : section } };
+    return { kind: "ambiguous", names: [...new Set(visible.map(({ main }) => main.qualifiedName + (main.specializationArgs ?? "")))] };
+  }
+
+  /** All symbols that a name can mean, hidden ones included. */
+  find(text: string, { scopes, fallback, params }: Place): Found {
+    const query = parseQuery(text);
+    if (!query) return { kind: "none" };
+    const [first] = query.parts as [Part];
+    if (!query.isGlobal && params.has(first.name)) return { kind: "parameter" };
+    if (query.isGlobal) return symbols(this.#inScope(null, query) ?? []);
+    for (const scope of scopes) {
+      const found = this.#inScope(scope, query);
+      if (found) return symbols(found);
+    }
+    const others = new Set(fallback.flatMap((scope) => this.#inScope(scope, query) ?? []));
+    return symbols([...others]);
+  }
+
+  /** Null when this scope doesn't know the first part. */
+  #inScope(scope: Entity | null, { parts, params, qualifiers }: Query): Entity[] | null {
+    let current = [scope];
+    for (const [i, part] of parts.entries()) {
+      const isLast = i === parts.length - 1;
+      let found = [...new Set(current.flatMap((one) => this.#members(one, part.name)))];
+      const injected = current.filter((one) => one !== null && isClass(one.main.kind) && one.main.name === part.name) as Entity[];
+      // Inside a class, its name means the class. `Box::Box` and `Box(int)` are its constructors.
+      if (injected.length > 0 && (i === 0 || found.length === 0) && !(isLast && params)) found = injected;
+      found = pick(found, part.args);
+      if (i === 0 && found.length === 0) return null;
+      if (isLast) return matching(found, params, qualifiers);
+      current = found.filter(isScope);
+    }
+    return null;
+  }
+
+  /** Members with this name, in the class itself or else in its base classes. */
+  #members(scope: Entity | null, name: string, seen = new Set<Entity>()): Entity[] {
+    if (scope) seen.add(scope);
+    const own = this.#direct(scope).filter(({ main }) => squeeze(main.name) === name);
+    if (own.length > 0 || !scope) return own;
+    return scope.main.bases.flatMap(({ target }) => {
+      const base = this.#entities.get(target ?? "");
+      return base && !seen.has(base) ? this.#members(base, name, seen) : [];
+    });
+  }
+
+  /** What is in a scope, also through anonymous classes, unscoped enums and inline namespaces. */
+  #direct(scope: Entity | null): Entity[] {
+    return (scope ? scope.children : this.#top).flatMap((child) => (isTransparent(child) ? [child, ...this.#direct(child)] : [child]));
+  }
+}
+
+const symbols = (entities: Entity[]): Found => (entities.length === 0 ? { kind: "none" } : { kind: "symbols", entities });
+
+const isScope = ({ main: { kind } }: Entity): boolean => isClass(kind) || kind === "namespace" || kind === "enum";
+
+function isTransparent({ main: { kind, isAnonymous, signature } }: Entity): boolean {
+  if (kind === "enum") return !/\benum (?:class|struct)\b/.test(textOf(signature));
+  return isAnonymous || (kind === "namespace" && /^inline\b/.test(textOf(signature)));
+}
+
+/** Of a template and its specialisations, the one with these arguments. Any other arguments mean the template. */
+function pick(found: readonly Entity[], args: string): Entity[] {
+  const special = args === "" ? [] : found.filter(({ main }) => squeeze(main.specializationArgs ?? "") === args);
+  if (special.length > 0) return special;
+  const primary = found.filter(({ main }) => main.specializationArgs === null);
+  const rest = primary.length > 0 ? primary : [...found];
+  // `Box` means the class, not its deduction guides, nor the alias in `typedef struct { ... } Box;`.
+  const classes = rest.filter(({ main }) => isClass(main.kind));
+  const names = new Set(classes.map(({ main }) => main.qualifiedName));
+  return rest.filter(({ main }) => !["deduction-guide", "type-alias"].includes(main.kind) || !names.has(main.qualifiedName));
+}
+
+function matching(found: readonly Entity[], params: string[] | null, qualifiers: readonly string[]): Entity[] {
+  if (!params) return [...found];
+  const callable = found.filter(({ main }) => isCallable(main.kind));
+  // `size()` is how people write the name of a function, whatever its parameters are.
+  const same = params.length === 0 ? callable : callable.filter(({ main }) => {
+    const types = main.params.map(({ type }) => normaliseType(textOf(type)));
+    return types.length === params.length && types.every((type, i) => type === params[i]);
+  });
+  if (qualifiers.length === 0) return same;
+  return same.filter(({ main }) => main.qualifiers.length === qualifiers.length && qualifiers.every((word) => main.qualifiers.includes(word)));
+}

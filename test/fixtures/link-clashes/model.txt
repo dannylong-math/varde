@@ -1,0 +1,81 @@
+page namespace f "f"
+  = namespace f @2-48
+  #size size
+    = variable f::size @5
+      : Outer size.
+  > f/sub
+  > f/Value
+  > f/User
+  > f/Left
+  > f/Right
+  > f/Both
+  > f/Many
+  > f/Make
+  > f/Pair
+  > f/run
+  > f/many-function
+page class f/Value "f::Value"
+  = struct f::Value @6
+page function f/run "f::run"
+  #run run
+    = function f::run(int) @7 #run-*
+    = function f::run(double) @8 #run-*
+page namespace f/sub "f::sub"
+  = namespace f::sub @10-17
+  #size size
+    = variable f::sub::size @12
+      : Closer: `size`, {`Value` -> f/sub/Value} and {`f::Value` -> f/Value}.
+  > f/sub/Value
+page class f/sub/Value "f::sub::Value"
+  = struct f::sub::Value @13-16
+  #size size
+    = field f::sub::Value::size @15
+      : The closest `size`, {`sub::size` -> f/sub#size}, {`f::size` -> f#size}.
+page class f/User "f::User"
+  = struct f::User @20-25
+    : Finds {`size` -> f/User#size}, {`sub::size` -> f/sub#size}, {`run` -> f/run#run}, {`run(int)` -> f/run#run-*} and {run() -> f/run#run}.
+  #go go
+    = method f::User::go(int, int) @22
+      : Hides the parameter: `size`, `length` and {`User::size()` -> f/User#size}.
+  #length length
+    = field f::User::length @23
+  #size size
+    = method f::User::size() @24
+page class f/Left "f::Left"
+  = struct f::Left @27
+  #same same
+    = field f::Left::same @27
+  #once once
+    = field f::Left::once @27
+page class f/Right "f::Right"
+  = struct f::Right @28
+  #same same
+    = field f::Right::same @28
+page class f/Both "f::Both"
+  = struct f::Both @30
+    : Not `same`, but {`once` -> f/Left#once} and {`Left::same` -> f/Left#same}.
+page function f/many-function "f::many"
+  #many many
+    = function f::many() @33
+      : Two classes, one with a template: {`Many` -> f/Many}, {`Many<int>` -> f/Many-int} and {`Many<char>` -> f/Many}.
+page class f/Many "f::Many"
+  = struct f::Many @34
+  #primary primary
+    = field f::Many::primary @34
+  > f/Many-int
+page class f/Many-int "f::Many<int>"
+  = struct f::Many<int> @35
+  #special special
+    = field f::Many::special @35
+page class f/Make "f::Make"
+  = struct f::Make @38-40
+    : Constructor: {`Make::Make` -> f/Make#Make}, `Make` and {`Make(int)` -> f/Make#Make}.
+  #Make Make
+    = constructor f::Make::Make(int) @39
+page class f/Pair "f::Pair"
+  = struct f::Pair @43-46
+    : {get() const -> f/Pair#get-*}, {`get()` -> f/Pair#get}.
+  #get get
+    = method f::Pair::get() @44 #get-*
+    = method f::Pair::get() const @45 #get-*
+param-missing a.hpp:21 The comment of f::User::go does not describe the parameters size, length

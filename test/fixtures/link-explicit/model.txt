@@ -1,0 +1,63 @@
+page namespace f "f"
+  = namespace f @4-39
+  > f/a
+  > f/Error
+  > f/Left
+  > f/Right
+  > f/Both
+  > f/one
+  > f/two
+  > f/over
+  > f/three
+page function f/one "f::one"
+  #one one
+    = function f::one() @9
+      : One. (anchor first)
+      | See {two -> f/two#two}, {the other -> f/two#two}, {Calculus -> topics/calculus}, {first -> f/one#first} and {this -> f/two#two}.
+page function f/two "f::two"
+  #two two
+    = function f::two(int) @17
+      : Two.
+      see: {one -> f/one#one}, {two(int) -> f/two#two}, {missing ?}
+      see: {x ?}
+      param x: Something.
+      throws std::runtime_error: Sometimes.
+      throws {Error -> f/Error}: Often.
+page class f/Error "f::Error"
+  = struct f::Error @19
+page function f/over "f::over"
+  #over over
+    = function f::over(int) @22 #over-*
+      : Several: {over -> f/over#over} and {clash ?}.
+    = function f::over(char) @23 #over-*
+page namespace f/a "f::a"
+  = namespace f::a @24
+  #clash clash
+    = variable f::a::clash @24
+page function f/three "f::three"
+  #three three
+    = function f::three() @30
+      : {std::vector ?} is not ours.
+      | But {a::clas ?} is.
+page class f/Left "f::Left"
+  = struct f::Left @32
+  #same same
+    = field f::Left::same @32
+page class f/Right "f::Right"
+  = struct f::Right @33
+  #same same
+    = field f::Right::same @33
+page class f/Both "f::Both"
+  = struct f::Both @34-37
+  #which which
+    = method f::Both::which() @36
+      : Which {same ?}?
+page topic topics/calculus "Calculus"
+  from group calculus
+group calculus "Calculus"
+  : Groups see {`one` -> f/one#one}, and {f::one -> f/one#one} too.
+unresolved-link a.hpp:12 missing matches nothing
+unresolved-link a.hpp:13 x is a parameter, and those are not linked
+unresolved-link a.hpp:21 clash matches nothing
+unresolved-link a.hpp:29 a::clas matches nothing
+unresolved-link a.hpp:35 same means several things: f::Left::same, f::Right::same

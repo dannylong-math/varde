@@ -1,0 +1,58 @@
+page namespace f "f"
+  = namespace f @3-24
+  > f/thing
+  > f/Thing-class
+  > f/Box
+  > f/Box_int
+  > f/tHing-concept
+  > f/THING-function
+  > f/thing-family
+page class f/thing "f::thing"
+  = struct f::thing @5
+page class f/Thing-class "f::Thing"
+  = struct f::Thing @6-9
+  #value value
+    = field f::Thing::value @7
+  #Value Value
+    = field f::Thing::Value @8
+page function f/THING-function "f::THING"
+  #THING THING
+    = function f::THING() @10
+page concept f/tHing-concept "f::tHing"
+  = concept f::tHing @11
+page class f/Box "f::Box"
+  = struct f::Box @12
+  > f/Box-int
+  > f/Box-int-ptr
+  > f/Box-int-ref
+page class f/Box-int "f::Box<int>"
+  = struct f::Box<int> @13
+page class f/Box_int "f::Box_int"
+  = struct f::Box_int @14
+page class f/Box-int-ptr "f::Box<int*>"
+  = struct f::Box<int*> @15
+page class f/Box-int-ref "f::Box<int&>"
+  = struct f::Box<int&> @16
+page family f/thing-family "Thing"
+  from name Thing
+  #in_family in_family
+    = function f::in_family() @21 (name Thing)
+      : In a family.
+page namespace F-namespace "F"
+  = namespace F @25
+page namespace topics "topics"
+  = namespace topics @26
+  > topics/thing
+page function topics/thing "topics::thing"
+  #thing thing
+    = function topics::thing() @26
+page function global-function "global"
+  #global global
+    = function global() @27
+page topic topics/thing-topic "Thing topic"
+  from group thing
+page namespace global "Global scope"
+  > global-function
+group thing "Thing topic"
+name Thing
+family-first-member a.hpp:20 Doxygen adds this comment to the group, because no blank line separates it from @{

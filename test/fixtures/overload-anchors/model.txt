@@ -1,0 +1,32 @@
+page namespace f "f"
+  = namespace f @2-23
+  > f/Box
+  > f/Small
+  > f/Big
+  > f/alone
+  > f/put
+page concept f/Small "f::Small"
+  = concept f::Small @4
+page concept f/Big "f::Big"
+  = concept f::Big @5
+page function f/alone "f::alone"
+  #alone alone
+    = function f::alone(int) @7
+page function f/put "f::put"
+  #put put
+    = function f::put(double) @10 #put-*
+      : Documented, so first.
+    = function f::put(int) @8 #put-*
+    = function f::put(T) @11 #put-*
+    = function f::put(T) @12 #put-*
+page class f/Box "f::Box"
+  = struct f::Box @14-21
+  #Box Box
+    = constructor f::Box::Box() @15 #Box-*
+    = constructor f::Box::Box(int) @16 #Box-*
+  #Box-destructor ~Box
+    = destructor f::Box::~Box() @17
+  #get get
+    = method f::Box::get() & @18 #get-*
+    = method f::Box::get() const & @19 #get-*
+    = method f::Box::get(int) @20 #get-*

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,7 +68,7 @@ function checkInvariants({ files, decls }: RawProgram): void {
 }
 
 describe("fixtures", () => {
-  it.each(readdirSync(FIXTURES))("reads %s", (name) => {
+  it.each(readdirSync(FIXTURES).filter((name) => existsSync(`${FIXTURES}${name}/expected.txt`)))("reads %s", (name) => {
     const program = readFixture(name);
     const expected = readFileSync(`${FIXTURES}${name}/expected.txt`, "utf8").trimEnd();
     expect(compact(program)).toBe(expected);

@@ -1,0 +1,36 @@
+page namespace f "f"
+  = namespace f @2-30
+  #gas gas
+    = variable f::gas @5
+      : The gas constant. [J/(mol K)]
+  #other other
+    = variable f::other @11
+      : Neither [J/molK].
+  #Limits Limits
+    = enum f::Limits @20-22
+    = enumerator f::Limits::low @21 #Limits-low
+      : Lowest. [K]
+  > f/State
+  > f/go
+  > f/set
+page function f/go "f::go"
+  #go go
+    = function f::go() @8
+      : Not a unit here [K].
+page class f/State "f::State"
+  = struct f::State @13-19
+  #t t
+    = field f::State::t @14
+      : Temperature. [K]
+  #p p
+    = field f::State::p @18
+      : Pressure. [Pa]
+      | With more.
+page function f/set "f::set"
+  #set set
+    = function f::set(double, double&) @28
+      : Sets it.
+      param t (in): Temperature [K]
+      param p (out): Pressure. [Pa]
+      returns The density [kg/m^3]
+unit-suspect a.hpp:10 [J/molK] looks like a unit, but is not one

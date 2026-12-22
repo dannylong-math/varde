@@ -1,0 +1,29 @@
+page namespace f "f"
+  = namespace f @2-23
+  > f/go
+  > f/both
+  > f/twice
+  > f/nameless
+page function f/go "f::go"
+  #go go
+    = function f::go(int, double, int) @5-8
+      : About go.
+      param a: First. [K]
+      param b: Second.
+      param c: Third.
+page function f/both "f::both"
+  #both both
+    = function f::both(T) @10-13
+      tparam T: A type.
+      tparam N: A number.
+page function f/twice "f::twice"
+  #twice twice
+    = function f::twice(int) @17-18
+      : Has both ways.
+      param x: From the command.
+page function f/nameless "f::nameless"
+  #nameless nameless
+    = function f::nameless(int) @20-21
+param-missing a.hpp:10 The comment of f::both does not describe the parameter t
+param-mismatch a.hpp:17 x is also described in line 16 of a.hpp, and only that is shown
+orphan-comment a.hpp:20 This comment is about a parameter without a name

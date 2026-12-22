@@ -1,0 +1,44 @@
+page namespace f "f"
+  = namespace f @2-44
+  > f/A
+  > f/B
+  > f/go
+  > f/later
+  > f/same
+page function f/go "f::go"
+  #go go
+    = function f::go(int) @8
+      : Declared.
+      | More.
+      | Defined.
+      param x: From the declaration.
+      returns Something.
+page function f/later "f::later"
+  #later later
+    = function f::later(int, int) @18
+      : Only at the definition.
+      param a: First.
+      param c: Second.
+page function f/same "f::same"
+  #same same
+    = function f::same() @21
+      : The same.
+page class f/A "f::A"
+  = struct f::A @27-32
+    : The definition.
+  #out out
+    = method f::A::out(int) @35
+      : Outside.
+      param m: A number.
+  #get get
+    = method f::A::get() const @30
+      : In the class.
+      | Outside too.
+      returns It.
+  #count count
+    = field f::A::count @31
+      : How many.
+page class f/B "f::B"
+  = struct f::B @41
+    : Before a declaration.
+param-mismatch a.hpp:10 x is also described in line 7 of a.hpp, and only that is shown

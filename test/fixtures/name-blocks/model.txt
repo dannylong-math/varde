@@ -1,0 +1,47 @@
+page namespace f "f"
+  = namespace f @2-42
+  #small small
+    = variable f::small @21 (name Sizes)
+      : Small.
+  > f/A
+  > f/outside
+  > f/pressure
+page family f/pressure "Pressure"
+  from name Pressure
+  #pressure pressure
+    = function f::pressure(double) @9 (name Pressure) #pressure-*
+      : The pressure.
+    = function f::pressure(double, double) @11 (name Pressure) #pressure-*
+      : With a step.
+  #pressure_dt pressure_dt
+    = function f::pressure_dt(double) @13 (name Pressure)
+      : Its slope.
+  #Pascal Pascal
+    = type-alias f::Pascal @15 (name Pressure)
+      : The unit.
+page function f/outside "f::outside"
+  #outside outside
+    = function f::outside() @25
+      : Outside.
+page class f/A "f::A"
+  = class f::A @27-40
+  #get get
+    = method f::A::get() const @33 (name Access)
+      : Gets it.
+  #set set
+    = method f::A::set() @38 (name Rest)
+  #unset unset
+    = method f::A::unset() @39 (name Rest)
+name Pressure
+  : All about pressure [Pa].
+name Sizes
+name Access in f::A
+  : How to get at it.
+name Rest in f::A
+  : Sets it.
+param-missing a.hpp:8 The comment of f::pressure does not describe the parameter t and the return value
+param-missing a.hpp:10 The comment of f::pressure does not describe the parameters t, step and the return value
+param-missing a.hpp:12 The comment of f::pressure_dt does not describe the parameter t and the return value
+family-first-member a.hpp:20 Doxygen adds this comment to the group, because no blank line separates it from @{
+family-first-member a.hpp:32 Doxygen adds this comment to the group, because no blank line separates it from @{
+param-missing a.hpp:32 The comment of f::A::get does not describe the return value

@@ -1,0 +1,51 @@
+page namespace f "f"
+  = namespace f @2-25
+  > f/A
+  > f/Box
+  > f/operator-plus
+  > f/operator-minus
+  > f/operator-lt
+  > f/operator-shl
+  > f/operator-literal-_km
+page class f/A "f::A"
+  = struct f::A @4-11
+  #operator-plus-assign operator+=
+    = method f::A::operator+=(int) @5
+  #operator-call operator()
+    = method f::A::operator()(int) const @6
+  #operator-index operator[]
+    = method f::A::operator[](int) @7
+  #operator-eq operator==
+    = method f::A::operator==(const A&) const @8
+  #operator-bool operator bool
+    = conversion f::A::operator bool() const @9
+  #operator-const-char-ptr operator const char*
+    = conversion f::A::operator const char*() const @10
+page function f/operator-plus "f::operator+"
+  #operator-plus operator+
+    = function f::operator+(A, A) @12
+page function f/operator-minus "f::operator-"
+  #operator-minus operator-
+    = function f::operator-(A) @13 #operator-minus-*
+    = function f::operator-(A, A) @14 #operator-minus-*
+page function f/operator-lt "f::operator<"
+  #operator-lt operator<
+    = function f::operator<(A, A) @15
+page function f/operator-shl "f::operator<<"
+  #operator-shl operator<<
+    = function f::operator<<(A, int) @16
+page function f/operator-literal-_km "f::operator""_km"
+  #operator-literal-_km operator""_km
+    = function f::operator""_km(unsigned long long) @17
+page class f/Box "f::Box"
+  = struct f::Box @20
+    : See {`operator<` -> f/operator-lt#operator-lt}, {operator-(A) -> f/operator-minus#operator-minus-*} and {`A::operator()` -> f/A#operator-call}.
+  > f/Box-T-ptr
+  > f/Box-const-int-ref
+  > f/Box-T-3
+page class f/Box-T-ptr "f::Box<T*>"
+  = struct f::Box<T*> @21
+page class f/Box-const-int-ref "f::Box<const int&>"
+  = struct f::Box<const int&> @22
+page class f/Box-T-3 "f::Box<T[3]>"
+  = struct f::Box<T[3]> @23
