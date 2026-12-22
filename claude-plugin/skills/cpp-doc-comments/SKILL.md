@@ -1,0 +1,125 @@
+---
+name: cpp-doc-comments
+description: This skill should be used when writing, correcting or reviewing documentation comments in C++ headers of a project that uses varde (there is a varde.config.mjs), for example when the user asks to "document this header", "write doc comments", "add Doxygen comments", "document this class", "add units to the comments", "group these functions", "make a function family", "fix the varde warnings" or "why does varde lint complain". Covers units, formulas, preconditions, `@name` and `@ingroup`, `@snippet` examples and `cpp:` links in guides.
+---
+
+# C++ documentation comments for varde
+
+varde turns the comments in C++ headers into the API pages of a website. It reads Doxygen's syntax and Markdown,
+and it is stricter than Doxygen: `varde lint` reports what it doesn't understand.
+
+## Three limits
+
+1. **Change only documentation comments.** Leave every token of code, every preprocessor line and every ordinary comment
+   (`// NOLINT`, `// TODO`) as it is. Don't reformat or reorder. Report mistakes in the code, but don't correct them.
+2. **Don't guess units or physical meaning.** Write a unit only when something in the project says it: another comment,
+   a documented constant that the value is computed with, a test, a paper that the code cites. A usual symbol such as `T` or `p`
+   is not enough, and neither is "it must be SI".
+3. **Ask when the code doesn't make it clear.** Collect the questions, and ask them together. Without a possibility to
+   ask, write what is certain, leave the rest out, and list the open questions in the answer, each with its place. Don't put questions or
+   "TODO" in the comments, because those are published.
+
+The same goes for thrown exceptions, ownership, thread safety and valid ranges: write what the implementation shows.
+
+## Steps
+
+1. Read the whole header, and what is needed to understand it: the implementation, callers, tests, and comments
+   next to it. Take over the terms, notation and comment style (`///` or `/** */`, `@` or `\`) of the project.
+2. Look for groups that exist already: search for `@defgroup`, also in `.dox` files. Use only those, or define a new one.
+3. Write the comments. The files in `examples/` show one good comment for each kind of symbol.
+4. Run the linter in the folder with `varde.config.mjs`: `npx varde lint <header>`. Correct the comments until it finds
+   nothing. After an edit, the hook of this plugin does the same.
+5. Read `git diff`. Every changed line must be a comment.
+6. Report the open questions, and anything in the code that looks wrong.
+
+## What a comment looks like
+
+```cpp
+/// Pressure \f$p = c R T\f$ of an ideal gas.
+///
+/// Valid at low density only, because molecules don't interact in this model.
+///
+/// @tparam Number Floating-point type of the calculation.
+/// @param c Molar concentration [mol/m^3].
+/// @param T Temperature [K].
+/// @param[out] dp_dT Derivative by `T`, at constant `c` [Pa/K].
+/// @return Pressure [Pa].
+/// @pre `T` is positive.
+template <class Number> Number ideal_pressure(Number c, Number T, Number& dp_dT);
+```
+
+- The first paragraph is the brief description: one sentence that says what the reader gets, not that it is a function. Leave out what the
+  name and the signature say already. More goes in paragraphs after a blank `///` line.
+- Describe every parameter and every result other than `void`. `param-missing` reports what is left out. Start with a capital, and don't repeat the type.
+- One `@tparam` for each template parameter whose meaning isn't obvious.
+- One `@pre` for each condition that the caller must ensure, such as those that the code asserts, and `@post` and `@invariant` likewise. `@throws` names the type first.
+- Give an overload its own comment. `@copydoc other_name` avoids repeating a long one.
+- For a member that says enough with one line, use `///<` after it.
+
+## Units
+
+Write the unit in square brackets **as the very last thing** of a description. Only a full stop may follow.
+
+| Write | Not | Because |
+| --- | --- | --- |
+| `Mole fractions, held constant [-].` | `Mole fractions [-]. Held constant.` | Only a bracket at the very end is a unit |
+| `[J/(mol K)]` | `[J/mol K]`, `[J/molK]` | Only one `/`; brackets around several units below it |
+| `[m^3]`, `[K^-1]`, `[1/K]` | `[m3]`, `[per K]` | Powers have a `^` |
+| `[-]` | `[]`, `[none]` | Stands for a number without a unit |
+| `` in `[0, 1]` `` | `[0, 1]` | An interval is not a unit; backticks show that |
+
+The linter reports few of these mistakes, so read each bracket again: it is silent about a unit in the middle, `[m3]` and `[per K]`.
+
+Units count for parameters, results, and variables or data members. In the text of a function they are only text,
+so put them at `@return`. Quantities with a unit that the caller chooses have none.
+
+## Formulas
+
+Write `\f$ ... \f$` in a sentence, and `\f[ ... \f]` on lines of their own. Here, always use the backslash. KaTeX renders
+them, so use only commands that KaTeX knows. Give a formula only when the code computes it, and use the symbols of the code
+or say which is which. `$ ... $` is not a formula.
+
+## Functions that belong together
+
+By default each function name has its own page. A *family* puts several names on one page, such as a property and its
+derivatives. Choose the marker by where the functions stand:
+
+| The functions | Marker |
+| --- | --- |
+| stand next to each other | an `@name` block around them |
+| are scattered over the header, or over several | a sub-group: `@defgroup` with `@ingroup` of another group, then `@ingroup` at each function |
+| are members of a class | an `@name` block, which gives a section on the page of the class |
+
+```cpp
+/// @name Pressure
+/// Pressure and its partial derivatives.
+/// @{
+
+/// Pressure.
+/// @param T Temperature [K].
+/// @return Pressure [Pa].
+double pressure(double T);
+
+/// Temperature derivative of pressure.
+/// @param T Temperature [K].
+/// @return Derivative [Pa/K].
+double pressure_dT(double T);
+
+/// @}
+```
+
+Leave a blank line after `@{`. Don't use both markers for one function, and mark either all overloads or none. A family is a choice for the
+readers of the website, so propose new ones instead of adding them unasked.
+
+## Links
+
+- `@ref some::Name` must lead somewhere. Names in backticks, and names with `::` or `()` in the text, become links when they match.
+- For parameters, use backticks: `` `T` ``. They are never links.
+
+## More
+
+- **`references/commands.md`**: all commands, what ends them, and traps such as `@code` after `@return`. Read it before using a command that is not shown above.
+- **`references/site.md`**: groups, tested example code with `@snippet`, and `cpp:` links in guides.
+- **`references/lint-rules.md`**: what each rule of the linter means, and how to resolve it.
+- **`examples/`**: `function.hpp`, `overloads.hpp`, `class.hpp`, `class-template.hpp`, `concept.hpp`, `enum.hpp`,
+  `variable.hpp`, `alias.hpp`, `macro.hpp`, `name-family.hpp`, `group-family.hpp` and `file.hpp`.
