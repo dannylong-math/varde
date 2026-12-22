@@ -37,8 +37,7 @@ it("adds the pages to a site without Starlight, below a base and without slashes
 });
 
 it("links each function to its line in the source", () => {
-  // Only the place of `.git` matters when the options name a tag.
-  const { build } = start(`{ integrations: [varde({ ${OPTIONS}, repo: "https://github.com/a/b", ref: "v1" })] }`, { "include/a.hpp": HEADER, ".git/HEAD": "" });
+  const { build } = start(`{ integrations: [varde({ ${OPTIONS}, repo: "https://github.com/a/b", ref: "v1", repoRoot: "." })] }`, { "include/a.hpp": HEADER });
   const { status, output, read } = build();
   expect(status, output).toBe(0);
   expect(read("api/lib/cut/index.html")).toContain('href="https://github.com/a/b/blob/v1/include/a.hpp#L11"');

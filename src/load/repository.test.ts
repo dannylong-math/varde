@@ -79,6 +79,39 @@ it("takes the folder that the options name for headers outside git, such as a do
   expect(sourceLinks(files, site, { repo, ref: "v1", repoRoot: "../.." })).toEqual(expected);
 });
 
+it("says why git fails, and then has no links, which could be wrong", () => {
+  const lib = join(root, "lib");
+  git(lib, "init", "--quiet");
+  git(lib, "add", ".");
+  writeFileSync(join(lib, "include/version.hpp"), "");
+  git(lib, "config", "core.repositoryformatversion", "99");
+  // As for a repository that belongs to someone else, which containers in CI often have.
+  for (const options of [{ repo }, { repo, ref: "v1" }]) {
+    const { urls, problem } = sourceLinks(["include/a b.hpp", "include/version.hpp"], lib, options);
+    expect(urls).toEqual({});
+    expect(problem).toMatch(/no links to the source, because git fails in .*lib: .*repo version/);
+  }
+  const { PATH } = process.env;
+  process.env["PATH"] = "";
+  try {
+    expect(sourceLinks(["include/a b.hpp"], lib, { repo, ref: "v1" })).toEqual({ urls: {}, problem: expect.stringContaining("ENOENT") });
+  } finally {
+    process.env["PATH"] = PATH;
+  }
+});
+
+it("takes the repository of the headers for an example, wherever that is", () => {
+  const lib = join(root, "lib");
+  git(root, "init", "--quiet");
+  git(root, "add", "other");
+  git(lib, "init", "--quiet");
+  git(lib, "add", ".");
+  expect(Object.keys(sourceLinks(["lib/include/a b.hpp"], root, { repo, ref: "v1" }).urls)).toEqual(["lib/include/a b.hpp"]);
+  // The outer repository is not the one that `repo` is about.
+  expect(sourceLinks(["other/c.hpp"], root, { repo, ref: "v1" }, ["lib/include/a b.hpp"]).urls).toEqual({});
+  expect(sourceLinks(["lib/include/a b.hpp"], root, { repo, ref: "v1" }, ["lib/include/a b.hpp"]).urls).toEqual({ "lib/include/a b.hpp": `${repo}/blob/v1/include/a%20b.hpp#L{line}` });
+});
+
 it("has no links without the address of a repository, or without a repository or a commit", () => {
   const other = join(root, "other");
   expect(sourceLinks(["c.hpp"], other, {})).toEqual({ urls: {}, problem: null });
