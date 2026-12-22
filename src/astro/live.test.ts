@@ -14,7 +14,7 @@ import type { LiveServer, Notice } from "./live.ts";
 import { ENTRY, loadPages } from "./loader.ts";
 import type { Loaded } from "./loader.ts";
 import type { Reading } from "./reader.ts";
-import { onModelChange, Problems } from "./run.ts";
+import { Problems } from "./run.ts";
 import type { Run } from "./run.ts";
 import type { watchFiles } from "./watch.ts";
 
@@ -34,7 +34,7 @@ function start(root = "/site", options: Partial<VardeOptions> = {}) {
   const next: { answer: Reading | Error; read: number } = { answer: reading("first"), read: 0 };
   const run: Run = {
     options: parseOptions({ headers: ["../lib/**/*.hpp"], docs: ["groups.dox"], namespaces: ["a"], ...options }), root, command: "dev",
-    problems: new Problems(), settings: { base: "/", route: "/api", ending: "/" }, loaded: null, listeners: new Set(), live: null, load: vi.fn(),
+    problems: new Problems(), settings: { base: "/", route: "/api", ending: "/" }, loaded: null, live: null, load: vi.fn(),
     guides: [], guideSettings: null, flexible: [], readGuide: vi.fn(), readExample: vi.fn(),
   };
   const close = vi.fn();
@@ -101,10 +101,8 @@ afterEach(() => {
 });
 
 describe("a change", () => {
-  it("is shown after one reading, and announced to who keeps something about the model", async () => {
+  it("is shown after one reading", async () => {
     const site = start();
-    const heard: unknown[] = [];
-    const stop = onModelChange(site.run, (loaded) => heard.push(nameOf(loaded)));
     await site.sync();
     expect(site.stored()).toBe("first");
     expect(site.hello()).toEqual([["varde:notices", []], ["varde:reloads", 0]]);
@@ -115,9 +113,7 @@ describe("a change", () => {
     expect(site.refresh).toHaveBeenCalledTimes(1);
     // For pages that were being loaded at that time.
     expect(site.hello()).toEqual([["varde:notices", []], ["varde:reloads", 1]]);
-    stop();
     await site.save(reading("third"));
-    expect(heard).toEqual(["first", "second"]);
     expect(site.stored()).toBe("third");
   });
 
@@ -407,9 +403,16 @@ it.skipIf("bun" in process.versions)("keeps no old model in memory", async () =>
   const collect = runInNewContext("gc") as () => void;
   const site = start();
   const models: WeakRef<Loaded>[] = [];
-  onModelChange(site.run, (loaded) => models.push(new WeakRef(loaded)));
+  const remember = (): void => {
+    const { loaded } = site.run;
+    if (loaded && models.at(-1)?.deref() !== loaded) models.push(new WeakRef(loaded));
+  };
   await site.sync();
-  for (let i = 0; i < 30; i++) await site.save(i % 3 === 0 ? reading(`broken ${i}`, [problem()]) : reading(`model ${i}`));
+  remember();
+  for (let i = 0; i < 30; i++) {
+    await site.save(i % 3 === 0 ? reading(`broken ${i}`, [problem()]) : reading(`model ${i}`));
+    remember();
+  }
   // A WeakRef holds on until the current task has ended.
   vi.useRealTimers();
   await new Promise((resolve) => setTimeout(resolve, 10));

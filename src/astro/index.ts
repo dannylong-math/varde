@@ -63,7 +63,6 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
           problems,
           settings: { base: config.base, route: options.route, ending: endingOf(config) },
           loaded: null,
-          listeners: new Set(),
           live: null,
           flexible: [],
           guides: [],
