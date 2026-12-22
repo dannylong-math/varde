@@ -168,6 +168,8 @@ export default defineConfig({
           families: { names: true, groups: "auto" },
           units: { enabled: true, extraSymbols: [] },
           math: { macros: {} },
+          examples: [],                   // folders in which @snippet looks for files
+          lint: { undocumented: false },  // default; true reports public symbols without documentation
           theme: { preset: "article" },
           strict: "ci",                     // "ci" | "always" | "never"
         }),
@@ -179,7 +181,7 @@ export default defineConfig({
 
 - All options are validated at startup, and an unknown option is an error.
 - **`compile` is new compared with Doxygen.** Clang needs the same include paths and defines as your compiler. Instead of listing them, you can point to CMake's `compile_commands.json`.
-- Only the listed namespaces are documented, so standard library, Enzyme and third-party names stay out.
+- Only the listed namespaces are documented, so standard library, Enzyme and third-party names stay out. `"::"` stands for the global namespace, and so for everything. Macros are in no namespace: one is shown when a documentation comment is about it.
 - libclang is found automatically from your Clang installation. The `libclang` option or an environment variable overrides that.
 - The `cppLinks()` line is explicit because Astro allows only one Markdown processor. Checkpoint 5 tests whether the plugin can add it safely by itself.
 
@@ -229,6 +231,7 @@ The library key is always the same for now. It is there so that a combined site 
 ```text
 src/clang/        stage 1; the only code that calls libclang
 src/core/         stages 2-6; must not import Astro or libclang
+src/load/         reads a project from disk: stage 1, then src/core, then the files for @snippet
 src/astro/        loader, routes, components, Markdown plugin
 src/starlight/    sidebar, search and theme adapter
 src/cli/          doctor, lint, dump
@@ -275,6 +278,11 @@ TypeScript, because the tool runs inside Astro's own process. It calls libclang'
 
 Names from `std::` stay as text for now.
 
+- The innermost scope that knows the first part of a name decides, as in C++. That includes base classes and the names of the classes themselves. If what it finds is hidden, there is no link, rather than one to something else further out. Using directives and declarations are not followed.
+- The name of an overloaded function leads to the section of all its overloads, and `f(int)` or `f() const` to one of them.
+- `@ref`, `@see` and `@copydoc` must lead somewhere, or `unresolved-link` reports them. Names in backticks, and names with `::` or `()` in running text, are guesses: they become links when they match and stay as they are when they don't.
+- In comments that are in no namespace, such as those of files and groups, names are looked up in the listed namespaces.
+
 ### 7.2 Function families
 
 **Marker A, `@name` block.** Use it when the functions sit together in the header.
@@ -316,6 +324,8 @@ Rules:
 5. If one overload is in a family, all overloads go on that family's page, and the linter mentions it.
 6. If both markers apply, `@name` wins, with a warning.
 
+`@ingroup` in the comment of a member is only about that member. In the comment of the `@name` block itself, it is about all members. A member's own `@ingroup` wins from the group of a block around it.
+
 ### 7.3 Units
 
 **Recommendation: keep `[unit]` at the end of the description, with a strict grammar.**
@@ -347,7 +357,9 @@ A trial version of this grammar accepted all 25 different units in Fugacity's co
 - Pages: `/api/fugacity/PengRobinson/`, `/api/fugacity/pressure/`.
 - A function name is an anchor on its page (`#calc_pressure`). Each overload also has an anchor with a short hash of its parameter types, so reordering overloads doesn't break links.
 - Names that differ only in case would collide on macOS and Windows. Collisions are detected without regard to case and resolved with a fixed suffix.
+- Who comes first gets the plain name: namespaces, then classes, concepts, functions, families and topics. The others get their kind as a suffix, as in `state-function`, and if needed a hash.
 - Operators and specialisations get readable names, such as `operator-eq`. The page title always shows the full C++ name.
+- Topics are below `/api/topics/`, because a group is in no namespace. A family is in the innermost namespace around all its members.
 
 ### 7.5 Page contents
 
@@ -358,6 +370,8 @@ A trial version of this grammar accepted all 25 different units in Fugacity's co
 **Family or function:** title, description, then one bounded section per function name. Overloads share a section. If only one is documented, it leads and the others are listed as further signatures.
 
 **Topic (Doxygen group) and namespace:** description and an index of what they contain.
+
+**Where everything else goes:** each symbol has one place. Members of a class are on its page, and nested classes have pages of their own. A variable, type alias, enum or macro is a section on the page of its family, or else of its first topic, or else of its namespace. Macros without a topic, and whatever else is in no documented namespace, are on a page called "Global scope". Enumerators are in the section of their enum.
 
 ### 7.6 Comment syntax
 
@@ -375,6 +389,8 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 - The first paragraph is the brief description, with or without `@brief`.
 - Everything else is ordinary Markdown, read by the same parser as your guides.
 - An unknown command is shown as written, and reported with its file and line. In CI this is an error. New commands are added when a real project needs them.
+- When a symbol is declared more than once, all its comments count, in order of precedence: those inside its class or namespace first, then friends and definitions outside it. The first brief description stays the brief, later ones become paragraphs, and the first description of a parameter counts.
+- `@internal` hides the rest of its comment, and the symbol too when nothing comes before it.
 - Comments attach to the next declaration, skipping ordinary `//` lines such as `// NOLINT`. Trailing `///<` attaches to the declaration before it.
 
 ## 8. Hand-written pages
@@ -454,6 +470,11 @@ theme: {
 | `unknown-command` | A command the tool doesn't support, or a typing mistake |
 | `orphan-comment` | A documentation comment that belongs to nothing |
 | `undocumented` | Public symbols with no documentation; off by default |
+| `skipped-code` | Code that the preprocessor skipped and that has documentation comments |
+| `missing-snippet` | `@snippet` with a file or region that doesn't exist |
+| `malformed-command` | A command without what it needs, such as `@param` without a name |
+| `unhandled-declaration` | A declaration that this tool doesn't list. A using declaration in a class is only a warning |
+| `invariant` | A broken rule of section 11.4, which is a mistake in this tool |
 | `clang-error` | Any error Clang finds in your headers, because types may then be wrong |
 
 Every message has a rule name, file, line and suggested fix. `--json` gives the same data to editors and to Claude. `param-mismatch` is our own check because Fugacity had to switch off Doxygen's version, which gave false alarms on constrained functions.
