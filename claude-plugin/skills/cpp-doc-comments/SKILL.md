@@ -29,7 +29,8 @@ The same goes for thrown exceptions, ownership, thread safety and valid ranges: 
    The namespaces `detail` and `impl` are not, unless `include.internalNamespaces` names others. `families` can turn families off, and
    `units.extraSymbols` and `math.macros` add to what is known.
 2. Read the whole header, and what is needed to understand it: the implementation, callers, tests, and comments
-   next to it. Take over the terms, the notation, the line length and the comment style (`///` or `/** */`, `@` or `\`) of the project's documentation. With none to follow, use `///` and `@`.
+   next to it. Take over the terms, the notation, the line length and the comment style (`///` or `/** */`, `@` or `\`) of the project's headers. If no header has
+   documentation, use `///` and `@`, whatever a `.dox` file does.
 3. Look for groups that exist already: search for `defgroup` and `addtogroup`, also in `.dox` files. Add `@ingroup` when similar symbols are in a group,
    or when its description clearly fits. Propose new groups instead of adding them unasked.
 4. Write the comments. The files in `examples/` show one good comment for each kind of symbol.
