@@ -2,7 +2,7 @@
  * Finds the font files. They come from Fontsource packages, which npm installs with varde or next to it, so the
  * site serves them itself and neither visitors nor the build ask a third party.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { FONT_ROLES } from "../core/theme.ts";
@@ -13,6 +13,8 @@ interface Fonts {
   families: Record<FontRole, string>;
   /** Style sheets to load, as absolute paths. */
   styles: string[];
+  /** Where these packages really are: Vite asks that, and not where a link to them is. */
+  folders: string[];
 }
 
 const FALLBACKS: Record<FontRole, string> = {
@@ -34,7 +36,7 @@ const STATIC_FILES = [["400.css", "index.css"], ["400-italic.css"], ["600.css", 
  * Looks through the `node_modules` folders above each place, as Node does. Not with `require.resolve`: Bun remembers
  * what was missing, and would not see a font that is installed while the development server runs.
  */
-function findPackage(name: string, places: string[]): string | null {
+export function findPackage(name: string, places: string[]): string | null {
   for (const place of places) {
     for (const modules of createRequire(place).resolve.paths(name) ?? []) {
       const folder = join(modules, name);
@@ -48,6 +50,7 @@ function findPackage(name: string, places: string[]): string | null {
 export function resolveFonts(names: Record<FontRole, string>, root: string): Fonts {
   const places = [root, import.meta.url];
   const styles = new Set<string>();
+  const folders = new Set<string>();
   const find = (role: FontRole): string => {
     const name = names[role].trim();
     if (GENERIC.includes(name.toLowerCase())) return name;
@@ -66,11 +69,12 @@ export function resolveFonts(names: Record<FontRole, string>, root: string): Fon
       .map((options) => options.map((file) => join(folder, file)).find((file) => existsSync(file)))
       .filter((file) => file !== undefined);
     for (const file of files) styles.add(file);
+    folders.add(realpathSync(folder));
     const family = files[0] && /font-family:\s*['"]?([^;'"]+)/.exec(readFileSync(files[0], "utf8"))?.[1];
     if (!family) throw new Error(`Found no style sheet for the font "${name}" in ${folder}`);
     const sans = /sans|grotesk|grotesque/i.test(name) && role !== "code";
     return `"${family}", ${sans ? FALLBACKS.interface : FALLBACKS[role]}`;
   };
   const families = Object.fromEntries(FONT_ROLES.map((role) => [role, find(role)])) as Record<FontRole, string>;
-  return { families, styles: [...styles] };
+  return { families, styles: [...styles], folders: [...folders] };
 }

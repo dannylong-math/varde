@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseOptions } from "../core/options.ts";
 import type { VardeOptions } from "../core/options.ts";
 import { FONT_ROLES, PRESET_NAMES, resolveTheme } from "../core/theme.ts";
@@ -13,9 +13,14 @@ import { addLinks, cppLinks, CONFIG_MODULE, LAYOUT_MODULE, loadStyles, THEME_MOD
 import { PLUGIN } from "./guides/plugin.ts";
 import { currentRun } from "./run.ts";
 
-const folder = mkdtempSync(join(tmpdir(), "varde-theme-"));
+let folder: string;
+let root: string;
+// Not outside of this: when `-t` leaves out every test of a file, Vitest runs the file, but not `afterAll`.
+beforeAll(() => {
+  folder = mkdtempSync(join(tmpdir(), "varde-theme-"));
+  root = join(folder, "package.json");
+});
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
-const root = join(folder, "package.json");
 const options = (theme: VardeOptions["theme"] = {}): VardeOptions => ({ headers: ["a.hpp"], namespaces: ["a"], theme });
 const themeOf = (theme: VardeOptions["theme"]) => resolveTheme(parseOptions(options(theme)).theme);
 
@@ -44,10 +49,21 @@ describe("resolveFonts", () => {
     expect(styles.filter((style) => style.includes("my-own-sans")).map((style) => style.split("/").at(-1))).toEqual(["400.css", "700.css"]);
   });
 
+  it("says where the fonts really are, also when the project has a link to them", () => {
+    const real = join(realpathSync(folder), "elsewhere/linked");
+    mkdirSync(real, { recursive: true });
+    writeFileSync(join(real, "package.json"), "{}");
+    writeFileSync(join(real, "400.css"), "@font-face { font-family: Linked; }");
+    mkdirSync(join(folder, "node_modules/@fontsource"), { recursive: true });
+    symlinkSync(real, join(folder, "node_modules/@fontsource/linked"));
+    expect(resolveFonts({ prose: "Linked", headings: "serif", interface: "serif", code: "serif" }, root).folders).toEqual([real]);
+  });
+
   it("leaves generic names to the browser", () => {
     expect(resolveFonts({ prose: "system-ui", headings: "serif", interface: "sans-serif", code: "monospace" }, root)).toEqual({
       families: { prose: "system-ui", headings: "serif", interface: "sans-serif", code: "monospace" },
       styles: [],
+      folders: [],
     });
   });
 
@@ -76,12 +92,15 @@ describe("the integration", () => {
     expect(currentRun()?.settings).toEqual({ base: "/docs", route: "/api", ending: "" });
     expect(injectRoute).toHaveBeenCalledWith({ pattern: "/api/[...path]", entrypoint: new URL("./Route.astro", import.meta.url) });
     expect(readFileSync(new URL("theme.css", place), "utf8")).toContain("--varde-color-accent: #e0957f;");
-    const [plugin] = updateConfig.mock.calls.flatMap(([config]) => config.vite?.plugins ?? []);
+    const [plugin, folders] = updateConfig.mock.calls.flatMap(([config]) => config.vite?.plugins ?? []);
     const code = plugin?.load(`\0${THEME_MODULE}`);
     expect(code).toContain(`import ${JSON.stringify(fileURLToPath(new URL("theme.css", place)))};`);
     expect(code).toContain("source-serif-4");
     expect(plugin?.load(`\0${CONFIG_MODULE}`)).toContain('export const ending = "";');
     expect(plugin?.load(`\0${LAYOUT_MODULE}`)).toContain("Layout.astro");
+    const server = { fs: { allow: ["/project"] } };
+    (folders as unknown as { configResolved: (config: object) => void }).configResolved({ server });
+    expect(server.fs.allow).toEqual(["/project", fileURLToPath(new URL(".", import.meta.url)), ...["source-serif-4", "inter", "jetbrains-mono", "katex"].map((name) => expect.stringMatching(new RegExp(`/${name}$`)) as string)]);
     expect(addMiddleware).toHaveBeenCalledWith({ order: "post", entrypoint: expect.stringMatching(/guides\/middleware\.ts$/) as string });
     expect(processor.options.mdastPlugins.map(({ name }) => name)).toEqual([PLUGIN, "other"]);
     expect(processor.options.features).toEqual({ math: true, directive: true });

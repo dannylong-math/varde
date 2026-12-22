@@ -21,6 +21,12 @@ export function cppDocs(options: VardeOptions): StarlightPlugin {
           collection: "docs", locales: Object.keys(locales),
           ...(config.defaultLocale !== undefined && config.defaultLocale !== "root" && { defaultLocale: config.defaultLocale }),
         };
+        // When varde is a link to another folder, that can have a Starlight of its own. Two copies of its styles are in
+        // the wrong order.
+        addIntegration({
+          name: "varde/starlight",
+          hooks: { "astro:config:setup": ({ updateConfig }) => void updateConfig({ vite: { resolve: { dedupe: ["@astrojs/starlight"] } } }) },
+        });
         addIntegration(varde(options, { layout: fileURLToPath(new URL("./Layout.astro", import.meta.url)), guides }));
         // Compiled, it is JavaScript, like this file.
         const extension = import.meta.url.endsWith(".ts") ? "ts" : "js";
