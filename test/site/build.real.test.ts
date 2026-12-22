@@ -105,6 +105,19 @@ it("stops everywhere because of an error, also when `strict` is off", () => {
   expect(output).toMatch(/include\/a\.hpp:11: .*\(clang-error\)/);
 });
 
+it("stops a strict build of Fugacity because of exactly the two mistakes in its comments", () => {
+  const folder = "../../../../.cache/fugacity";
+  const { build } = start(`{ integrations: [varde({
+    headers: ["${folder}/include/**/*.hpp"], docs: ["${folder}/docs/api-groups.dox"], namespaces: ["fugacity"], include: { undocumented: false, private: false },
+    compile: { std: "c++23", includes: ["${folder}/include"], defines: ["FUGACITY_DOCUMENTATION"] },
+  })] }`, {});
+  const { status, output } = build({ CI: "true" });
+  expect(status).not.toBe(0);
+  const problems = [...output.matchAll(/include\/(fugacity\/\S+\.hpp:\d+): .* \((\S+)\)$/gm)].map((match) => `${match[2] ?? ""} ${match[1] ?? ""}`);
+  expect(problems, output).toEqual(["param-missing fugacity/core/eos_pair.hpp:57", "param-missing fugacity/core/eos_pair.hpp:60"]);
+  expect(output).toContain("varde found 2 problems:");
+});
+
 it("does not show the pages of the last build when the headers can't be read", () => {
   const { build, write } = start(`{ integrations: [varde({ ${OPTIONS}, libclang: process.env.MY_CLANG })] }`, { "include/a.hpp": HEADER });
   expect(build().status).toBe(0);

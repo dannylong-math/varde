@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeContext, fakeLog } from "../../test/support/fake-store.ts";
 import { demoModel } from "../../test/model/index.ts";
 import type { Problem, RuleName } from "../core/model.ts";
@@ -19,6 +19,7 @@ const read = () => ({ model: { ...demoModel, problems: [problem("param-missing")
 const fail = () => {
   throw new Error("a.hpp:3: expected ';'");
 };
+beforeEach(() => void vi.stubEnv("CI", ""));
 afterEach(() => void vi.unstubAllEnvs());
 
 describe("the loader", () => {

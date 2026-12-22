@@ -17,8 +17,8 @@ const headers = relative(here, process.env["VARDE_SITE_HEADERS"] ?? fileURLToPat
 export default defineConfig({
   site: "https://varde.example",
   base: site.base,
-  outDir: process.env["VARDE_SITE_STRICT"] ? "./dist/strict" : `./dist/${name}`,
-  cacheDir: `./node_modules/.astro-${process.env["VARDE_SITE_STRICT"] ? "strict" : name}`,
+  outDir: `./dist/${name}`,
+  cacheDir: `./node_modules/.astro-${name}`,
   integrations: [
     starlight({
       title: "Fugacity",
@@ -32,8 +32,8 @@ export default defineConfig({
           repo: "https://github.com/dannylong-math/fugacity",
           include: { undocumented: false, private: false },
           theme: { preset: site.preset },
-          // Two comments of Fugacity lack `@return`. The other tests are not about that.
-          strict: process.env["VARDE_SITE_STRICT"] ? "always" : "never",
+          // Two comments of Fugacity lack `@return`. `test/site` checks that a strict build stops for them.
+          strict: "never",
         }),
       ],
     }),
