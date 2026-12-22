@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { Model } from "../core/model.ts";
 import type { VardeOptions } from "../core/options.ts";
-import { explain } from "./dump.ts";
+import { explain } from "./explain.ts";
 
 const MAIN = fileURLToPath(new URL("main.ts", import.meta.url));
 
