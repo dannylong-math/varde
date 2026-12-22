@@ -1,0 +1,137 @@
+/**
+ * Looks up C++ names in hand-written pages: SPEC.md sections 7.1 and 8.
+ *
+ * It needs nothing but the finished model, so it can start again whenever that changes, and wherever the model has
+ * gone to as JSON. The rules are those for comments, because the same `Lookup` applies them.
+ */
+import { type Entity, textOf } from "../build/entities.ts";
+import { Lookup, parseQuery, type Place } from "../build/lookup.ts";
+import { MISSES, suggestName } from "../build/misses.ts";
+import { push } from "../build/tree.ts";
+import type { Model, Page, Suppressed, Symbol, SymbolRef } from "../model.ts";
+import type { RawDecl, SourceRange } from "../raw.ts";
+
+export interface Miss {
+  kind: "missing";
+  message: string;
+  suggestion: string;
+}
+export type NamedPlace = { kind: "found"; place: NonNullable<SymbolRef["place"]> } | Miss;
+/** Ids in the order of the page, where documented overloads come first. */
+export type NamedSymbols = { kind: "found"; ids: string[] } | Miss;
+
+export class Names {
+  readonly #model: Model;
+  readonly #lookup: Lookup;
+  readonly #visible: Entity[];
+  /** A guide is in no namespace, like the comment about a file. */
+  readonly #anywhere: Place;
+  /** For guesses, only full names count. */
+  readonly #full: Place;
+
+  /** `namespaces` is the option with that name: names can also be written as inside one of these. */
+  constructor(model: Model, namespaces: readonly string[]) {
+    const entities = entitiesOf(model);
+    this.#model = model;
+    this.#lookup = new Lookup(entities, new Map(Object.entries(model.placements)));
+    this.#visible = Object.keys(model.symbols).map((id) => entities.get(id) as Entity);
+    this.#full = { scopes: [null], fallback: [], params: new Set() };
+    this.#anywhere = { ...this.#full, fallback: this.#visible.filter(({ main }) => main.kind === "namespace" && namespaces.includes(main.qualifiedName)) };
+  }
+
+  /** Where a link leads that its author has written as one. */
+  link(name: string): NamedPlace {
+    const resolution = this.#lookup.resolve(name, this.#anywhere);
+    if (resolution.kind === "found") return resolution;
+    if (resolution.kind === "ambiguous") return this.#miss(name, `${name} means several things: ${resolution.names.join(", ")}`);
+    return this.#miss(name, `${name} ${MISSES[resolution.kind]}`);
+  }
+
+  /**
+   * For inline code, which can be anything. Null unless it is the full name of something, or clearly meant to be:
+   * then its beginning is a visible namespace or class.
+   */
+  guess(code: string): NamedPlace | null {
+    const query = parseQuery(code);
+    if (!query || (query.parts.length < 2 && !query.isGlobal)) return null;
+    const exact = this.#lookup.resolve(code, this.#full);
+    if (exact.kind === "found") return exact;
+    if (exact.kind === "ambiguous") return this.link(code);
+    // In a call such as `f::area(x, y)`, the arguments are no types.
+    const parts = query.parts.map(({ name, args }) => name + args);
+    for (let count = parts.length; count > 0; count--) {
+      const known = this.#lookup.resolve(parts.slice(0, count).join("::"), this.#full);
+      if (known.kind === "none") continue;
+      if (known.kind === "found" && count === parts.length) return known;
+      // What is hidden exists, so nobody has made a mistake.
+      return known.kind === "hidden" ? null : this.link(code);
+    }
+    return null;
+  }
+
+  /**
+   * What an embedded name stands for: one symbol, or all overloads with that name.
+   * @param overload Only this one of them, counted from 1.
+   */
+  symbols(name: string, overload: number | null = null): NamedSymbols {
+    const place = this.link(name);
+    if (place.kind === "missing") return place;
+    const found = this.#lookup.find(name, this.#anywhere) as { entities: Entity[] };
+    const ids = new Set(found.entities.map(({ id }) => id));
+    const { symbol, sections } = this.#model.pages[place.place.page] as Page;
+    const ordered = [symbol, ...sections.flatMap(({ symbols }) => symbols)].filter((id) => id !== null).filter((id) => ids.has(id));
+    if (overload === null) return { kind: "found", ids: ordered };
+    const chosen = ordered[overload - 1];
+    if (chosen !== undefined) return { kind: "found", ids: [chosen] };
+    return { kind: "missing", message: `${name} has no overload ${overload}`, suggestion: ordered.length > 1 ? `Choose one from 1 to ${ordered.length}` : "Leave the number out" };
+  }
+
+  #miss(name: string, message: string): Miss {
+    const parts = parseQuery(name)?.params ? this.#overloads(name) : [];
+    return { kind: "missing", message, suggestion: parts.length > 0 ? `Write one of these: ${parts.join(", ")}` : suggestName(name, this.#visible) };
+  }
+
+  /** The functions with this name, whatever their parameters are. */
+  #overloads(name: string): string[] {
+    const found = this.#lookup.find(name.slice(0, name.lastIndexOf("(")), this.#anywhere);
+    const entities = found.kind === "symbols" ? found.entities.filter(({ id }) => id in this.#model.symbols) : [];
+    return entities.map(({ main: { qualifiedName, params, qualifiers } }) =>
+      [`${qualifiedName}(${params.map(({ type }) => textOf(type)).join(", ")})`, ...qualifiers].join(" "));
+  }
+}
+
+const NOWHERE: SourceRange = { file: "", start: 0, end: 0, line: 0, column: 0, endLine: 0 };
+
+/** What `Lookup` reads of the symbols. The rest is left empty: it was used up when the model was made. */
+function entitiesOf({ symbols, suppressed }: Model): Map<string, Entity> {
+  const entities = new Map<string, Entity>();
+  for (const symbol of Object.values(symbols)) entities.set(symbol.id, entityOf(symbol.id, { ...hiddenDecl(symbol), ...shownDecl(symbol) }));
+  // The model has only the names of hidden symbols, but those say what they are in.
+  const scopes = new Map<string, string[]>();
+  for (const { id, qualifiedName, kind } of [...Object.values(symbols), ...suppressed]) {
+    if (["namespace", "class", "struct", "union", "enum"].includes(kind)) push(scopes, qualifiedName, id);
+  }
+  for (const one of suppressed) {
+    const parts = parseQuery(one.qualifiedName)?.parts;
+    const own = parts?.at(-1);
+    // Something anonymous can't be named.
+    if (!parts || !own) continue;
+    const parent = scopes.get(parts.slice(0, -1).map(({ name, args }) => name + args).join("::"))?.[0] ?? null;
+    entities.set(one.id, entityOf(one.id, { ...hiddenDecl(one), name: own.name, specializationArgs: own.args || null, parent }));
+  }
+  for (const entity of entities.values()) entities.get(entity.main.parent ?? "")?.children.push(entity);
+  return entities;
+}
+
+const shownDecl = ({ location, docs: _docs, requirements: _requirements, ...symbol }: Symbol): Partial<RawDecl> => ({ ...symbol, range: location });
+
+const hiddenDecl = ({ id, qualifiedName, kind }: Pick<Suppressed, "id" | "qualifiedName" | "kind">): RawDecl => ({
+  id, qualifiedName, kind, name: "", specializationArgs: null, parent: null, access: "public", range: NOWHERE, nameRange: NOWHERE,
+  isDefinition: true, signature: [], templateParams: [], constraints: [], params: [], returnType: null, type: null, attributes: [],
+  qualifiers: [], bases: [], requirements: [], specializationOf: null, isFriend: false, isAnonymous: false,
+});
+
+const entityOf = (id: string, main: RawDecl): Entity => ({
+  id, main, included: main, decls: [main], parts: [], isDocumented: false, isInternal: false, location: main.range, groups: [], section: null,
+  children: [], params: new Set(), tparams: new Set(), names: { params: new Map(), tparams: new Map() },
+});
