@@ -1,0 +1,32 @@
+page namespace global "Global scope"
+  #ADD ADD
+    = macro ADD @5
+      : Adds two numbers.
+      param a: One number.
+  #TWICE TWICE
+    = macro TWICE @6
+      : Twice a number.
+      param a: The number.
+  #BEST BEST
+    = macro BEST @5
+      : The best number.
+      | Nobody knows why.
+  #LAST LAST
+    = macro LAST @5
+      : A number for the end.
+      returns Always the same.
+page namespace f "f"
+  = namespace f @5-10 (group fruit)
+    : All about fruit.
+  > f/pick
+page function f/pick "f::pick"
+  #pick pick
+    = function f::pick() @9
+      : Picks one.
+page topic topics/fruit "Fruit"
+  from group fruit
+  #WORST WORST
+    = macro WORST @5 (group fruit)
+      : The worst number.
+  > f
+group fruit "Fruit"
