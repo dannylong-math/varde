@@ -4,7 +4,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { FONT_ROLES } from "../core/theme.ts";
 import type { FontRole } from "../core/theme.ts";
 
@@ -30,12 +30,15 @@ const GENERIC = [
 const VARIABLE_FILES = [["opsz.css", "wght.css", "index.css"], ["opsz-italic.css", "wght-italic.css"]];
 const STATIC_FILES = [["400.css", "index.css"], ["400-italic.css"], ["600.css", "700.css"]];
 
+/**
+ * Looks through the `node_modules` folders above each place, as Node does. Not with `require.resolve`: Bun remembers
+ * what was missing, and would not see a font that is installed while the development server runs.
+ */
 function findPackage(name: string, places: string[]): string | null {
   for (const place of places) {
-    try {
-      return dirname(createRequire(place).resolve(`${name}/package.json`));
-    } catch {
-      // Not installed there.
+    for (const modules of createRequire(place).resolve.paths(name) ?? []) {
+      const folder = join(modules, name);
+      if (existsSync(join(folder, "package.json"))) return folder;
     }
   }
   return null;
