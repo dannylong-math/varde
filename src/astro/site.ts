@@ -84,7 +84,8 @@ export function createSite(options: SiteOptions): Site {
     math(tex, display) {
       const { html, error } = renderFormula(tex, display, options.macros);
       if (error !== null) options.onProblem?.(problemAt(range, "math-invalid", error));
-      return html;
+      // A search for `RT` would find each formula three times: as TeX, as MathML and as what is seen.
+      return html === null ? null : html.replace(/^<span class="[^"]*"/, "$& data-pagefind-ignore");
     },
     highlight(code, lang) {
       const known = Object.hasOwn(bundledLanguages, lang) ? lang : "text";

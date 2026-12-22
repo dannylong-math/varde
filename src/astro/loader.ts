@@ -45,6 +45,7 @@ export function loadPages(context: LoadContext, run: Run, read: typeof readAll =
   // As text: Astro looks for images in every value of an entry, each time that a page asks for it.
   const json = JSON.stringify(loaded);
   context.store.set({ id: ENTRY, data: { json }, digest: context.generateDigest(json) });
+  run.loaded = loaded;
   const { pages, problems } = loaded.model;
   run.problems.set("model", problems);
   // A build lists them at the end, with those that turn up later.

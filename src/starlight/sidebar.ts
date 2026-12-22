@@ -1,6 +1,6 @@
 /** The API's part of the sidebar. It is the same on every page, because Starlight remembers by it what is open. */
 import type { Model, Page } from "../core/model.ts";
-import { INDEX_TITLE, childrenOf, commonScope } from "../astro/outline.ts";
+import { INDEX_TITLE, childrenOf, commonScope, isGlobal } from "../astro/outline.ts";
 
 export type SidebarItem = { label: string; path: string } | { label: string; items: SidebarItem[]; collapsed: boolean };
 
@@ -34,7 +34,7 @@ const whole = (items: SidebarItem[]): SidebarItem => ({ label: INDEX_TITLE, item
 function build(model: Model, groups: typeof GROUPS): SidebarItem[] {
   const pages = Object.values(model.pages);
   const topics = pages.filter(({ kind }) => kind === "topic");
-  const namespaces = pages.filter(({ kind }) => kind === "namespace");
+  const namespaces = pages.filter(({ kind }) => kind === "namespace").sort((a, b) => Number(isGlobal(a)) - Number(isGlobal(b)));
   const inner = new Set(topics.flatMap(({ children }) => children));
 
   /** Classes that are nested in one of these, and specialisations, come right after it. */

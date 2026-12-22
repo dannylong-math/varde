@@ -37,7 +37,8 @@ const { docs } = page;
 const place = docs ? site.at(docs.range) : site;
 const { first } = docs ? arrange(docs) : { first: [] };
 const rest = docs && { ...docs, brief: [], body: docs.body.filter((block) => !first.some((note) => note === block)) };
-const index = indexOf(model, page);
+// A class lists its nested classes with its members, and its specialisations at the end.
+const index = page.kind === "topic" || page.kind === "namespace" ? indexOf(model, page) : [];
 const scope = commonScope(model, index.flatMap(({ pages }) => pages));
 const relations = [
   { id: partId("constrained-by"), title: "Used by", list: page.kind === "concept" && symbol ? constrainedBy(model, symbol.id) : [] },

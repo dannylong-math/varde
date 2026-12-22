@@ -63,6 +63,7 @@
     "test:coverage": "vitest run --coverage",
     "test:package": "node scripts/test-package.js",
     "fugacity": "node scripts/fetch-fugacity.js",
+    "fugacity:build": "bun run build && node scripts/build-fugacity.js",
     "doctor": "node --conditions=varde-source src/cli/main.ts doctor --config playground/varde.config.mjs",
     "playground:dev": "node --conditions=varde-source node_modules/astro/bin/astro.mjs dev --root playground",
     "playground:build": "bun run build && astro build --root playground",

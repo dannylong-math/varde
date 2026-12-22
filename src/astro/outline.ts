@@ -226,11 +226,15 @@ export const INDEX_TITLE = "API reference";
 /** With more pages than this, the first page lists only topics, namespaces and files. */
 const INDEX_LIMIT = 500;
 
+export const isGlobal = ({ kind, symbol }: Page) => kind === "namespace" && symbol === null;
+
 /** What is on the page that lists everything. Topics and namespaces inside others are on their pages. */
 export function fullIndex(model: Model): IndexPart[] {
   const pages = Object.values(model.pages);
   const nested = new Set(pages.filter(({ kind }) => kind === "topic").flatMap(({ children }) => children));
   const top = pages.filter(({ key, kind }) => kind !== "topic" || !nested.has(key));
+  // The global scope has only what is in no namespace, such as macros.
+  top.sort((a, b) => Number(isGlobal(a)) - Number(isGlobal(b)));
   return byKind(top.length > INDEX_LIMIT ? top.filter(({ kind }) => kind === "topic" || kind === "namespace") : top);
 }
 
@@ -273,6 +277,7 @@ export function contextOf(model: Model, page: Page): { kind: string; scope: Page
   const outer = symbol?.parent ? model.placements[symbol.parent] : undefined;
   const scope = outer && outer.anchor === null ? (model.pages[outer.page] ?? null) : null;
   const words: Partial<Record<Page["kind"], string>> = { family: "function family", class: symbol?.kind ?? "class" };
+  if (isGlobal(page)) return { kind: "Everything that is in no namespace", scope: null, topics: [] };
   const kind = (symbol && symbol.access !== "public" ? `${symbol.access} ` : "") + (words[page.kind] ?? page.kind);
   return { kind: kind.charAt(0).toUpperCase() + kind.slice(1), scope, topics: topicsOf(model, page) };
 }

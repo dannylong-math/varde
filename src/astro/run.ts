@@ -7,6 +7,8 @@
 import type { Problem } from "../core/model.ts";
 import type { ResolvedOptions } from "../core/options.ts";
 import { formatProblem, stopsBuild } from "../core/strict.ts";
+import type { Loaded } from "./loader.ts";
+import type { Ending } from "./urls.ts";
 
 /** Where problems come from. Those of one source are replaced together when it is read again. */
 export type ProblemSource = "setup" | "model" | "pages" | "check";
@@ -48,6 +50,10 @@ export interface Run {
   root: string;
   command: "dev" | "build" | "preview" | "sync";
   problems: Problems;
+  /** What the addresses of the pages are made of. `base` is Astro's option. */
+  settings: { base: string; route: string; ending: Ending };
+  /** What the pages are made from, once it has been read. */
+  loaded: Loaded | null;
   /** Reads the headers again. In here, so that Vite never sees the code that calls libclang. */
   load: (context: LoadContext) => Promise<void>;
 }

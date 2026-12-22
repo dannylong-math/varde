@@ -9,7 +9,8 @@ import { FONT_ROLES, PRESET_NAMES, resolveTheme } from "../core/theme.ts";
 import { codeThemes } from "../starlight/code-theme.ts";
 import { cppDocs } from "../starlight/index.ts";
 import { resolveFonts } from "./fonts.ts";
-import { THEME_MODULE, themePlugin, varde } from "./index.ts";
+import { CONFIG_MODULE, LAYOUT_MODULE, loadStyles, THEME_MODULE, varde, virtualModules } from "./index.ts";
+import { currentRun } from "./run.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "varde-theme-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -59,24 +60,29 @@ describe("resolveFonts", () => {
 });
 
 describe("the integration", () => {
-  it("writes the style sheet, loads it with the fonts and warns about contrast", async () => {
-    const updateConfig = vi.fn<(config: { vite?: { plugins: ReturnType<typeof themePlugin>[] } }) => void>();
-    const logger = { debug: vi.fn(), warn: vi.fn() };
+  it("writes the style sheet, loads it with the fonts, adds the pages and warns about contrast", async () => {
+    const updateConfig = vi.fn<(config: { vite?: { plugins: ReturnType<typeof virtualModules>[] } }) => void>();
+    const injectRoute = vi.fn();
     const place = pathToFileURL(`${folder}/generated/`);
     await varde(options({ colors: { light: { accent: "#e0957f" } } })).hooks["astro:config:setup"]?.({
-      config: { root: pathToFileURL(`${folder}/`) }, logger, updateConfig, createCodegenDir: () => place,
+      config: { root: pathToFileURL(`${folder}/`), base: "/docs", build: { format: "directory" }, trailingSlash: "never" },
+      command: "build", injectRoute, updateConfig, createCodegenDir: () => place,
     } as never);
 
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Low contrast in light mode: accent #e0957f"));
+    expect(currentRun()?.problems.all()).toContainEqual(expect.objectContaining({ rule: "low-contrast", message: expect.stringContaining("Low contrast in light mode: accent #e0957f") }));
+    expect(currentRun()?.settings).toEqual({ base: "/docs", route: "/api", ending: "" });
+    expect(injectRoute).toHaveBeenCalledWith({ pattern: "/api/[...path]", entrypoint: new URL("./Route.astro", import.meta.url) });
     expect(readFileSync(new URL("theme.css", place), "utf8")).toContain("--varde-color-accent: #e0957f;");
     const [plugin] = updateConfig.mock.calls.flatMap(([config]) => config.vite?.plugins ?? []);
     const code = plugin?.load(`\0${THEME_MODULE}`);
     expect(code).toContain(`import ${JSON.stringify(fileURLToPath(new URL("theme.css", place)))};`);
     expect(code).toContain("source-serif-4");
+    expect(plugin?.load(`\0${CONFIG_MODULE}`)).toContain('export const ending = "";');
+    expect(plugin?.load(`\0${LAYOUT_MODULE}`)).toContain("Layout.astro");
   });
 
   it("only answers for its own module", () => {
-    const plugin = themePlugin(["/a.css"]);
+    const plugin = virtualModules({ [THEME_MODULE]: loadStyles(["/a.css"]) });
     expect(plugin.resolveId(THEME_MODULE)).toBe(`\0${THEME_MODULE}`);
     expect(plugin.resolveId("other")).toBeUndefined();
     expect(plugin.load("other")).toBeUndefined();
@@ -88,7 +94,7 @@ describe("the Starlight plugin", () => {
   async function setup(config: Config, theme?: VardeOptions["theme"]): Promise<Config> {
     let result = config;
     await cppDocs(options(theme)).hooks["config:setup"]?.({
-      config, addIntegration: vi.fn(), updateConfig: (change: Config) => (result = { ...result, ...change }),
+      config, addIntegration: vi.fn(), addRouteMiddleware: vi.fn(), updateConfig: (change: Config) => (result = { ...result, ...change }),
     } as never);
     return result;
   }

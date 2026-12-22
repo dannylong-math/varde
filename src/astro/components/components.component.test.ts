@@ -324,8 +324,8 @@ describe("what is where on a class page", () => {
     expect(split(html).open).not.toContain("Closed");
     expect(split(html).closed).toContain('href="/api/Box/Closed/"');
     const own = await render(ApiPage, { site: siteWith({ model: made }), page: pages[1] });
-    expect(visible(own)).toContain("Private member of Box.");
-    expect(own).toContain('<a href="/api/Box/">Box</a>');
+    expect(visible(own)).toContain("Private class in Box");
+    expect(own).toMatch(/<a href="\/api\/Box\/"[^>]*>.*Box/s);
   });
 
   it("has a box for an enum, with its values in one table, however the model lists them", async () => {

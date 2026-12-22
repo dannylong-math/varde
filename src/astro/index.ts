@@ -6,7 +6,7 @@ import { parseOptions } from "../core/options.ts";
 import type { VardeOptions } from "../core/options.ts";
 import { contrastWarnings, resolveTheme, themeCss } from "../core/theme.ts";
 import { resolveFonts } from "./fonts.ts";
-import { Problems, startRun } from "./run.ts";
+import { currentRun, isCI, Problems, startRun } from "./run.ts";
 import type { Run } from "./run.ts";
 import type { Ending } from "./urls.ts";
 
@@ -49,6 +49,8 @@ export function varde(input: VardeOptions, { layout }: SiteSettings = {}): Astro
           root: fileURLToPath(config.root),
           command,
           problems,
+          settings: { base: config.base, route: options.route, ending: endingOf(config) },
+          loaded: null,
           load: async (context) => (await import("./loader.ts")).loadPages(context, run),
         };
         startRun(run);
@@ -56,7 +58,8 @@ export function varde(input: VardeOptions, { layout }: SiteSettings = {}): Astro
           { rule: "low-contrast", severity: "warning", message, suggestion: null, file: null, line: 0, column: 0 }
         )));
 
-        const settings = { route: options.route, ending: endingOf(config), macros: options.math.macros };
+        const { route, ending } = run.settings;
+        const settings = { route, ending, macros: options.math.macros };
         const modules = {
           // Not `injectScript("page-ssr")`: Astro 7.5.3 leaves that out of injected routes, which all of Starlight's are.
           [THEME_MODULE]: loadStyles([...fonts.styles, file]),
@@ -70,6 +73,16 @@ export function varde(input: VardeOptions, { layout }: SiteSettings = {}): Astro
         updateConfig({ varde: theme } as object);
         updateConfig({ vite: { plugins: [virtualModules(modules)] } });
         injectRoute({ pattern: `${options.route}/[...path]`, entrypoint: new URL("./Route.astro", import.meta.url) });
+      },
+      "astro:build:done": async ({ dir, logger }) => {
+        const run = currentRun();
+        if (!run?.loaded) throw new Error('The C++ pages have no content. Add `cpp: defineCollection({ loader: cppLoader() })` to src/content.config.ts, with cppLoader from "varde/loader"');
+        // Loaded only now: a development server has no use for it.
+        const { checkBuild, finishBuild } = await import("./report.ts");
+        const started = performance.now();
+        run.problems.set("check", checkBuild(fileURLToPath(dir), run.loaded, run.settings));
+        logger.info(`Checked the pages in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+        finishBuild(run, isCI(process.env), logger);
       },
     },
   };

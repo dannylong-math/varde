@@ -389,6 +389,24 @@
     text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
   }
 
+  .varde-context {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .varde .varde-context :is(a, code) {
+    color: inherit;
+    font-size: inherit;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  }
+
+  .varde-context > * + *::before {
+    content: "·" / "";
+    display: inline-block;
+    padding-inline: 0.5rem;
+  }
+
+  .varde-context,
   .varde-undocumented,
   .varde-access,
   .varde-source,
@@ -576,6 +594,15 @@
     margin-block-start: var(--varde-gap-outside);
   }
 
+  /* The first thing on a page follows its title. */
+  .varde > .varde-group-heading:first-child {
+    margin-block-start: 1rem;
+  }
+
+  .varde > .varde-context + :is(.varde-symbol, .varde-group-heading) {
+    margin-block-start: 2rem;
+  }
+
   .varde > .varde-group-heading + :is(.varde-symbol, .varde-table) {
     margin-block-start: 0;
   }
@@ -595,6 +622,19 @@
 
   .varde-collapsed > summary .varde-group-heading {
     display: inline;
+  }
+
+  .varde-file + .varde-file {
+    margin-block-start: 2rem;
+  }
+
+  .varde-file > * + * {
+    margin-block-start: 0.6rem;
+  }
+
+  .varde-file > h3 {
+    font-size: 1rem;
+    overflow-wrap: anywhere;
   }
 
   .varde-requirements {

@@ -17,7 +17,7 @@ const { title, isName, headings, indexUrl } = Astro.props;
     <meta name="generator" content={Astro.generator} />
     <title>{title}</title>
   </head>
-  <body class="varde-body">
+  <body>
     {title !== INDEX_TITLE && <nav aria-label={INDEX_TITLE}><a href={indexUrl}>{INDEX_TITLE}</a></nav>}
     <main data-pagefind-body>
       <h1 class="varde-title">{isName ? <Name name={title} isTitle /> : title}</h1>
@@ -31,3 +31,43 @@ const { title, isName, headings, indexUrl } = Astro.props;
     </main>
   </body>
 </html>
+<style>
+  body {
+    margin: 0;
+    background: var(--varde-color-background);
+    color: var(--varde-color-text);
+    font-family: var(--varde-font-interface);
+    line-height: 1.5;
+  }
+  nav,
+  main {
+    max-width: var(--varde-width);
+    margin: 0 auto;
+    padding: 1rem;
+  }
+  main {
+    padding-block-end: 6rem;
+  }
+  h1 {
+    margin-block: 0 0.75rem;
+    color: var(--varde-color-strong);
+    font-family: var(--varde-font-headings);
+    font-size: 2.125rem;
+    font-weight: 600;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  a {
+    color: var(--varde-color-accent);
+  }
+  .varde-contents {
+    margin-block-end: 1.5rem;
+    font-size: 0.875rem;
+  }
+  .varde-contents li {
+    overflow-wrap: anywhere;
+  }
+  .varde-contents [data-depth="3"] {
+    margin-inline-start: 1rem;
+  }
+</style>
