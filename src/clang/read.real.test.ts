@@ -416,13 +416,13 @@ describe("problems in the C++", () => {
     expect(decls.map(({ name }) => name)).toEqual(["a"]);
   });
 
-  it("reads headers apart only for errors in the headers themselves", () => {
+  it("reads headers apart only for errors in those without an include guard", () => {
     const clang = openClang({});
     const parse = vi.spyOn(clang.library, "parse");
     // Without an include guard, but also without anything that can't be there twice.
-    const root = project({ "a.hpp": "void a();\n", "b.hpp": '#include "a.hpp"\n#include "other.h"\n', "other.h": "Unknown x;\n" });
+    const root = project({ "a.hpp": "void a();\n", "b.hpp": '#include "a.hpp"\n#include "other.h"\n', "other.h": "Unknown x;\n", "c.hpp": "Unknown y;\n" });
     const { diagnostics } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), root, clang);
-    expect(diagnostics).toMatchObject([{ message: "unknown type name 'Unknown'" }]);
+    expect(diagnostics.map(({ message }) => message)).toEqual(["unknown type name 'Unknown'", "unknown type name 'Unknown'"]);
     expect(parse).toHaveBeenCalledTimes(1);
   });
 
