@@ -54,7 +54,7 @@ const isEmpty = params.length === 0 && !hasResults;
             <tr role="row">
               <th role="rowheader" scope="row">
                 {param.names.map((name, at) => <Fragment>{at > 0 && ", "}<code><Name name={name} /></code></Fragment>)}
-                {param.direction && <span class="varde-direction">{DIRECTIONS[param.direction]}</span>}
+                {param.direction && " "}{param.direction && <span class="varde-direction">{DIRECTIONS[param.direction]}</span>}
               </th>{" "}
               <td role="cell"><Blocks site={site} blocks={param.description} level={level} /></td>{" "}
               {hasUnits && <td role="cell" class="varde-cell-unit"><Unit unit={param.unit} /></td>}
