@@ -555,9 +555,9 @@ Checked on every build, not only in tests:
 
 - Each symbol in the documented namespaces is on exactly one page or in the suppressed list.
 - Each documentation comment in your headers is attached to something or reported.
-- Joining a signature's tokens gives back the source text, ignoring spaces and what section 7.6 leaves out.
+- Joining a signature's tokens gives back the source text, ignoring spaces and what section 7.6 leaves out. It ends where a declaration can end: at its body, its value or the next declarator. That of a macro has its name and parameters.
 - The number of formulas rendered equals the number in the visible comments.
-- Every word of every visible comment appears in the final HTML. Units and formulas are compared separately, because their form changes.
+- Every word that was read from a visible comment is in the finished documentation, and from there in the final HTML. That reading loses none is a randomised test (11.5). Units and formulas are compared separately, because their form changes.
 - Every internal link and anchor in the final HTML exists, both at `/` and under a subfolder.
 - So does every link that is written in a guide, except to addresses outside `base`, redirects and pages that a server makes. An address that only lacks `base` is reported, but not `/` itself. What a layout or a component adds is not checked.
 - Each guide that mentions a symbol is listed on its page.

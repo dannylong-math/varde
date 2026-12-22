@@ -100,6 +100,12 @@ F_SINCE(1, 2) F_CHECK F_API int d(int F_API x);
   ]);
 });
 
+it("a namespace that a macro opens starts there, also after a macro that says something elsewhere", () => {
+  const model = modelOf(`${MACROS}#define F_GCC(x)\nF_GCC(push)\nF_BEGIN\nstruct A {};\nF_END`);
+  expect(Object.values(model.symbols).filter(({ kind }) => kind === "namespace").map(({ signature }) => textOf(signature))).toEqual(["F_BEGIN"]);
+  expect(problems(model)).toEqual([]);
+});
+
 describe("a comment never goes to what opened before it", () => {
   it.each([
     ["a namespace", "F_BEGIN\n/// Of nothing.\nF_END", "No declaration that can be documented follows this comment"],

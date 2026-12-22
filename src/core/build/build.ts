@@ -24,7 +24,7 @@ import { Documents, type Label } from "./documents.ts";
 import { type Entity, listSuppressed, mergeDeclarations, suppress } from "./entities.ts";
 import { findFamilies } from "./families.ts";
 import { isInline, leaveOutInline, type NamespaceNames, namespaceNames, namespacesCalled, shownScope } from "./inline.ts";
-import { checkInvariants } from "./invariants.ts";
+import { checkInvariants, type Evidence } from "./invariants.ts";
 import { Lookup } from "./lookup.ts";
 import { listNames } from "./misses.ts";
 import { anchorsIn, type PageInput, type PagePlan, planPages } from "./pages.ts";
@@ -120,7 +120,13 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
     placements: Object.fromEntries(plan.placements), suppressed: listSuppressed(entities, rules), problems: sortProblems(problems, [...sources.keys()]),
     ...(leftOut.length > 0 ? { inlineNamespaces: leftOut } : {}),
   };
-  const evidence = { program, sources, parsed: files.flatMap(({ parsed }) => parsed), used: documents.used };
+  const at = (parts: readonly Part[], ...docs: (Documentation | null | undefined)[]): Evidence["shown"] => parts.map(({ entry, param }) => ({ entry, isAboutParam: param !== undefined, docs: docs.map((one) => one ?? null) }));
+  const shown = [
+    ...visible.flatMap((entity) => at(partsOf(entity), symbols[entity.id]?.docs, ...(symbols[entity.id]?.requirements ?? []).map(({ docs }) => docs))),
+    ...[...attached.groups.values()].flatMap(({ id, parts }) => at(parts, groups[id]?.docs)), ...sections.flatMap(({ id, part }) => at([part], namedSections[id]?.docs)),
+    ...[...attached.files].flatMap(([path, parts]) => at(parts, sourceFiles[path]?.docs)),
+  ];
+  const evidence = { program, sources, parsed: files.flatMap(({ parsed }) => parsed), used: documents.used, shown };
   return { ...model, problems: [...checkInvariants(model, evidence), ...model.problems] };
 }
 

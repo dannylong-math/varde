@@ -380,7 +380,8 @@ class UnitReader {
     if (isGenerated(entry)) {
       const macro = tokens.find(entry.expansion);
       const last = Math.max(0, ...extents.map(({ end }) => tokens.find(source.index(end.offset) - 1) + 1));
-      return parser.generated(Math.min(start, macro), macro, last, symbol === "namespace");
+      // What stands before a namespace is another macro, and not about it.
+      return parser.generated(symbol === "namespace" ? macro : Math.min(start, macro), macro, last, symbol === "namespace");
     }
     if (symbol === "namespace") return parser.namespace(start, name);
     if (TAGS.has(symbol)) return parser.tag(start, name, symbol === "enum");
