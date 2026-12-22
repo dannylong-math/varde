@@ -70,6 +70,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run fugacity
 
+      # When Bun runs in place of Node it ignores `--conditions`, so `varde` in the config then means `dist`.
+      - run: $RUN build
       - run: $RUN doctor
       - run: bun run check
       - run: $RUN test
