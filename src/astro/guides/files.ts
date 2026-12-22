@@ -4,7 +4,8 @@ import { relative, resolve, sep } from "node:path";
 import { readMentions } from "../../core/comments/markdown.ts";
 import type { Mention } from "../../core/guides/mentions.ts";
 import type { ResolvedOptions } from "../../core/options.ts";
-import { examplePaths, firstFile } from "../../load/examples.ts";
+import { examplePaths, firstFile, outsideExample } from "../../load/examples.ts";
+import type { OutsideExample } from "../../load/examples.ts";
 import { sourceLinks } from "../../load/repository.ts";
 import { linesBefore } from "./lines.ts";
 
@@ -32,9 +33,9 @@ export interface Example {
 }
 
 /** @param headers Paths of the headers: `repo` is about the repository that they are in. */
-export function readExample(file: string, { options, root, headers }: { options: ResolvedOptions; root: string; headers: readonly string[] }): Example | null {
+export function readExample(file: string, { options, root, headers }: { options: ResolvedOptions; root: string; headers: readonly string[] }): Example | OutsideExample | null {
   const path = firstFile(examplePaths(options, root, file));
-  if (path === null) return null;
+  if (path === null) return outsideExample(options, root, file);
   const own = relative(root, resolve(path)).replaceAll(sep, "/");
   const { urls } = sourceLinks([...headers, own], root, options);
   return { text: readFileSync(path, "utf8"), url: urls[own] ?? null };

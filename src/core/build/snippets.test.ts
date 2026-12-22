@@ -59,6 +59,13 @@ describe("fillSnippets", () => {
     ]);
   });
 
+  it("says which folder to add when the file exists, but may not be shown", () => {
+    const { problems } = fillSnippets(withDocs(docs({ body: [snippet("../examples/a.cpp")] })), () => ({ outside: "../examples" }), new Map());
+    expect(problems.map(({ message, suggestion }) => [message, suggestion])).toEqual([
+      ["The example file ../examples/a.cpp exists, but its folder is not among `examples`", 'Add "../examples" to the option `examples`, as in examples: ["../examples"]'],
+    ]);
+  });
+
   it("reports where the command stands, in the order of the headers", () => {
     const header = "\n/// A. @snippet a.cpp z\n/// \\snippet  a.cpp  [y (1)]\n/// @snippet b.cpp\n/// @snippet b.cppx\n";
     const range = { file: "a.hpp", start: 1, end: header.length, line: 2, column: 1, endLine: 5 };

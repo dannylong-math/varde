@@ -38,25 +38,32 @@ function placeOf({ file, tag }: Extract<Block, { type: "snippet" }>, { start, en
   return header !== null && match ? positionIn(header, start + match.index) : { line, column };
 }
 
+/** What to say about an example file that can't be shown. `outside` is the folder that `examples` lacks, if the file exists. */
+export const missingExample = (file: string, outside: string | null): Pick<Problem, "message" | "suggestion"> =>
+  outside === null
+    ? { message: `There is no example file ${file}`, suggestion: "Correct the name, or add its folder to `examples`" }
+    : { message: `The example file ${file} exists, but its folder is not among \`examples\``, suggestion: `Add "${outside}" to the option \`examples\`, as in examples: ["${outside}"]` };
+
 /**
  * Fills in the text of all `@snippet`s, and reports those that can't be found.
  *
- * @param read Gives the text of an example file, or null if there is none that may be shown.
+ * @param read Gives the text of an example file, or null if there is none. For one that may not be shown, its folder.
  * @param headers The text of each header and comment file, by path, to find where a command stands.
  */
-export function fillSnippets(model: Model, read: (file: string) => string | null, headers: ReadonlyMap<string, string>): Model {
+export function fillSnippets(model: Model, read: (file: string) => string | { outside: string } | null, headers: ReadonlyMap<string, string>): Model {
   const problems = new Map<string, Problem>();
   const fill = <T extends Documentation | null>(docs: T): T => {
     if (!docs) return docs;
     const block = (node: Block): Block => {
       if (node.type !== "snippet") return node;
       const content = read(node.file);
-      const text = content === null ? null : (findSnippet(content, node.tag)?.text ?? null);
+      const text = typeof content === "string" ? (findSnippet(content, node.tag)?.text ?? null) : null;
       if (text !== null) return { ...node, text };
       const { file } = docs.range;
       const { line, column } = placeOf(node, docs.range, headers.get(file) ?? null);
-      const message = content === null ? `There is no example file ${node.file}` : `${node.file} has no region [${String(node.tag)}]`;
-      const suggestion = content === null ? "Correct the name, or add its folder to `examples`" : "Mark the region with two lines //! [tag]";
+      const { message, suggestion } = typeof content === "string"
+        ? { message: `${node.file} has no region [${String(node.tag)}]`, suggestion: "Mark the region with two lines //! [tag]" }
+        : missingExample(node.file, content?.outside ?? null);
       problems.set(`${file}:${line}:${column} ${message}`, { rule: "missing-snippet", severity: "warning", message, suggestion, file, line, column });
       return node;
     };

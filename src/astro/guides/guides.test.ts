@@ -1,5 +1,5 @@
 // The parts of the hand-written pages that need no Astro.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -275,6 +275,7 @@ describe("example files", () => {
     expect(embedSnippet({ file: "x.cpp", tag: 1 } as never, example, at).problem).toMatchObject({ severity: "error", message: "The tag 1 of <CppSnippet> is no text" });
     expect(embedSnippet({ file: "x.cpp", lang: true } as never, example, at).problem).toMatchObject({ severity: "error", message: "The lang true of <CppSnippet> is no text" });
     expect(embedSnippet({ file: "n.cpp" }, null, at).problem).toMatchObject({ rule: "missing-snippet", severity: "error", message: "There is no example file n.cpp" });
+    expect(embedSnippet({ file: "../n.cpp" }, { outside: ".." }, at).problem).toMatchObject({ rule: "missing-snippet", severity: "error", message: "The example file ../n.cpp exists, but its folder is not among `examples`" });
     expect(embedSnippet({ file: "x.cpp", tag: "w" }, example, at).problem).toMatchObject({ rule: "missing-snippet", severity: "error", message: "x.cpp has no region [w]" });
     expect(embedSnippet({ file: "x.cpp", tag: "z" }, example, at).problem).toMatchObject({ severity: "warning", message: expect.stringContaining("has the mark [z] 3 times") as string });
   });
@@ -284,6 +285,8 @@ describe("example files", () => {
     const options = parseOptions({ headers: ["a.hpp"], namespaces: ["a"], examples: ["."] });
     expect(readExample("x.cpp", { options, root, headers: [] })).toEqual({ text, url: null });
     expect(readExample("y.cpp", { options, root, headers: [] })).toBeNull();
+    mkdirSync(join(root, "site"));
+    expect(readExample("../x.cpp", { options, root: join(root, "site"), headers: [] })).toEqual({ outside: ".." });
   });
 });
 

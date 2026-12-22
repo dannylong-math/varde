@@ -32,6 +32,12 @@ it("reports a snippet that it can't find, once", () => {
   expect(model.problems).toMatchObject([{ rule: "missing-snippet", file: "../include/a.hpp", line: 4, column: 5, message: "There is no example file use.cpp" }]);
 });
 
+it("says when only the option is missing", () => {
+  writeFileSync(join(root, "include/a.hpp"), "namespace f {\n/// One.\n///\n/// @snippet ../examples/use.cpp use\nvoid one();\n}\n");
+  expect(load().problems).toMatchObject([{ rule: "missing-snippet", suggestion: 'Add "../examples" to the option `examples`, as in examples: ["../examples"]' }]);
+  expect(load({ examples: ["../examples"] }).problems).toEqual([]);
+});
+
 it("does not take a folder for an example file", () => {
   mkdirSync(join(root, "site/use.cpp"));
   expect(snippets(load({ examples: ["../examples"] }))).toMatchObject([{ text: "f::one();" }]);

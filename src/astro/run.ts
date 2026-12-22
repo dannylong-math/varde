@@ -10,6 +10,7 @@ import { formatProblem } from "../core/format.ts";
 import { isFailure, isStrict } from "../core/severity.ts";
 import type { Guide, GuideSettings } from "./guides/backlinks.ts";
 import type { Example, GuideMention } from "./guides/files.ts";
+import type { OutsideExample } from "../load/examples.ts";
 import type { Live } from "./live.ts";
 import type { Loaded } from "./loader.ts";
 import type { Ending } from "./urls.ts";
@@ -72,8 +73,8 @@ export interface Run {
   flexible: readonly RegExp[];
   /** What a guide says about C++. `body` is without front matter, and `file` relative to `root`. */
   readGuide: (body: string, file: string) => Promise<GuideMention[]>;
-  /** An example file for `<CppSnippet>`, or null if there is none. It is read again each time. */
-  readExample: (file: string) => Promise<Example | null>;
+  /** An example file for `<CppSnippet>`, or why there is none. It is read again each time. */
+  readExample: (file: string) => Promise<Example | OutsideExample | null>;
   /** Reads the headers again. In here, so that Vite never sees the code that calls libclang. */
   load: (context: LoadContext) => Promise<void>;
 }

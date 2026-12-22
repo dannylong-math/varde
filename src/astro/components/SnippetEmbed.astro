@@ -5,6 +5,7 @@ import "./varde.css";
 import { embedSnippet } from "../guides/embed.ts";
 import type { SnippetProps } from "../guides/embed.ts";
 import type { Example } from "../guides/files.ts";
+import type { OutsideExample } from "../../load/examples.ts";
 import type { Position } from "../guides/marks.ts";
 import type { Site } from "../site.ts";
 import Code from "./Code.astro";
@@ -13,7 +14,7 @@ import Invalid from "./Invalid.astro";
 interface Props {
   site: Site;
   of: SnippetProps;
-  example: Example | null;
+  example: Example | OutsideExample | null;
   position: Position;
 }
 const { site, of, example, position } = Astro.props;

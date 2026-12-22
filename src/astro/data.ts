@@ -1,6 +1,7 @@
 /** The site that the pages show: what the loader has read, with the settings of the integration. Vite loads this file. */
 import { getCollection, getEntry } from "astro:content";
 import { base, ending, guides as settings, macros, namespaces, route } from "virtual:varde/config";
+import type { OutsideExample } from "../load/examples.ts";
 import { formatProblem } from "../core/format.ts";
 import type { Problem, Suppressed } from "../core/model.ts";
 import { COLLECTION } from "./collection.ts";
@@ -69,7 +70,7 @@ export function reportGuide(page: string, problems: readonly Problem[]): void {
 }
 
 /** For `<CppSnippet>`. Null if there is no such file, or if `file` is no name at all. */
-export async function loadExample(file: unknown): Promise<Example | null> {
+export async function loadExample(file: unknown): Promise<Example | OutsideExample | null> {
   const run = currentRun();
   if (!run) throw new Error("<CppSnippet> reads example files while the site is built, so it can't be on a page that a server makes. Add `export const prerender = true` to that page");
   return typeof file === "string" ? run.readExample(file) : null;

@@ -158,7 +158,7 @@ describe("mistakes", () => {
     ["an overload that does not exist", '<CppSymbol name="lib::cut" overload={3} />', "lib::cut has no overload 3 (unresolved-link)"],
     ["an example file that does not exist", '<CppSnippet file="b.cpp" />', "There is no example file b.cpp (missing-snippet)"],
     ["an embedded example without a file", "<CppSnippet />", "<CppSnippet> needs a file (malformed-command)"],
-    ["a file that is not the project's own", '<CppSnippet file="../../../../package.json" />', "There is no example file ../../../../package.json (missing-snippet)"],
+    ["a file that is not the project's own", '<CppSnippet file="../../../../package.json" />', "The example file ../../../../package.json exists, but its folder is not among `examples` (missing-snippet)"],
     ["a region that does not exist", '<CppSnippet file="a.cpp" tag="saw" />', "a.cpp has no region [saw] (missing-snippet)"],
   ])("stop every build: %s", (_, text, message) => {
     const { build } = start(starlight("", ', strict: "never"'), { "src/content/docs/index.mdx": guide("Start", `${COMPONENTS}\n\n${text}`) });
