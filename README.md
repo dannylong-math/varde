@@ -60,7 +60,7 @@ example of everything.
 | --- | --- |
 | `` `orchard::Tree` `` | A link, if this is the full name of something |
 | `[a tree](cpp:orchard::Tree)` | A link with your own text |
-| `[one tree](<cpp:orchard::fruit_mass(const Tree<T>&, T)>)` | A link to one of several overloads. `f(void)` is the one without parameters, and `f()` means all |
+| `[one tree](<cpp:orchard::fruit_mass(const Tree<T>&, T)>)` | A link to one of several overloads. `f(void)` is the one without parameters, and `f()` means all. In MDX, which has no `<…>` around addresses: `<a href="cpp:orchard::fruit_mass(const Tree<T>&, T)">one tree</a>` |
 | `$h^2$`, or `$$` around a block | A formula, with the macros of `math.macros` |
 | `<CppSymbol name="orchard::fruit_mass" overload={2} show={["signature", "params"]} />` | That part of the API page. Without `overload`, all overloads; without `show`, everything |
 | `<CppSnippet file="examples/harvest.cpp" tag="plant" />` | The lines of that file between two lines `//! [plant]`. Without `tag`, the whole file |
