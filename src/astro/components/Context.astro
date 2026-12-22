@@ -1,0 +1,19 @@
+---
+/** What a page is about and where that belongs: "Class in fugacity · Residual models". */
+import type { Page } from "../../core/model.ts";
+import { contextOf } from "../outline.ts";
+import type { Site } from "../site.ts";
+import Name from "./Name.astro";
+
+interface Props {
+  site: Site;
+  page: Page;
+}
+const { site, page } = Astro.props;
+const { kind, scope, topics } = contextOf(site.model, page);
+---
+
+<p class="varde-context" data-pagefind-ignore>
+  <span>{kind}{scope && <Fragment> in <a href={site.urls.page(scope.path)}><code><Name name={scope.title} /></code></a></Fragment>}</span>
+  {topics.map(({ path, title }) => <a href={site.urls.page(path)}>{title}</a>)}
+</p>

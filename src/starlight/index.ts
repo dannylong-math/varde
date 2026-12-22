@@ -9,13 +9,16 @@ import { codeThemes } from "./code-theme.ts";
 /** The Starlight plugin: adds the `varde` integration to the site, and gives Starlight the same theme. */
 export function cppDocs(options: VardeOptions): StarlightPlugin {
   // Outside the hook, so that mistakes in the options are reported even before Starlight starts.
-  const integration = varde(options);
+  const integration = varde(options, { layout: fileURLToPath(new URL("./Layout.astro", import.meta.url)) });
   const theme = resolveTheme(parseOptions(options).theme);
   return {
     name: "varde",
     hooks: {
-      "config:setup": ({ config, addIntegration, updateConfig }) => {
+      "config:setup": ({ config, addIntegration, addRouteMiddleware, updateConfig }) => {
         addIntegration(integration);
+        // Compiled, it is JavaScript, like this file.
+        const extension = import.meta.url.endsWith(".ts") ? "ts" : "js";
+        addRouteMiddleware({ entrypoint: fileURLToPath(new URL(`./route-data.${extension}`, import.meta.url)) });
         // First, so that the site's own style sheets win.
         const adapter = fileURLToPath(new URL("./starlight.css", import.meta.url));
         updateConfig({ customCss: [THEME_MODULE, adapter, ...(config.customCss ?? [])] });

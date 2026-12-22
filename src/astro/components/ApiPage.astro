@@ -6,9 +6,10 @@
 import "virtual:varde/theme";
 import "./varde.css";
 import type { Page } from "../../core/model.ts";
-import { arrange, constrainedBy, derivedFrom, documentedRequirements, indexOf, outerClass, outline, partId, specializationsOf } from "../outline.ts";
+import { arrange, commonScope, constrainedBy, derivedFrom, documentedRequirements, indexOf, outline, partId, specializationsOf } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Blocks from "./Blocks.astro";
+import Context from "./Context.astro";
 import Documentation from "./Documentation.astro";
 import Group from "./Group.astro";
 import Inlines from "./Inlines.astro";
@@ -36,7 +37,8 @@ const { docs } = page;
 const place = docs ? site.at(docs.range) : site;
 const { first } = docs ? arrange(docs) : { first: [] };
 const rest = docs && { ...docs, brief: [], body: docs.body.filter((block) => !first.some((note) => note === block)) };
-const outer = page.kind === "class" && symbol ? outerClass(model, symbol) : null;
+const index = indexOf(model, page);
+const scope = commonScope(model, index.flatMap(({ pages }) => pages));
 const relations = [
   { id: partId("constrained-by"), title: "Used by", list: page.kind === "concept" && symbol ? constrainedBy(model, symbol.id) : [] },
   { id: partId("specializations"), title: "Specializations", list: page.kind === "class" && symbol ? specializationsOf(model, symbol.id) : [] },
@@ -45,6 +47,7 @@ const relations = [
 ---
 
 <div class="varde not-content" data-kind={page.kind}>
+  <Context site={site} page={page} />
   {docs && docs.brief.length > 0 && <p class="varde-lead"><Inlines site={place} inlines={docs.brief} /></p>}
   {!docs && isType && <p class="varde-undocumented">Not documented.</p>}
   {first.length > 0 && <div class="varde-text"><Blocks site={place} blocks={first} level={1} /></div>}
@@ -56,9 +59,6 @@ const relations = [
     </div>
   )}
   {rest && <Documentation site={site} docs={rest} level={1} />}
-  {symbol && outer && (
-    <p class="varde-bases">{symbol.access === "public" ? "Member" : symbol.access === "private" ? "Private member" : "Protected member"} of <code><a href={site.symbolUrl(outer.id)}>{outer.name}</a></code>.</p>
-  )}
   {symbol && symbol.bases.length > 0 && (
     <p class="varde-bases">Inherits from {symbol.bases.map((base, at) => <Fragment>{at > 0 && ", "}<code><Tokens site={site} tokens={base.type} /></code>{base.access !== "public" && ` (${base.access})`}</Fragment>)}.</p>
   )}
@@ -75,10 +75,10 @@ const relations = [
       </ol>
     </Fragment>
   )}
-  {indexOf(model, page).map(({ id, title, pages }) => (
+  {index.map(({ id, title, pages }) => (
     <Fragment>
       <h2 id={id} class="varde-group-heading">{title}</h2>
-      <SymbolList site={site} items={pages} label={title} />
+      <SymbolList site={site} items={pages} label={title} scope={scope} />
     </Fragment>
   ))}
   {open.map((group) => <Group site={site} group={group} />)}

@@ -1,6 +1,6 @@
 import { getViteConfig } from "astro/config";
 import { configDefaults, defineConfig } from "vitest/config";
-import { themePlugin } from "./src/astro/index.ts";
+import { THEME_MODULE, virtualModules } from "./src/astro/index.ts";
 
 // Tests that render components to HTML, which only Astro's Vite plugins can read.
 const components = ["src/**/*.component.test.ts"];
@@ -20,7 +20,7 @@ export default defineConfig({
         },
       },
       getViteConfig(
-        { test: { name: "components", include: components, pool: "forks" }, plugins: [themePlugin([])] },
+        { test: { name: "components", include: components, pool: "forks" }, plugins: [virtualModules({ [THEME_MODULE]: "" })] },
         { configFile: false, logLevel: "error" },
       ),
       // Tests that need libclang, Doxygen or Fugacity.

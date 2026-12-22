@@ -1,9 +1,9 @@
 /** The rules of SPEC.md section 10.1 that need the finished symbols. The others are found on the way. */
-import katex from "katex";
 import type { Documentation, Problem, RuleName, SuppressionRule } from "../model.ts";
 import type { ResolvedOptions } from "../options.ts";
 import type { RawProgram } from "../raw.ts";
 import type { Position } from "../comments/scan.ts";
+import { renderFormula } from "../math.ts";
 import type { DocsEntry } from "../comments/parse.ts";
 import type { Part } from "./attach.ts";
 import { type Entity, isCallable, isTag, textOf } from "./entities.ts";
@@ -53,16 +53,12 @@ export function checkReading({ diagnostics, unhandled }: RawProgram, sources: It
 export function checkMath(entries: Iterable<DocsEntry>, sources: ReadonlyMap<string, SourceText>, macros: Record<string, string>): Problem[] {
   const check = (docs: Documentation, range: DocsEntry["range"], report: Report): void => {
     const formula = (tex: string, displayMode: boolean): void => {
-      try {
-        // KaTeX adds the definitions in a formula to `macros`.
-        katex.renderToString(tex, { displayMode, throwOnError: true, strict: "ignore", macros: { ...macros } });
-      } catch (error) {
-        const { message, rawMessage = message } = error as Error & { rawMessage?: string };
-        const line = tex.split("\n").find((one) => !one.startsWith("\\begin{")) ?? "";
-        const { file } = range;
-        report("math-invalid", `KaTeX can't read this formula: ${rawMessage}`, "Correct the formula, or define its commands in `math.macros`", file,
-          (sources.get(file) as SourceText).find(range, line));
-      }
+      const { error } = renderFormula(tex, displayMode, macros);
+      if (error === null) return;
+      const line = tex.split("\n").find((one) => !one.startsWith("\\begin{")) ?? "";
+      const { file } = range;
+      report("math-invalid", error, "Correct the formula, or define its commands in `math.macros`", file,
+        (sources.get(file) as SourceText).find(range, line));
     };
     visitDocs(docs, {
       inline: (node) => {

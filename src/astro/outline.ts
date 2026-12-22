@@ -166,12 +166,6 @@ const nestedPages = (model: Model, page: Page): Page[] =>
     (other) => other.symbol !== null && other !== page && model.symbols[other.symbol]?.parent === page.symbol,
   );
 
-/** The class that a class is nested in, if it has a page. */
-export function outerClass(model: Model, symbol: Symbol): Symbol | null {
-  const outer = symbol.parent === null ? undefined : model.symbols[symbol.parent];
-  return outer && ["class", "struct", "union"].includes(outer.kind) && model.placements[outer.id] ? outer : null;
-}
-
 // ---------------------------------------------------------------- relations
 
 /** Everything that is on a page. What isn't has been left out on purpose, and must not show up in a list. */
@@ -196,23 +190,91 @@ export function derivedFrom(model: Model, id: string): Symbol[] {
   return placed(model).filter(({ bases }) => bases.some(({ target }) => target === id));
 }
 
-/** Pages under the heading that their kind has in an index. */
-export function indexOf(model: Model, page: Page): { id: string; title: string; pages: Page[] }[] {
-  const children = page.children.map((key) => {
+/** The pages that a topic or namespace lists. */
+export const childrenOf = (model: Model, page: Page): Page[] =>
+  page.children.map((key) => {
     const child = model.pages[key];
     if (!child) throw new Error(`The model has no page ${key}, but ${page.key} lists it`);
     return child;
   });
+
+export interface IndexPart {
+  id: string;
+  title: string;
+  pages: Page[];
+}
+
+/** Pages under the heading that their kind has in an index. */
+export const indexOf = (model: Model, page: Page): IndexPart[] => byKind(childrenOf(model, page));
+
+function byKind(pages: Page[]): IndexPart[] {
   const titles: [Page["kind"][], string][] = [
     [["topic"], "Topics"],
     [["namespace"], "Namespaces"],
     [["concept"], "Concepts"],
     [["class"], "Classes"],
-    [["family", "function"], "Functions"],
+    [["family"], "Function families"],
+    [["function"], "Functions"],
   ];
   return titles
-    .map(([kinds, title]) => ({ id: partId(`index-${slug(title)}`), title, pages: children.filter(({ kind }) => kinds.includes(kind)) }))
+    .map(([kinds, title]) => ({ id: partId(`index-${slug(title)}`), title, pages: pages.filter(({ kind }) => kinds.includes(kind)) }))
     .filter(({ pages }) => pages.length > 0);
+}
+
+/** Title of the page that lists everything, and of its part in the sidebar. */
+export const INDEX_TITLE = "API reference";
+/** With more pages than this, the first page lists only topics, namespaces and files. */
+const INDEX_LIMIT = 500;
+
+/** What is on the page that lists everything. Topics and namespaces inside others are on their pages. */
+export function fullIndex(model: Model): IndexPart[] {
+  const pages = Object.values(model.pages);
+  const nested = new Set(pages.filter(({ kind }) => kind === "topic").flatMap(({ children }) => children));
+  const top = pages.filter(({ key, kind }) => kind !== "topic" || !nested.has(key));
+  return byKind(top.length > INDEX_LIMIT ? top.filter(({ kind }) => kind === "topic" || kind === "namespace") : top);
+}
+
+/** The headers whose comment about the file says something. */
+export const documentedFiles = ({ files }: Model) =>
+  Object.values(files).flatMap(({ path, docs }) => (docs !== null && docs.brief.length + docs.body.length > 0 ? [{ path, docs }] : []));
+
+export const FILES_PART = { id: partId("index-files"), title: "Headers" };
+
+export function indexHeadings(model: Model): Heading[] {
+  const parts = [...fullIndex(model), ...(documentedFiles(model).length > 0 ? [FILES_PART] : [])];
+  return parts.map(({ id, title }) => ({ depth: 2, slug: id, text: title }));
+}
+
+/** The symbol that gives a page its C++ name. */
+function subjectOf(model: Model, page: Page): Symbol | null {
+  const id = page.symbol ?? (page.kind === "function" ? page.sections[0]?.symbols[0] : undefined);
+  return id === undefined ? null : symbolOf(model, id);
+}
+
+/** `a::b::` if all of these pages with a C++ name are in there. In a list of them it would only be noise. */
+export function commonScope(model: Model, pages: Page[]): string {
+  const scopes = pages.flatMap((page) => {
+    const symbol = page.kind === "namespace" ? null : subjectOf(model, page);
+    return symbol ? [symbol.qualifiedName.slice(0, symbol.qualifiedName.length - symbol.name.length)] : [];
+  });
+  const [first = "", ...others] = scopes;
+  let scope = first;
+  while (scope !== "" && !others.every((other) => other.startsWith(scope))) scope = scope.replace(/[^:]*::$/, "");
+  return scope;
+}
+
+/** Topics that list a page. */
+export const topicsOf = (model: Model, page: Page): Page[] =>
+  Object.values(model.pages).filter(({ kind, children }) => kind === "topic" && children.includes(page.key));
+
+/** What a page is about in a word, and the page of the class or namespace that this is in. */
+export function contextOf(model: Model, page: Page): { kind: string; scope: Page | null; topics: Page[] } {
+  const symbol = subjectOf(model, page);
+  const outer = symbol?.parent ? model.placements[symbol.parent] : undefined;
+  const scope = outer && outer.anchor === null ? (model.pages[outer.page] ?? null) : null;
+  const words: Partial<Record<Page["kind"], string>> = { family: "function family", class: symbol?.kind ?? "class" };
+  const kind = (symbol && symbol.access !== "public" ? `${symbol.access} ` : "") + (words[page.kind] ?? page.kind);
+  return { kind: kind.charAt(0).toUpperCase() + kind.slice(1), scope, topics: topicsOf(model, page) };
 }
 
 // ---------------------------------------------------------------- documentation

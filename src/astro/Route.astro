@@ -1,0 +1,30 @@
+---
+/** All API pages, with and without Starlight. The layout is that of the site: see `virtual:varde/layout`. */
+import type { GetStaticPaths } from "astro";
+import Layout from "virtual:varde/layout";
+import ApiIndex from "./components/ApiIndex.astro";
+import ApiPage from "./components/ApiPage.astro";
+import { loadSite } from "./data.ts";
+import { INDEX_TITLE, headings, indexHeadings, isNamed } from "./outline.ts";
+
+export const prerender = true;
+export const getStaticPaths = (async () => {
+  const { model } = await loadSite();
+  const pages = Object.values(model.pages).map(({ key, path }) => ({ params: { path }, props: { key } }));
+  return [{ params: { path: undefined }, props: { key: null } }, ...pages];
+}) satisfies GetStaticPaths;
+
+const { key } = Astro.props as { key: string | null };
+const site = await loadSite();
+const page = key === null ? null : (site.model.pages[key] ?? null);
+if (key !== null && page === null) return new Response(null, { status: 404 });
+---
+
+<Layout
+  title={page?.title ?? INDEX_TITLE}
+  isName={page !== null && isNamed(page)}
+  headings={page ? headings(site.model, page) : indexHeadings(site.model)}
+  indexUrl={site.urls.page("")}
+>
+  {page ? <ApiPage site={site} page={page} /> : <ApiIndex site={site} />}
+</Layout>

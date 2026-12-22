@@ -16,7 +16,7 @@ it("stops only builds in CI by default", () => {
 it("never stops a build because of advice", () => {
   const advice: RuleName[] = [
     "unhandled-declaration", "param-missing", "orphan-comment", "undocumented", "skipped-code", "family-first-member",
-    "family-conflict", "unit-suspect", "low-contrast", "clang-error",
+    "family-conflict", "unit-suspect", "low-contrast", "missing-source", "clang-error",
   ];
   for (const rule of advice) expect(stopsBuild(problem(rule), "always", true), rule).toBe(false);
 });

@@ -1,7 +1,7 @@
 /** What the components need to know besides the data that they show. Made once per build, by the route. */
-import katex from "katex";
 import { bundledLanguages, codeToHtml, createCssVariablesTheme } from "shiki";
 import type { Model, Problem, Symbol, SymbolRef } from "../core/model.ts";
+import { renderFormula } from "../core/math.ts";
 import type { SourceRange } from "../core/raw.ts";
 import { createUrls } from "./urls.ts";
 import type { Ending, Urls } from "./urls.ts";
@@ -43,14 +43,6 @@ export interface Site {
 
 const codeTheme = createCssVariablesTheme({ name: "varde", variablePrefix: "--varde-shiki-", fontStyle: false });
 
-/** KaTeX puts the position and a piece of the formula in its messages. */
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^KaTeX parse error: /, "");
-
-/** Links, images and HTML in formulas are not allowed. Left to itself, KaTeX drops them without an error. */
-const trust = ({ command }: { command: string }): boolean => {
-  throw new Error(`${command} is not allowed in formulas`);
-};
-
 export function createSite(options: SiteOptions): Site {
   const { model } = options;
   const urls = createUrls(options.base, options.route, options.ending);
@@ -90,14 +82,9 @@ export function createSite(options: SiteOptions): Site {
       return address;
     },
     math(tex, display) {
-      try {
-        // KaTeX adds the definitions in a formula to `macros`, so each formula gets its own copy.
-        const macros = { ...options.macros };
-        return katex.renderToString(tex, { displayMode: display, throwOnError: true, strict: "ignore", trust, macros });
-      } catch (error) {
-        options.onProblem?.(problemAt(range, "math-invalid", `KaTeX can't read the formula "${tex.trim()}": ${message(error)}`));
-        return null;
-      }
+      const { html, error } = renderFormula(tex, display, options.macros);
+      if (error !== null) options.onProblem?.(problemAt(range, "math-invalid", error));
+      return html;
     },
     highlight(code, lang) {
       const known = Object.hasOwn(bundledLanguages, lang) ? lang : "text";

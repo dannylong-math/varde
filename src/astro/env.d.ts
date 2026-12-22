@@ -8,3 +8,16 @@ declare module "*.astro" {
 }
 
 declare module "virtual:varde/theme";
+
+declare module "virtual:varde/config" {
+  import type { Ending } from "./urls.ts";
+  export const route: string;
+  export const ending: Ending;
+  export const macros: Record<string, string>;
+}
+
+declare module "virtual:varde/layout" {
+  import type { LayoutProps } from "./layout.ts";
+  const component: (props: LayoutProps) => unknown;
+  export default component;
+}

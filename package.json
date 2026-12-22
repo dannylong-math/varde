@@ -27,6 +27,11 @@
       "types": "./dist/astro/index.d.ts",
       "default": "./dist/astro/index.js"
     },
+    "./loader": {
+      "varde-source": "./src/astro/collection.ts",
+      "types": "./dist/astro/collection.d.ts",
+      "default": "./dist/astro/collection.js"
+    },
     "./starlight": {
       "varde-source": "./src/starlight/index.ts",
       "types": "./dist/starlight/index.d.ts",
