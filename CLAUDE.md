@@ -9,11 +9,12 @@ C++ documentation tool for Astro. `SPEC.md` is the source of truth; section numb
 - `bun run test`: Vitest unit tests on Node. **Never `bun test`**, which starts Bun's own runner.
 - `bun run test:real`: tests that need libclang, Doxygen 1.18.0 and the pinned Fugacity.
 - `bun run test:coverage`: both, with the 100% rule. One file: `bunx vitest run src/clang/ffi.real.test.ts`.
-- `bun run test:browser`: builds the playground, then Playwright.
+- `bun run test:browser`: builds the playground and the demo of `test/model` with each preset, then Playwright. `VARDE_TEST_PORT` changes the ports.
+- `bun run demo`: development server for that demo (`test/demo`), to work on the components without libclang.
 - `bun run test:package`: installs the packed package in an empty project, on plain Node.
 - `bun run fugacity`: fetch the pinned Fugacity commit into `.cache/fugacity`.
 
-Unit tests are `*.test.ts` next to the code; tests that need real programs are `*.real.test.ts`.
+Unit tests are `*.test.ts` next to the code; `*.component.test.ts` render components with Astro's container API; tests that need real programs are `*.real.test.ts`.
 
 `dist` is what users get, because Node does not strip types inside `node_modules`. Development runs `src`
 directly: `node src/cli/main.ts`, or `--conditions=varde-source` for `import "varde"`. So write only TypeScript that

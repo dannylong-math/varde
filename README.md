@@ -38,6 +38,7 @@ The tests against real programs also need Doxygen 1.18.0 ([SPEC.md, section 12.2
 | `bun run test:package` | Install the packed package in an empty project, and use it there |
 | `bun run build` | Compile `src` to `dist` |
 | `bun run playground:dev` | Demo site, using `src` directly |
+| `bun run demo` | Demo of the API pages with a made-up model, for work on the design |
 | `bun run playground:build` | Demo site, using `dist` as an installed package would |
 
 Use `bun run test`, never `bun test`, which starts Bun's own test runner.

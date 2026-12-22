@@ -1,0 +1,19 @@
+---
+// Development only: a page like those that people write by hand, to see the theme on it.
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { site } from "./site.ts";
+
+const url = site.urls.page("fugacity/PengRobinson");
+const headings = [{ depth: 2, slug: "state", text: "Describe the state" }, { depth: 3, slug: "units", text: "Units" }];
+---
+
+<StarlightPage frontmatter={{ title: "Writing on a page" }} headings={headings}>
+  <p>A guide has the same colours and fonts as the reference, so that going from one to the other is not a jump. Models such as <a href={url}><code>fugacity::PengRobinson</code></a> are explained in the reference.</p>
+  <h2 id="state">Describe the state</h2>
+  <p>Give the concentration, the mole fractions and the temperature.</p>
+  <ol><li>Choose a <strong>model</strong>.</li><li>Fill in its <em>parameters</em>.</li></ol>
+  <h3 id="units">Units</h3>
+  <table><thead><tr><th>Quantity</th><th>Unit</th></tr></thead><tbody><tr><td>Temperature</td><td>K</td></tr><tr><td>Pressure</td><td>Pa</td></tr></tbody></table>
+  <pre><code>const double p = fugacity::calc_pressure(eos, c, x, T);</code></pre>
+  <blockquote><p>All units are SI units.</p></blockquote>
+</StarlightPage>

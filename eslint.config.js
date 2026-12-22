@@ -14,7 +14,7 @@ const IMPURE_GLOBALS = [
 ];
 
 export default defineConfig(
-  globalIgnores(["dist/", "coverage/", ".cache/", "**/.astro/", "playground/dist/", "playwright-report/", "test-results/"]),
+  globalIgnores(["dist/", "coverage/", ".cache/", "**/.astro/", "playground/dist/", "playground/dist-demo/", "playwright-report/", "test-results/"]),
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   astro.configs.recommended,
@@ -35,7 +35,7 @@ export default defineConfig(
   { files: tests, rules: { "@typescript-eslint/no-unsafe-assignment": "off" } },
   // `const { unwanted, ...rest } = object` is how to leave something out.
   { rules: { "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true }] } },
-  { files: ["scripts/**", "eslint/**", "playground/*.mjs"], languageOptions: { globals: { console: false, process: false, URL: false } } },
+  { files: ["scripts/**", "eslint/**", "playground/*.mjs", "test/**/*.js"], languageOptions: { globals: { console: false, process: false, URL: false } } },
 
   // Boundaries. Tests may use what they need.
   {
