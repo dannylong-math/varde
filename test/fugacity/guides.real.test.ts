@@ -33,7 +33,7 @@ it("have a link to the page of the class for each of the 17 that led to /api/", 
     ...all("tutorial.mdx", [
       "fugacity::ConstantCp", "fugacity::EoS", "fugacity::Nasa7", "fugacity::Nasa9", "fugacity::NoResidual", "fugacity::NoResidual", "fugacity::PengRobinson", "fugacity::VanDerWaals",
     ]),
-  ]);
+  ].sort());
   expect(Object.values(pages).join("\n")).not.toMatch(/\]\(\/|\.html\)/);
 });
 
