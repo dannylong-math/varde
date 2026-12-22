@@ -142,9 +142,11 @@ describe("any comment", () => {
       "@internal ", "@param x a\n\n    b\n", "@param x [a]\n\n[a]: b\n", "@c a/", "@throws ", "@code\n",
     ];
     for (const part of parts) {
-      const start = performance.now();
+      const start = process.cpuUsage();
       expect(parse(`/*! ${part.repeat(30_000)} */`)).toHaveLength(1);
-      expect(performance.now() - start, part).toBeLessThan(5000);
+      const { user, system } = process.cpuUsage(start);
+      // Time of the processor, because other tests run too. The slowest part needs 2 s, or 6 s on a slow computer that measures coverage.
+      expect((user + system) / 1e6, part).toBeLessThan(20);
     }
   }, 120_000);
 
