@@ -224,6 +224,14 @@ describe("files", () => {
     expect(decls.map(({ range }) => range.line)).toEqual([2]);
   });
 
+  it("reports links that lead nowhere", () => {
+    const root = project({ "a.hpp": "int a;" });
+    symlinkSync("gone.hpp", joinPath(root, "b.hpp"));
+    expect(readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), root).diagnostics).toEqual([
+      { severity: "warning", message: "This link leads to a file that does not exist", suggestion: "Repair or remove the link", file: "b.hpp", line: 0, column: 0 },
+    ]);
+  });
+
   it("recognises a header that is included through a link", () => {
     const root = project({ "real/a.hpp": "#pragma once\nstruct A {};\n", "b.hpp": '#include "link/a.hpp"\nA make();\n' });
     symlinkSync("real", joinPath(root, "link"));

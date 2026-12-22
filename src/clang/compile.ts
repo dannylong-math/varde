@@ -1,5 +1,5 @@
 /** Turns the `compile` options into arguments for Clang. */
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, extname, join, matchesGlob, relative, resolve } from "node:path";
 import type { CompileOptions } from "../core/options.ts";
 
@@ -17,6 +17,7 @@ export class CompileSettingsError extends Error {
 export function findFiles(patterns: readonly string[], root: string): string[] {
   const found = new Map<string, FoundFile>();
   for (const file of patterns.flatMap((pattern) => matches(pattern, root))) {
+    if (file.dead) continue;
     const known = found.get(file.real);
     // The path without links is the one that other headers use.
     if (!known || (known.linked && !file.linked)) found.set(file.real, file);
@@ -24,11 +25,17 @@ export function findFiles(patterns: readonly string[], root: string): string[] {
   return [...found.values()].map((file) => file.path).sort();
 }
 
+/** Absolute paths of links that match the patterns and lead nowhere. */
+export const findDeadLinks = (patterns: readonly string[], root: string): string[] =>
+  [...new Set(patterns.flatMap((pattern) => matches(pattern, root)).filter(({ dead }) => dead).map(({ path }) => path))].sort();
+
 interface FoundFile {
   path: string;
   real: string;
   /** Whether a link to a folder was followed to get there. */
   linked: boolean;
+  /** Whether it is a link that leads nowhere. */
+  dead: boolean;
 }
 
 /**
@@ -54,7 +61,7 @@ function splitPattern(pattern: string, root: string): { base: string; rest: stri
 
 function matches(pattern: string, root: string): FoundFile[] {
   const { base, rest } = splitPattern(pattern, root);
-  if (rest === null) return kindOf(base) === "file" ? [{ path: base, real: realpathSync(base), linked: false }] : [];
+  if (rest === null) return kindOf(base) === "file" ? [{ path: base, real: realpathSync(base), linked: false, dead: false }] : [];
   if (kindOf(base) !== "folder") return [];
   return walk(base, "", [realpathSync(base)], false).filter(({ name }) => matchesGlob(name, rest));
 }
@@ -65,13 +72,17 @@ function walk(base: string, name: string, above: string[], linked: boolean): (Fo
     const child = join(name, entry.name);
     const path = join(base, child);
     const kind = kindOf(path);
-    if (kind === null) return [];
+    // Editors make hidden links that lead nowhere, to lock a file.
+    if (kind === null) return entry.isSymbolicLink() && !entry.name.startsWith(".") && isDead(path) ? [{ name: child, path, real: path, linked, dead: true }] : [];
     const real = realpathSync(path);
-    if (kind === "file") return [{ name: child, path, real, linked }];
+    if (kind === "file") return [{ name: child, path, real, linked, dead: false }];
     if (entry.name.startsWith(".") || entry.name === "node_modules" || above.includes(real)) return [];
     return walk(base, child, [...above, real], linked || entry.isSymbolicLink());
   });
 }
+
+/** Whether nothing is there, and not a socket or something that can't be read. */
+const isDead = (link: string): boolean => !existsSync(link);
 
 /** Follows links. Null for a link that leads nowhere, and for things such as sockets. */
 function kindOf(path: string): "file" | "folder" | null {
@@ -96,7 +107,7 @@ export function compileArguments(options: CompileOptions, root: string, resource
     ...fromDatabase,
     ...options.includes.map((path) => `-I${resolve(root, path)}`),
     ...options.defines.map((define) => `-D${define}`),
-    ...options.arguments,
+    ...resolvePaths(options.arguments, root),
     "-resource-dir",
     resourceDir,
   ];
@@ -104,6 +115,27 @@ export function compileArguments(options: CompileOptions, root: string, resource
 
 /** Options with a path in them, which is relative to the folder that the compiler ran in. */
 const PATH_OPTIONS = ["-I", "-isystem", "-iquote", "-idirafter", "-isysroot", "--sysroot", "-F"];
+/** Clang looks for these files in the include folders too. */
+const FILE_OPTIONS = ["-include", "-imacros"];
+
+/** The same arguments, with relative paths resolved: Clang would start in the folder where varde runs. */
+function resolvePaths(args: readonly string[], root: string): string[] {
+  const absolute = (option: string, value: string): string => {
+    const path = resolve(root, value);
+    return FILE_OPTIONS.includes(option) && !existsSync(path) ? value : path;
+  };
+  const options = [...FILE_OPTIONS, ...PATH_OPTIONS];
+  return args.map((arg, i) => {
+    const before = args[i - 1] ?? "";
+    // `-Xclang -I -Xclang a` is one option in four arguments.
+    if (options.includes(before)) return arg.startsWith("-") ? arg : absolute(before, arg);
+    const option = options.find((name) => arg.startsWith(name) && arg !== name);
+    if (option === undefined) return arg;
+    const [, equals = "", value = ""] = /^(=?)(.*)$/s.exec(arg.slice(option.length)) ?? [];
+    // `-I=a` means a folder in the one of `--sysroot`.
+    return equals !== "" && !option.startsWith("--") ? arg : option + equals + absolute(option, value);
+  });
+}
 const PLAIN_OPTIONS = ["-D", "-U"];
 
 /**

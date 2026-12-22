@@ -3,7 +3,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { ResolvedOptions } from "../core/options.ts";
 import type { RawDiagnostic, RawFile, RawProgram } from "../core/raw.ts";
-import { compileArguments, findFiles } from "./compile.ts";
+import { compileArguments, findDeadLinks, findFiles } from "./compile.ts";
 import type { Diagnostic } from "./ffi.ts";
 import type { Span } from "./lexer.ts";
 import { openClang } from "./locate.ts";
@@ -53,6 +53,9 @@ export function readProgram(
       if (findFiles([pattern], root).length > 0) continue;
       problems.push(problem("error", `No files match ${pattern}`, null, `Correct \`${name}\`: patterns are relative to ${root}`));
     }
+  }
+  for (const path of findDeadLinks([...options.headers, ...options.docs], root)) {
+    problems.push(problem("warning", "This link leads to a file that does not exist", relative(root, path).replaceAll(sep, "/"), "Repair or remove the link"));
   }
   const headerPaths = findFiles(options.headers, root);
   const headers = headerPaths.map(load);
