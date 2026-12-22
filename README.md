@@ -79,7 +79,10 @@ While `astro dev` runs, saving a header updates the pages that are open, sidebar
 where they were scrolled to. With Fugacity's 18 headers that takes 1.3 to 1.7 seconds, most of it for Clang.
 
 - **What counts as a change:** the files that `headers` and `docs` match, also new, renamed and deleted ones, the
-  headers that they include, example files for `@snippet` and `<CppSnippet>`, and `compile_commands.json`.
+  headers that they include, example files for `@snippet` and `<CppSnippet>`, and `compile_commands.json`. Other files
+  beside the headers, such as those in a build folder, are not followed.
+- **Saving again and again** without a pause postpones an update, but for three seconds and the time for reading at
+  most.
 - **Broken code** gives an incomplete picture, so it does not replace the pages. A notice in the corner of each page
   and the terminal show the errors, and both the notice and the old pages go with the next good save.
 - **Errors that were there at the start** don't matter: the pages are shown as well as they can be, and only an error

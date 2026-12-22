@@ -26,6 +26,7 @@ export type Answer = Reading | { error: string };
 export interface Reader {
   /** One at a time. Rejects when the headers can't be read, and when the process crashes. The next reading starts another one. */
   read: (request: Request) => Promise<Reading>;
+  /** Ends the process, and starts no other. */
   close: () => void;
 }
 
@@ -34,10 +35,13 @@ const MODULE = new URL(`./reader-process.${import.meta.url.endsWith(".ts") ? "ts
 
 export function createReader(module: URL = MODULE): Reader {
   let child: ChildProcess | null = null;
+  let isClosed = false;
 
   const start = (): ChildProcess => {
     // Without this process's own arguments, such as the port of a debugger.
     const started = fork(fileURLToPath(module), [], { execArgv: [], stdio: ["ignore", "inherit", "inherit", "ipc"] });
+    // Also when nobody waits for an answer: without a listener, an error would end the server.
+    started.on("error", () => {});
     started.once("exit", () => {
       if (child === started) child = null;
     });
@@ -47,6 +51,10 @@ export function createReader(module: URL = MODULE): Reader {
   return {
     read: (request) =>
       new Promise((resolve, reject) => {
+        if (isClosed) {
+          reject(new Error("The reader has been closed"));
+          return;
+        }
         const worker = (child ??= start());
         const finish = (): void => {
           worker.off("message", onMessage).off("exit", onExit).off("error", onError);
@@ -70,6 +78,9 @@ export function createReader(module: URL = MODULE): Reader {
         worker.on("message", onMessage).on("exit", onExit).on("error", onError);
         worker.send(request);
       }),
-    close: () => void child?.kill(),
+    close() {
+      isClosed = true;
+      child?.kill();
+    },
   };
 }

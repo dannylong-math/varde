@@ -275,6 +275,7 @@ TypeScript, because the tool runs inside Astro's own process. It calls libclang'
 | Math | KaTeX at build time, fonts served locally, invalid TeX is an error |
 | Code colours | Shiki for examples; signatures use our own tokens so that links survive |
 | Search | Pagefind, through Starlight |
+| Following files in the live preview | `chokidar`, which Astro installs anyway |
 
 **Bun and Node.** Bun installs packages and runs scripts while we develop the tool. Node runs the tool, the tests and the site builds, because that is what most Astro users have, Fugacity's CI included.
 

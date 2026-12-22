@@ -8,7 +8,7 @@ afterEach(() => void vi.useRealTimers());
 function controlled() {
   const pending: { resolve: (value: string) => void; reject: (error: Error) => void }[] = [];
   const read = vi.fn(() => new Promise<string>((resolve, reject) => void pending.push({ resolve, reject })));
-  return { read, pending, latest: new Latest(read, 60) };
+  return { read, pending, latest: new Latest(read, 60, 1000) };
 }
 
 it("reads at once when nothing has changed, and once for everyone who asks", async () => {
@@ -41,7 +41,7 @@ it("never gives out what was read before the last change, and never reads twice 
   void answer.then(done);
   latest.changed();
   latest.changed();
-  await vi.advanceTimersByTimeAsync(1000);
+  await vi.advanceTimersByTimeAsync(900);
   expect(read).toHaveBeenCalledTimes(1);
   pending[0]?.resolve("old");
   await vi.advanceTimersByTimeAsync(59);
@@ -65,4 +65,32 @@ it("forgets an error too when the files have changed in the meantime", async () 
   await expect(failing).rejects.toThrow("broken");
   void latest.latest();
   expect(pending).toHaveLength(4);
+});
+
+it("keeps nobody waiting for longer than the limit, and says that there is more", async () => {
+  const { read, pending, latest } = controlled();
+  latest.changed();
+  void latest.latest();
+  // Changes that leave no pause.
+  for (let i = 0; i < 25; i++) {
+    await vi.advanceTimersByTimeAsync(50);
+    if (read.mock.calls.length > 0) break;
+    latest.changed();
+  }
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(performance.now()).toBeGreaterThan(1000);
+  latest.changed();
+  const answer = latest.latest();
+  pending[0]?.resolve("a");
+  expect(await answer).toBe("a");
+  expect(latest.isOutdated()).toBe(true);
+  // The next one may take as long again.
+  const next = latest.latest();
+  await vi.advanceTimersByTimeAsync(60);
+  latest.changed();
+  pending[1]?.resolve("b");
+  await vi.advanceTimersByTimeAsync(60);
+  pending[2]?.resolve("c");
+  expect(await next).toBe("c");
+  expect(latest.isOutdated()).toBe(false);
 });
