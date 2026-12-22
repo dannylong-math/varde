@@ -29,9 +29,10 @@ const join = (tokens: readonly Token[]): string => tokens.map(({ text }) => text
 
 /** What must hold for every declaration of every program. */
 function checkInvariants({ files, decls }: RawProgram): void {
-  // Without what the preprocessor skipped, but with the same offsets.
+  // Without what the preprocessor skipped and what signatures leave out, but with the same offsets.
   const texts = new Map(
-    files.map(({ path, text, skipped }) => {
+    files.map(({ path, text: whole, skipped, noise }) => {
+      const text = noise.reduce((left, { start, end }) => left.slice(0, start) + left.slice(start, end).replace(/[^\n]/g, " ") + left.slice(end), whole);
       const isSkipped = (line: number): boolean => skipped.some((s) => s.startLine <= line && line <= s.endLine);
       return [path, text.split("\n").map((line, i) => (isSkipped(i + 1) ? " ".repeat(line.length) : line)).join("\n")];
     }),
@@ -194,9 +195,9 @@ describe("files", () => {
     const options = parseOptions({ headers: ["**/*.hpp"], docs: ["*.dox", "a.hpp"], namespaces: ["f"], compile: { includes: ["b"] } });
     const program = readProgram(options, root);
     expect(program.files).toEqual([
-      { path: "a.hpp", text: "int a;", include: null, skipped: [] },
-      { path: "b/c.hpp", text: "int c;", include: "c.hpp", skipped: [] },
-      { path: "groups.dox", text: "/** \\defgroup g Größe */", include: null, skipped: [] },
+      { path: "a.hpp", text: "int a;", include: null, skipped: [], noise: [] },
+      { path: "b/c.hpp", text: "int c;", include: "c.hpp", skipped: [], noise: [] },
+      { path: "groups.dox", text: "/** \\defgroup g Größe */", include: null, skipped: [], noise: [] },
     ]);
     expect(program.decls.map(({ name }) => name)).toEqual(["a", "c"]);
   });

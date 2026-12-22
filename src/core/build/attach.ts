@@ -398,7 +398,7 @@ class FileAttacher {
       if (param.name !== null) return { decl, param: { name: param.name, isTemplate: param === inTemplate } };
       return { orphan: "This comment is about a parameter without a name", suggestion: "Name the parameter" };
     }
-    if (isInBrackets(this.#file.source.code.slice(decl.range.start, offset))) {
+    if (isInBrackets(this.#file.source.code.slice(decl.range.start, offset)) || this.#isOpenedByMacro(decl, offset)) {
       if (decl.kind === "namespace") return null;
       const name = decl.name === "" ? `this ${decl.kind}` : decl.qualifiedName;
       return {
@@ -407,6 +407,14 @@ class FileAttacher {
       };
     }
     return { decl };
+  }
+
+  /** Whether a macro before this place has opened a scope or body, as in `BEGIN_NAMESPACE`, so that no bracket shows it. */
+  #isOpenedByMacro({ id, nameRange, isAnonymous, signature }: RawDecl, offset: number): boolean {
+    if (offset < nameRange.end) return false;
+    // Something without a name has its keyword there.
+    if (isAnonymous) return !SCOPES.has(this.#file.source.code.slice(nameRange.start, nameRange.end) as SymbolKind);
+    return !signature.some((token) => token.kind === "symbol" && token.target === id);
   }
 
   #problem(rule: RuleName, message: string, suggestion: string, { line, column }: { line: number; column: number }): void {

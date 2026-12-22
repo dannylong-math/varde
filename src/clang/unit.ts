@@ -8,7 +8,7 @@ import type { Span } from "./lexer.ts";
 import { Probes } from "./probe.ts";
 import { collectReferences, isParameterKind, nameLocation, placeOf, targetOf } from "./references.ts";
 import type { HeaderFacts, Locate, Target } from "./references.ts";
-import { isBoundaryText, isSpecifierText, isTemplateText } from "./syntax.ts";
+import { isBoundaryText, isNothingText, isPragmaText, isSpecifierText, isTemplateText } from "./syntax.ts";
 import type { Fragment, ParamShape, Range, Shape } from "./syntax.ts";
 
 export interface UnitRequest {
@@ -28,6 +28,8 @@ export interface UnitResult {
   unhandled: UnhandledKind[];
   /** By path. */
   skipped: Map<string, Span[]>;
+  /** By path. See `RawFile`. */
+  noise: Map<string, Span[]>;
   /** Paths of the headers that were read more than once, because they have no include guard. */
   repeated: Set<string>;
   /** What the code includes, apart from the system's own headers. */
@@ -118,7 +120,7 @@ class UnitReader {
     for (const cursor of top) if (unit.kind(cursor) === "macro expansion") this.#macroUse(cursor);
     for (const cursor of top) this.#visit(cursor, false);
 
-    const skipped = this.#lexHeaders(macros);
+    const { skipped, noise } = this.#lexHeaders(macros);
     const found = [...this.#entries.values()].flatMap((entry) => this.#identify(entry) ?? []);
     for (const entry of found) {
       const { facts, index, symbol } = entry;
@@ -136,6 +138,7 @@ class UnitReader {
       decls: [...found.map((entry) => this.#declaration(entry)), ...macroDecls],
       unhandled: this.#unhandled,
       skipped,
+      noise,
       repeated: this.#repeated,
       includes: top.filter((cursor) => unit.kind(cursor) === "inclusion directive" && !unit.isInSystemHeader(cursor)).map((cursor) => (
         { from: unit.location(cursor).file as string, name: unit.spelling(cursor), path: unit.includedFile(cursor) }
@@ -167,16 +170,28 @@ class UnitReader {
       isSpecifier: lazy(() => isSpecifierText(texts())),
       isTemplate: lazy(() => isTemplateText(texts())),
       isBoundary: lazy(() => isBoundaryText(texts())),
+      isNothing: lazy(() => !unit.is(definition, "functionLikeMacro") && isNothingText(texts())),
+      isPragma: lazy(() => isPragmaText(texts())),
     });
   }
 
-  /** The tokens that a macro stands for, with other macros in them replaced. Their arguments stay behind them. */
+  /** The tokens that a macro stands for, with other macros in them replaced. What the arguments of those say is left out. */
   #expansion(definition: Cursor, within: readonly string[] = []): string[] {
     const names = [...within, this.#unit.spelling(definition)];
-    return this.#replacement(definition).flatMap((text) => {
+    const texts = this.#replacement(definition);
+    const result: string[] = [];
+    for (let i = 0; i < texts.length; i++) {
+      const text = texts[i] as string;
       const nested = names.includes(text) ? undefined : this.#macroDefinitions.get(text);
-      return nested ? this.#expansion(nested, names) : [text];
-    });
+      result.push(...(nested ? this.#expansion(nested, names) : [text]));
+      if (!nested || !this.#unit.is(nested, "functionLikeMacro") || texts[i + 1] !== "(") continue;
+      let depth = 0;
+      do {
+        i++;
+        depth += Number(texts[i] === "(") - Number(texts[i] === ")");
+      } while (depth > 0 && i < texts.length);
+    }
+    return result;
   }
 
   /** The tokens in the definition of a macro. */
@@ -258,8 +273,8 @@ class UnitReader {
     return HANDLED[TEMPLATES.has(kind) ? (this.#unit.templateKind(cursor) as string) : kind] ?? null;
   }
 
-  /** Reads the tokens of all headers. Returns what the preprocessor skipped in each. */
-  #lexHeaders(macros: readonly Cursor[]): Map<string, Span[]> {
+  /** Reads the tokens of all headers. */
+  #lexHeaders(macros: readonly Cursor[]): Pick<UnitResult, "skipped" | "noise"> {
     const unit = this.#unit;
     const used = new Map<HeaderFacts, number[]>();
     const add = (facts: HeaderFacts, index: number): unknown => used.set(facts, [...(used.get(facts) ?? []), index]);
@@ -269,6 +284,7 @@ class UnitReader {
       add(facts, index);
     }
     const skipped = new Map<string, Span[]>();
+    const noise = new Map<string, Span[]>();
     for (const facts of this.#headers) {
       const { source, clangPath } = facts;
       const spans = unit
@@ -278,9 +294,11 @@ class UnitReader {
         .filter(({ start, end }) => !(used.get(facts) ?? []).some((index) => start <= index && index < end));
       skipped.set(source.path, spans);
       const tokens = unit.tokens({ file: clangPath, start: 0, end: Buffer.byteLength(source.text) });
-      facts.tokens = lex(tokens, source, spans);
+      const result = lex(tokens, source, spans, facts.macros);
+      facts.tokens = result.lexemes;
+      noise.set(source.path, result.noise);
     }
-    return skipped;
+    return { skipped, noise };
   }
 
   /** Decides what a cursor declares; null if that is nothing new. */
@@ -358,7 +376,7 @@ class UnitReader {
       const at = tokens.list[i]?.start as number;
       return facts.boundaries.has(at) || (facts.macros.get(at)?.isBoundary() ?? false);
     };
-    const start = TAGS.has(symbol) || symbol === "enumerator" ? first : parser.statementStart(first, isBoundary);
+    const start = symbol === "enumerator" ? first : TAGS.has(symbol) ? parser.tagStart(first) : parser.statementStart(first, isBoundary);
     if (isGenerated(entry)) {
       const macro = tokens.find(entry.expansion);
       const last = Math.max(0, ...extents.map(({ end }) => tokens.find(source.index(end.offset) - 1) + 1));

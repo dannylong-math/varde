@@ -1,4 +1,4 @@
-/** One file: its comments, and what is code when comments, directives and skipped lines are taken away. */
+/** One file: its comments, and what is code when comments, directives, skipped lines and noise are taken away. */
 import { type Comment, type DocComment, type Position, positionAt, scanComments, startsOfLines, countWhere } from "../comments/scan.ts";
 import type { RawFile, SourceRange } from "../raw.ts";
 
@@ -24,13 +24,13 @@ export class SourceText {
   readonly skipped: { startLine: number; endLine: number; comments: DocComment[] }[];
   /** The text with spaces in place of comments. */
   readonly uncommented: string;
-  /** The text with spaces in place of comments, directives and what the preprocessor skipped. */
+  /** The text with spaces in place of comments, directives, `RawFile.noise` and what the preprocessor skipped. */
   readonly code: string;
   /** Where the `#define` of the include guard is; null if there is none. */
   readonly guard: Stretch | null;
   readonly #lineStarts: number[];
 
-  constructor({ path, text, include, skipped }: RawFile) {
+  constructor({ path, text, include, skipped, noise }: RawFile) {
     this.path = path;
     this.text = text;
     this.include = include;
@@ -41,7 +41,7 @@ export class SourceText {
       start: this.#lineStarts[startLine - 1] as number, end: this.#lineStarts[endLine] ?? text.length,
     }));
     const directives: Stretch[] = [];
-    this.code = blankAll(this.uncommented, lines).replace(DIRECTIVE, (found, directive: string | undefined, _mark, start: number) => {
+    this.code = blankAll(blankAll(this.uncommented, lines), noise).replace(DIRECTIVE, (found, directive: string | undefined, _mark, start: number) => {
       if (directive === undefined) return found;
       directives.push({ start, end: start + found.length });
       return blank(found);

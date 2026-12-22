@@ -56,7 +56,7 @@ export function readProgram(
   const docs = findFiles(options.docs, root).filter((path) => !headerPaths.includes(path)).map(load);
 
   const args = compileArguments(options.compile, root, clang.resourceDir);
-  const { decls, unhandled, skipped, diagnostics, includes } = readHeaders(headers, args, root, clang);
+  const { decls, unhandled, skipped, noise, diagnostics, includes } = readHeaders(headers, args, root, clang);
   const order = new Map(headers.map(({ source }, i) => [source.path, i]));
   const files: RawFile[] = [
     ...headers.map(({ path, source }) => ({
@@ -64,8 +64,9 @@ export function readProgram(
       text: source.text,
       include: includeName(path, args),
       skipped: skippedLines(source, skipped.get(source.path) as Span[]),
+      noise: noise.get(source.path) as Span[],
     })),
-    ...docs.map(({ source }) => ({ path: source.path, text: source.text, include: null, skipped: [] })),
+    ...docs.map(({ source }) => ({ path: source.path, text: source.text, include: null, skipped: [], noise: [] })),
   ];
   return {
     files,
@@ -94,6 +95,7 @@ function readHeaders(headers: readonly Header[], args: readonly string[], root: 
     decls: own((result) => result.decls, (decl) => decl.range.file),
     unhandled: own((result) => result.unhandled, (kind) => kind.file),
     skipped: new Map(apart.flatMap(({ header, skipped }) => [...skipped].filter(([path]) => path === header.source.path))),
+    noise: new Map(apart.flatMap(({ header, noise }) => [...noise].filter(([path]) => path === header.source.path))),
     diagnostics: unique(apart.flatMap(({ diagnostics }) => diagnostics)),
     includes: apart.flatMap(({ includes }) => includes),
   };

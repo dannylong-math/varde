@@ -27,13 +27,11 @@ macro F_SIZE @14
 namespace f @15-22
   = namespace @f
 function f::exported @16 decl
-  = {F_API} int @exported(int $x)
+  = int @exported(int $x)
   p x: int
   returns int
-  attributes F_API
 struct f::Api @17-19
-  = struct {F_API} @Api
-  attributes F_API
+  = struct @Api
 method f::Api::twice @18
   = {F_INLINE} int @twice(int $x)
   p x: int

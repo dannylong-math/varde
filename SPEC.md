@@ -413,6 +413,7 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 - `@internal` hides the rest of its comment, and the symbol too when nothing comes before it, whatever its other comments say. With a template, its specialisations and deduction guides are hidden too. A namespace stays when another comment documents it.
 - A comment that opens a file is about the file, also without `@file`, when an `#include` or another documentation comment stands between it and the first declaration. It stays with the declaration when it has something that only a declaration can have, such as `@param` or `@ingroup`; when the other comment only adds to it, as one with nothing but `@return` or `@ingroup` does; and when only a `//` line without an empty line separates the two.
 - Comments attach to the next declaration, skipping ordinary `//` lines such as `// NOLINT`. Trailing `///<` attaches to the declaration before it. A comment before the include guard belongs to what follows the guard, as in Doxygen.
+- Some macros say nothing to a reader: those without arguments that stand for nothing here or only for `dllexport`, `visibility` and the like, and those for pragmas. They count as comments: a comment before one is about the declaration after it, and signatures leave them out. A macro for attributes such as `[[nodiscard]]` stays, and so does one with arguments. A comment never belongs to a class or namespace that a macro before it has opened.
 
 ## 8. Hand-written pages
 
@@ -553,7 +554,7 @@ Checked on every build, not only in tests:
 
 - Each symbol in the documented namespaces is on exactly one page or in the suppressed list.
 - Each documentation comment in your headers is attached to something or reported.
-- Joining a signature's tokens gives back the source text, ignoring spaces.
+- Joining a signature's tokens gives back the source text, ignoring spaces and what section 7.6 leaves out.
 - The number of formulas rendered equals the number in the visible comments.
 - Every word of every visible comment appears in the final HTML. Units and formulas are compared separately, because their form changes.
 - Every internal link and anchor in the final HTML exists, both at `/` and under a subfolder.

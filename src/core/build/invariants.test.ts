@@ -23,7 +23,7 @@ function decl(kind: RawDecl["kind"], name: string, written: string): RawDecl {
 }
 
 const program: RawProgram = {
-  files: [{ path: "a.hpp", text: SOURCE, include: "a.hpp", skipped: [] }],
+  files: [{ path: "a.hpp", text: SOURCE, include: "a.hpp", skipped: [], noise: [] }],
   decls: [
     decl("variable", "a", "int a;"), decl("function", "f", "void f(int x);"), decl("variable", "b", "int b,"),
     { ...decl("variable", "c", "int b, *c;"), signature: code("int *c") }, decl("namespace", "detail", "namespace detail { }"),
@@ -122,6 +122,13 @@ describe("finds", () => {
       ({ ...program, decls: program.decls.map((one) => (one.name === name ? { ...one, signature: code(signature) } : one)) });
     expect(violations(() => undefined, { program: wrong("a", "int z") })).toEqual(["The signature of a is not what the header says: intz"]);
     expect(violations(() => undefined, { program: wrong("c", "int & c") })).toEqual(["The signature of c is not what the header says: int&c"]);
+  });
+
+  it("something in a signature that is left out and is no macro", () => {
+    const at = (text: string): { start: number; end: number } => ({ start: SOURCE.indexOf(text), end: SOURCE.indexOf(text) + text.length });
+    const without = (...noise: { start: number; end: number }[]): RawProgram => ({ ...program, files: program.files.map((file) => ({ ...file, noise })) });
+    expect(violations(() => undefined, { program: without(at("f(int x)"), at("detail")) })).toEqual([]);
+    expect(violations(() => undefined, { program: without(at("int x);")) })).toEqual(["Signatures leave out something that is no macro: int x);"]);
   });
 });
 

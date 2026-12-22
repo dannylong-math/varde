@@ -132,13 +132,19 @@ function checkComments({ problems }: Model, { parsed, used }: Evidence): Problem
     }));
 }
 
-/** The tokens of a signature are the source, apart from spaces. */
-function checkSignatures({ program: { decls }, sources }: Evidence): Problem[] {
+/** The tokens of a signature are the source, apart from spaces and noise. */
+function checkSignatures({ program: { decls, files }, sources }: Evidence): Problem[] {
   const starts = new Map<string, number>();
   const startOf = ({ range }: RawDecl): string => `${range.file}:${range.start}`;
   for (const decl of decls) if (decl.kind !== "namespace") starts.set(startOf(decl), (starts.get(startOf(decl)) ?? 0) + 1);
   const squash = (text: string): string => text.replace(/\\\r?\n|\s+/g, "");
-  return decls.flatMap((decl) => {
+  // What signatures leave out must be the use of a macro or pragma, and nothing else.
+  const wrong = files.flatMap(({ path, text, noise }) => noise.flatMap(({ start, end }) => {
+    const left = text.slice(start, end);
+    if (/^[\p{L}_][\p{L}\p{N}_]*(?:\s*\([^]*\))?$/u.test(left)) return [];
+    return [violation(`Signatures leave out something that is no macro: ${left}`, { file: path, ...(sources.get(path) as SourceText).position(start) })];
+  }));
+  return [...wrong, ...decls.flatMap((decl) => {
     const { uncommented, code } = sources.get(decl.range.file) as SourceText;
     const written = squash((decl.kind === "macro" ? uncommented : code).slice(decl.range.start, decl.range.end));
     // In `int a, *b;`, the signature of `b` leaves `a` out.
@@ -146,7 +152,7 @@ function checkSignatures({ program: { decls }, sources }: Evidence): Problem[] {
     const signature = squash(textOf(decl.signature));
     if (isAlone ? written.startsWith(signature) : isSubsequence(decl.signature.map(({ text }) => squash(text)), written)) return [];
     return [violation(`The signature of ${decl.qualifiedName} is not what the header says: ${textOf(decl.signature)}`, decl.range)];
-  });
+  })];
 }
 
 function isSubsequence(parts: readonly string[], text: string): boolean {

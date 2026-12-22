@@ -108,11 +108,23 @@ export function isSpecifierText(tokens: readonly string[]): boolean {
 /** Whether a macro's replacement text is one or more template headers, perhaps with a requires clause. */
 export const isTemplateText = ([first, second]: readonly string[]): boolean => first === "template" && second === "<";
 
-/** Whether a new declaration starts after a macro, because its replacement text ends one or is only a pragma. */
-export function isBoundaryText(tokens: readonly string[]): boolean {
+/** Whether a new declaration starts after a macro, because its replacement text ends one. */
+export const isBoundaryText = (tokens: readonly string[]): boolean => [";", "{", "}"].includes(outsideBrackets(tokens).at(-1) ?? "");
+
+/** Whether a macro stands for pragmas and nothing else. */
+export function isPragmaText(tokens: readonly string[]): boolean {
   const outside = outsideBrackets(tokens);
-  return [";", "{", "}"].some((text) => outside.at(-1) === text) || (outside.length > 0 && outside.every((text) => text === "_Pragma"));
+  return outside.length > 0 && outside.every((text) => text === "_Pragma");
 }
+
+const LINKAGE = [
+  "export", "__declspec\\(dll(?:ex|im)port\\)", "__attribute__\\(\\((?:dll(?:ex|im)port|(?:__)?visibility(?:__)?\\([^()]*\\))\\)\\)",
+  "\\[\\[(?:gnu|clang)::visibility\\([^()]*\\)\\]\\]",
+];
+const NOTHING = new RegExp(`^(?:${LINKAGE.join("|")})*$`);
+
+/** Whether a macro stands for nothing, or only for what matters to a linker. The latter is nothing on other platforms. */
+export const isNothingText = (tokens: readonly string[]): boolean => NOTHING.test(tokens.join(""));
 
 /** Leaves out what is in `()` and `[]`, and `()` itself. Attributes become `[[`, and other square brackets `[`. */
 function outsideBrackets(tokens: readonly string[]): string[] {
@@ -343,10 +355,27 @@ export class Parser {
       const text = this.#text(start - 1);
       if (text === ";" || text === "{" || text === "}") break;
       const open = this.#tokens.partner(start - 1);
-      if (isBoundary(start - 1) || (text === ")" && (isBoundary(open - 1) || this.#text(open - 1) === "_Pragma"))) break;
+      if (isBoundary(start - 1) || (text === ")" && isBoundary(open - 1))) break;
       start = Math.min(open, start - 1);
     }
     return start;
+  }
+
+  /** Where a class or enum starts that has its first keyword at `i`: at attributes before it, or macros for those. */
+  tagStart(i: number): number {
+    let start = i;
+    for (;;) {
+      const last = start - 1;
+      const open = this.#tokens.partner(last);
+      if (this.#text(last) === "]" && this.#text(open + 1) === "[") start = open;
+      else if (this.#text(last) === ")" && this.#isAttribute(open - 1)) start = open - 1;
+      else if (this.#isAttribute(last)) start = last;
+      else return start;
+    }
+  }
+
+  #isAttribute(i: number): boolean {
+    return CALL_SPECIFIERS.has(this.#text(i)) || this.#text(i) === "__extension__" || this.#names.isSpecifierMacro(i);
   }
 
   /** The tokens of a name, which are several for operators and destructors. */
@@ -399,6 +428,9 @@ export class Parser {
         i = this.#skipMacro(i);
         continue;
       }
+      const header = this.#templateAfter(i);
+      for (const part of header.attributes) shape.attributes.push(this.join(part));
+      i = header.start;
       if (this.#text(i) !== "template" || this.#text(i + 1) !== "<") break;
       const close = this.#angleEnd(i + 1);
       shape.templateParams = this.#split([i + 2, close]).map((range) => this.#templateParam(range, shape));
@@ -412,6 +444,18 @@ export class Parser {
     }
     shape.bodyStart = i;
     return shape;
+  }
+
+  /** The template header after macros for attributes; `start` stays where it is when there is none. */
+  #templateAfter(start: number): { start: number; attributes: Range[] } {
+    const attributes: Range[] = [];
+    let i = start;
+    while (this.#names.isSpecifierMacro(i)) {
+      const end = this.#skipMacro(i);
+      attributes.push([i, end]);
+      i = end;
+    }
+    return this.#text(i) === "template" || this.#names.isTemplateMacro(i) ? { start: i, attributes } : { start, attributes: [] };
   }
 
   /**

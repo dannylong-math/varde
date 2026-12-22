@@ -15,8 +15,8 @@ export interface SourceRange {
 }
 
 /**
- * One piece of a signature. Joined together, the `text`s give the source back, apart from comments and white space:
- * each stretch of those has become one space, inside a `text` token.
+ * One piece of a signature. Joined together, the `text`s give the source back, apart from comments, `RawFile.noise` and
+ * white space: each stretch of those has become one space, inside a `text` token.
  */
 export type Token =
   | { kind: "text"; text: string }
@@ -161,6 +161,12 @@ export interface RawFile {
   include: string | null;
   /** Lines that the preprocessor skipped, without the directives around them. Both ends are inclusive. */
   skipped: { startLine: number; endLine: number }[];
+  /**
+   * Code that says nothing to a reader, in order. It counts as a comment, so no declaration starts with it and no
+   * signature shows it. These are macros without arguments that stand for nothing here, or only for what a linker needs
+   * to know, such as `__declspec(dllexport)`, and macros and `_Pragma`s that stand for a pragma, with their arguments.
+   */
+  noise: { start: number; end: number }[];
 }
 
 export interface RawDiagnostic {

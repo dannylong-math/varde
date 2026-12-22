@@ -25,6 +25,9 @@ export interface MacroUse {
   isTemplate: () => boolean;
   /** Whether a new declaration starts after it. */
   isBoundary: () => boolean;
+  /** Whether it is `RawFile.noise`: on its own, or with its arguments. */
+  isNothing: () => boolean;
+  isPragma: () => boolean;
 }
 
 export type ParameterKind = "function" | "type" | "value" | "template";
