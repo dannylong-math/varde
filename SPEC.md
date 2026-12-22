@@ -506,8 +506,8 @@ theme: {
 | `unhandled-declaration` | A declaration that this tool doesn't list. A using declaration in a class, or a comment about one, is only a warning, and never fails |
 | `invariant` | A broken rule of section 11.4, which is a mistake in this tool |
 | `clang-error` | Any error Clang finds in your headers, because types may then be wrong. Also Clang's warnings about them, as warnings |
-| `low-contrast` | Colours of the theme that are hard to read. Never fails |
-| `missing-source` | Headers without a link to the source, although `repo` is set. Never fails |
+
+A build also reports `low-contrast`, for colours of the theme that are hard to read, and `missing-source`, for headers without a link to the source although `repo` is set. Both never fail.
 
 Every message has a rule name, file, line and suggested fix. `--json` gives the same data to editors and to Claude. `param-mismatch` is our own check because Fugacity had to switch off Doxygen's version, which gave false alarms on constrained functions.
 
