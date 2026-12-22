@@ -59,7 +59,7 @@
     "check": "tsc && astro check --root playground && astro check --tsconfig tsconfig.astro.json && eslint . --max-warnings 0",
     "test": "vitest run --project unit --project components",
     "test:real": "vitest run --project real",
-    "test:browser": "bun run playground:build && node scripts/build-demo.js && playwright test",
+    "test:browser": "bun run playground:build && node scripts/build-demo.js && node scripts/build-fugacity.js && playwright test",
     "test:coverage": "vitest run --coverage",
     "test:package": "node scripts/test-package.js",
     "fugacity": "node scripts/fetch-fugacity.js",

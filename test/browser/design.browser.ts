@@ -1,53 +1,17 @@
-import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test as base } from "@playwright/test";
+import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { outline, subjectsOf } from "../../src/astro/outline.ts";
 import { resolveTheme } from "../../src/core/theme.ts";
 import { SITES } from "../demo/sites.js";
 import { demoModel, REVIEW_PAGES } from "../model/index.ts";
 import { boxes, gapRule, names, overlaps, sideways } from "./checks.ts";
+import { accessibility, address, MODES, open, SIZES, test } from "./support.ts";
 
-const SIZES = {
-  phone: { width: 390, height: 844 },
-  laptop: { width: 1366, height: 900 },
-  wide: { width: 1920, height: 1080 },
-};
-const MODES = ["light", "dark"] as const;
-type Site = (typeof SITES)[number];
 
 const [article] = SITES;
-const address = ({ port, base }: Site, path: string) => `http://localhost:${port}${base.replace(/\/$/, "")}${path}`;
 const PRESSURE = "/api/fugacity/pressure/";
 const EVERYTHING = "/api/specimen/everything/";
 const PENG_ROBINSON = "/api/fugacity/PengRobinson/";
-
-/** Fails when the page has errors, or asks for something that is missing or on another server. */
-const test = base.extend<{ faults: string[] }>({
-  faults: [
-    async ({ page }, use) => {
-      const faults: string[] = [];
-      page.on("console", (message) => {
-        if (["error", "warning"].includes(message.type())) faults.push(message.text());
-      });
-      page.on("pageerror", (error) => faults.push(error.message));
-      page.on("response", (response) => {
-        if (response.status() >= 400) faults.push(`${response.status()} ${response.url()}`);
-      });
-      page.on("requestfailed", (request) => faults.push(`Failed: ${request.url()}`));
-      page.on("request", (request) => {
-        if (!/^(http:\/\/localhost:|data:|blob:)/.test(request.url())) faults.push(`Another server: ${request.url()}`);
-      });
-      await use(faults);
-      expect(faults).toEqual([]);
-    },
-    { auto: true },
-  ],
-});
-
-async function open(page: Page, url: string): Promise<void> {
-  await page.goto(url);
-  await page.evaluate(() => document.fonts.ready);
-}
 
 function pageAt(path: string) {
   const entry = demoModel.pages[path];
@@ -86,9 +50,7 @@ for (const site of SITES) {
           for (const path of REVIEW_PAGES) {
             await open(page, address(site, `/api/${path}/`));
             for (const summary of await page.locator(".varde-collapsed > summary").all()) await summary.click();
-            // The label of Starlight's own search button leaves out "Ctrl K". That is not ours to change.
-            const { violations } = await new AxeBuilder({ page }).exclude("site-search > button").analyze();
-            const found = violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => [target, failureSummary]) }));
+            const found = await accessibility(page);
             expect(found, path).toEqual([]);
           }
         });
@@ -103,7 +65,7 @@ for (const site of SITES) {
       await open(page, address(site, path));
       const found = await page.evaluate(() => ({
         background: getComputedStyle(document.body).backgroundColor,
-        text: getComputedStyle(document.querySelector(".sl-markdown-content p") ?? document.body).fontFamily,
+        text: getComputedStyle(document.querySelector(".sl-markdown-content p:not(.varde-context)") ?? document.body).fontFamily,
         code: getComputedStyle(document.querySelector("main code") ?? document.body).fontFamily,
         heading: getComputedStyle(document.querySelector("h1") ?? document.body).fontFamily,
         nav: getComputedStyle(document.querySelector("nav.sidebar a") ?? document.body).fontFamily,
@@ -324,8 +286,7 @@ test.describe("without Starlight", () => {
         expect(await boxes(page, titles(path))).toEqual([]);
         expect(await overlaps(page)).toEqual([]);
         expect(await sideways(page)).toEqual([]);
-        const { violations } = await new AxeBuilder({ page }).analyze();
-        expect(violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), path).toEqual([]);
+        expect(await accessibility(page), path).toEqual([]);
       }
       await open(page, address(article, "/dev/plain/fugacity/pressure/"));
       expect(await gapRule(page)).toEqual([]);
@@ -361,7 +322,7 @@ test.describe("with the keyboard", () => {
       const count = await links.count();
       const texts = (await links.allTextContents()).map((text) => text.trim().slice(0, 40));
       if (key === "Tab") await page.locator(".varde").evaluate((element) => { element.tabIndex = -1; element.focus(); });
-      else await page.locator("footer a").first().focus();
+      else await page.locator("main footer").evaluate((element) => { element.tabIndex = -1; element.focus(); });
       const seen: string[] = [];
       for (let index = 0; index < count; index++) {
         await page.keyboard.press(key);

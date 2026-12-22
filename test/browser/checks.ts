@@ -45,7 +45,8 @@ export const overlaps = (page: Page) =>
       }
       for (const element of section.querySelectorAll<HTMLElement>("*")) {
         // What scrolls sideways goes beyond its own box, but isn't shown there.
-        if (element.closest(".varde-hidden") || element.parentElement?.closest(".varde-scroll")) continue;
+        // Formulas are there a second time for screen readers.
+        if (element.closest(".varde-hidden, .katex-mathml") || element.parentElement?.closest(".varde-scroll")) continue;
         const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
         if (width === 0 || height === 0) continue;
         if (left < box.left - 1 || right > box.right + 1 || top < box.top - 1 || bottom > box.bottom + 1) {

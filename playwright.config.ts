@@ -1,18 +1,19 @@
 import { defineConfig, devices } from "@playwright/test";
 import { PORT, SITES } from "./test/demo/sites.js";
+import { FUGACITY_SITES } from "./test/fugacity/sites.js";
 
 /**
  * `astro preview` for a site that is built already. When an AI agent runs Astro, it puts servers in the background,
  * and Playwright then thinks that the server has stopped. `--ignore-lock` prevents that.
  */
-const preview = (port: number, config = "", env: Record<string, string> = {}, base = "/") => ({
-  command: `node node_modules/astro/bin/astro.mjs preview --root playground ${config} --port ${port} --ignore-lock`,
+const preview = (port: number, config = "", env: Record<string, string> = {}, base = "/", root = "playground") => ({
+  command: `node node_modules/astro/bin/astro.mjs preview --root ${root} ${config} --port ${port} --ignore-lock`,
   url: `http://localhost:${port}${base}`,
   env,
   reuseExistingServer: false,
 });
 
-// Tests the built playground and demo site. `bun run test:browser` builds them first.
+// Tests the built playground, demo site and documentation of Fugacity. `bun run test:browser` builds them first.
 export default defineConfig({
   testDir: "test/browser",
   testMatch: "*.browser.ts",
@@ -26,5 +27,6 @@ export default defineConfig({
     ...SITES.map(({ preset, base, port: demo }) =>
       preview(demo, "--config demo.config.mjs", { VARDE_DEMO_PRESET: preset, VARDE_DEMO_BASE: base }, base),
     ),
+    ...FUGACITY_SITES.map(({ name, base, port: fugacity }) => preview(fugacity, "", { VARDE_SITE: name }, base, "test/fugacity")),
   ],
 });
