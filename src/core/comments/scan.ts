@@ -49,9 +49,24 @@ export interface OrdinaryComment extends CommentPlace {
 
 export type Comment = DocComment | OrdinaryComment;
 
+/** How many items at the start of a list fulfil a condition that none of the items after them fulfils. */
+export function countWhere<T>(list: readonly T[], condition: (item: T) => boolean): number {
+  let [low, high] = [0, list.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (condition(list[middle] as T)) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** Where each line of a text starts. */
+export const startsOfLines = (text: string): number[] => [0, ...Array.from(text.matchAll(/\n/g), ({ index }) => index + 1)];
+
 /** Where a character of the comment's text stands in the file. `at` may also be the end of the text. */
 export function positionAt(comment: DocComment, at: number): Position {
-  const segment = comment.segments.findLast((candidate) => candidate.at <= at) as Segment;
+  const { segments } = comment;
+  const segment = segments[countWhere(segments, (candidate) => candidate.at <= at) - 1] as Segment;
   const delta = at - segment.at;
   return { offset: segment.offset + delta, line: segment.line, column: segment.column + delta };
 }
@@ -67,10 +82,11 @@ const TOKEN = new RegExp(
     // The name of a header may contain anything, such as `<sys//types.h>`.
     String.raw`#[ \t]*include[ \t]*<[^>\n]*>`,
     String.raw`(?:u8|[uUL])?R"(?<raw>[^()\\\s"]{0,16})\(`,
-    String.raw`"(?:[^"\\\n]|\\(?:\r\n|[^]))*"?`,
-    String.raw`'(?:[^'\\\n]|\\(?:\r\n|[^]))*'?`,
+    // Written so that a very long string, such as an embedded file, does not exhaust the memory for the search.
+    String.raw`"[^"\\\n]*(?:\\(?:\r\n|[^])[^"\\\n]*)*"?`,
+    String.raw`'[^'\\\n]*(?:\\(?:\r\n|[^])[^'\\\n]*)*'?`,
     // Numbers, with digit separators.
-    String.raw`\.?\d(?:[eEpP][+-]|'?\w|\.)*`,
+    String.raw`\.?\d[\w.]*(?:(?:(?<=[eEpP])[+-]|'(?=\w))[\w.]*)*`,
     // Names, so that the `R` in `FOOR"..."` does not start a raw string.
     String.raw`[\p{L}\p{N}_$]+`,
     String.raw`[^]`,
@@ -101,7 +117,7 @@ interface Draft {
 
 /** Finds the comments, in order. Documentation comments on consecutive lines (`///`) are one comment. */
 export function scanComments(file: string, text: string): Comment[] {
-  const lineStarts = [0, ...Array.from(text.matchAll(/\n/g), ({ index }) => index + 1)];
+  const lineStarts = startsOfLines(text);
   const comments: Comment[] = [];
   const drafts: Draft[] = [];
   /** Comments that no code has followed yet. */
