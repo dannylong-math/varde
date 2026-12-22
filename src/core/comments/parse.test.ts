@@ -43,6 +43,7 @@ const c = (value: string, query: string | null = null): Inline => ({ type: "code
 const m = (tex: string): Inline => ({ type: "math", tex });
 const code = (value: string, lang = "cpp"): Block => ({ type: "code", lang, text: value });
 const list = (...items: Block[][]): Block => ({ type: "list", ordered: false, start: 1, items });
+const note = (...children: Block[]): Block => ({ type: "note", kind: "note", title: null, children });
 const unknown = (value: string): Inline => ({ type: "unknown-command", text: value });
 
 describe("a whole comment", () => {
@@ -122,12 +123,14 @@ describe("brief and details", () => {
     ["a formula in @brief", ["@brief One \\f[ x \\f] two.", "", "Three."], [[t("One")], [{ type: "math", tex: "x" }, p("two."), p("Three.")]]],
     // Doxygen makes the anchor the brief.
     ["an anchor first", ["@anchor a", "", "One."], [[t("One.")], [p({ type: "anchor", id: "a" })]]],
+    ["two anchors first", ["@anchor a @anchor b", "", "One."], [[t("One.")], [p({ type: "anchor", id: "a" }, " ", { type: "anchor", id: "b" })]]],
     ["an anchor in the first paragraph", ["@anchor a", "One."], [[{ type: "anchor", id: "a" }, t(" One.")], []]],
     ["@ingroup first", ["@ingroup a", "", "One."], [[t("One.")], []]],
     // Doxygen: a command about the comment ends the paragraph.
     ["@ingroup between", ["One", "@ingroup a", "two"], [[t("One")], [p("two")]]],
     // Doxygen makes this a list.
     ["a dash after @brief", ["@brief - One"], [[t("- One")], []]],
+    ["an indented list after @brief", ["@brief One.", "", "  - a", "  - b"], [[t("One.")], [list([p("a")], [p("b")])]]],
     ["indented text after a command", ["One", "@ingroup a", "     two"], [[t("One")], [p("two")]]],
   ])("%s", (_, source, expected) => {
     expect(text(...source)).toEqual(expected);
@@ -155,6 +158,15 @@ describe("parameters", () => {
     ]);
   });
 
+  // Doxygen: the same.
+  it("reads no colon after a name", () => {
+    expect(params("@param x: a", "@param y, z : b")).toMatchObject([{ names: ["x"], description: [p("a")] }, { names: ["y", "z"], description: [p(": b")] }]);
+    expect(read(lines("@retval 0: a", "@retval \"b c\" d", "@throws std::bad_alloc: e")).docs).toMatchObject({
+      retvals: [{ value: "0", description: [p("a")] }, { value: "\"b c\"", description: [p("d")] }],
+      throws: [{ type: "std::bad_alloc", ref: ref("std::bad_alloc"), description: [p("e")] }],
+    });
+  });
+
   it("reads template parameters", () => {
     expect(read(lines("@tparam N Component count, or `std::dynamic_extent`.")).docs?.tparams).toEqual([
       { names: ["N"], direction: null, description: [p("Component count, or ", c("std::dynamic_extent", "std::dynamic_extent"), ".")], unit: null, line: 1 },
@@ -176,6 +188,7 @@ describe("parameters", () => {
     ["text on the next line", ["@param x", "  a"], [[p("a")], []]],
     ["a list directly below", ["@param x a", "- b", "- c", "", "d"], [[p("a"), list([p("b")], [p("c")])], [p("d")]]],
     ["a list below, indented", ["@param x a:", "         - b", "         - c"], [[p("a:"), list([p("b")], [p("c")])], []]],
+    ["a list on the next line, nested", ["@param x", "    - b", "      - c"], [[list([p("b"), list([p("c")])])], []]],
     ["a list with blank lines", ["@param x", "- b", "", "- c", "", "  d", "", "e"], [[list([p("b")], [p("c"), p("d")])], [p("e")]]],
     ["a list, then blank lines", ["@param x", "- b", "", ""], [[list([p("b")])], []]],
     ["a list after a blank line", ["@param x a", "", "- b"], [[p("a")], [list([p("b")])]]],
@@ -202,6 +215,12 @@ describe("results and exceptions", () => {
       returns: { description: [p("a"), p("d")], unit: { source: "K" } },
       retvals: [{ value: "nullptr", description: [p("b")] }, { value: "-1", description: [] }],
       throws: [{ type: "std::runtime_error", ref: ref("std::runtime_error"), description: [p("c")] }],
+    });
+  });
+
+  it("keeps a second unit in the text", () => {
+    expect(read(lines("@return Temperature [K].", "@return Pressure [Pa].")).docs?.returns).toEqual({
+      description: [p("Temperature."), p("Pressure [Pa].")], unit: { source: "K", factors: [{ symbol: "K", power: 1 }] },
     });
   });
 
@@ -250,6 +269,7 @@ describe("notes and conditions", () => {
     expect(see("@ref a::B \"B\" and `C`, 1.5")).toEqual([
       p({ type: "symbol", ref: ref("a::B"), children: [t("B")] }, " and ", c("C", "C"), ", 1.5"),
     ]);
+    expect(see("operator<<, a::operator->, x < y")).toEqual([p(symbol("operator<<"), ", ", symbol("a::operator->"), ", x < y")]);
     expect(see("")).toEqual([]);
   });
 });
@@ -303,7 +323,8 @@ describe("code", () => {
     ["a fence with braces", ["~~~{.sh}", "a", "```", "~~~"], [code("a\n```", "sh")]],
     ["a fence without a language", ["````", "```", "````"], [code("```", "")]],
     ["a fence in a list", ["- a", "  ```", "  @note", "  ```"], [list([p("a"), code("@note", "")])]],
-    ["a fence without an end", ["```", "@note"], [code("@note", "")]],
+    // The first line's indentation counts, wherever the text starts.
+    ["an indented list after a section", ["@note a", "", "  - b", "  - c", "    - d"], [note(p("a")), list([p("b")], [p("c"), list([p("d")])])]],
     // Doxygen: the same.
     ["indented code", ["    @note a", "", "    \\f$ b", "", "c"], [code("@note a\n\n\\f$ b", ""), p("c")]],
     ["@code in indented code", ["    @code", "    a", "    @endcode"], [code("@code\na\n@endcode", "")]],
@@ -333,6 +354,19 @@ describe("code", () => {
       c("a::b", "a::b"), t(". "), c("c", "c"), t(", ("), c("d", "d"), t(") "), c("f(int, double)", "f(int, double)"), t("!"),
     ]],
     ["@c \"a b\" @c ... @c -1 @c x's", [c("\"a b\""), t(" "), c("..."), t(" "), c("-1"), t(" "), c("x's")]],
+    ["@c true/@c false @c a-\\c b.", [c("true", "true"), t("/"), c("false", "false"), t(" "), c("a", "a"), t("-"), c("b", "b"), t(".")]],
+    // Doxygen: marks around a command are not part of its word.
+    ["[@c a] \"@c b\" *@c c* **e @c d**, [@ref e] @c x[0]", [
+      t("["), c("a", "a"), t("] \""), c("b", "b"), t("\" "), { type: "emphasis", children: [c("c", "c")] }, t(" "),
+      { type: "strong", children: [t("e "), c("d", "d")] }, t(", ["), { type: "symbol", ref: ref("e"), children: [t("e")] }, t("] "), c("x[0]"),
+    ]],
+    ["@c std::pair<int, A<int, B>> x, @c a < b, @c | @c char* @c @c x", [
+      c("std::pair<int, A<int, B>>"), t(" x, "), c("a", "a"), t(" < b, "), c("|"), t(" "), c("char*"), t(" "), c("@c"), t(" x"),
+    ]],
+    // Doxygen: the same.
+    ["*a, @c char* b __@c c__ _@c d_ @c e_", [
+      t("*a, "), c("char*"), t(" b "), { type: "strong", children: [c("c", "c")] }, t(" "), { type: "emphasis", children: [c("d", "d")] }, t(" "), c("e_", "e_"),
+    ]],
     // The name of a parameter is never a link.
     ["\\p a and \\p b.", [c("a"), t(" and "), c("b"), t(".")]],
   ])("in the text: %s", (source, expected) => {
@@ -342,6 +376,15 @@ describe("code", () => {
   it("goes on in the next line", () => {
     expect(text("`a", "@note` @c", "b")).toEqual([[c("a @note"), t(" "), c("b", "b")], []]);
     expect(text("`a", "", "b`")).toEqual([[t("`a")], [p("b`")]]);
+  });
+
+  // Doxygen drops or hides the parameter.
+  it("does not let a stray ` hide the command in the next line", () => {
+    for (const ticks of ["`", "```"]) {
+      expect(read(lines(`Uses ${ticks} here.`, `@param[in] x The ${ticks}x${ticks} value.`)).docs).toMatchObject({
+        brief: [t(`Uses ${ticks} here.`)], params: [{ names: ["x"], description: [p("The ", c("x", "x"), " value.")] }],
+      });
+    }
   });
 });
 
@@ -375,11 +418,27 @@ describe("structure", () => {
     // Doxygen: what comes before belongs to it too.
     ["text before", ["A.", "@name B"], [[{ kind: "name", title: "B" }, [t("A.")]]]],
     ["the end of one block and the start of the next", ["@}", "@name B", "C.", "@{"], ["close", [{ kind: "name", title: "B" }, [t("C.")]], "open"]],
-    ["text after @} in the same line", ["@} - A."], ["close", [{ kind: "declaration" }, [t("- A.")]]]],
+    // Doxygen takes all of the line as the title.
+    ["@{ after a title", ["@name A b @{"], [[{ kind: "name", title: "A b" }, undefined], "open"]],
+    ["@{ after the name of a group", ["@addtogroup a @{"], [[{ kind: "group", command: "addtogroup", id: "a", title: "" }, undefined], "open"]],
+    ["a command after a title", ["@name A x@brief @brief B."], [[{ kind: "name", title: "A x@brief" }, [t("B.")]]]],
+    ["a formula after @} in the same line", ["@} \\f$a", "b\\f$"], ["close", [{ kind: "declaration" }, [m("a\nb")]]]],
     ["text after @}", ["@}", "A."], ["close", [{ kind: "declaration" }, [t("A.")]]]],
     ["only @ingroup", ["@ingroup a"], [[{ kind: "declaration" }, undefined]]],
   ])("%s", (_, source, expected) => {
     expect(targets(...source)).toEqual(expected);
+  });
+
+  // Doxygen ignores it.
+  it("does not take the label of @} for documentation of the next declaration", () => {
+    const { entries, problems } = parse(lines("@} // end of A", "@brief B."));
+    expect(entries).toMatchObject([{ type: "close" }, { target: { kind: "declaration" }, docs: { brief: [t("B.")] } }]);
+    expect(problems).toEqual([
+      {
+        rule: "orphan-comment", severity: "warning", file: "a.hpp", line: 1, column: 8, message: "\"// end of A\" after @} documents nothing",
+        suggestion: "Put it in an ordinary comment, or on a line of its own if it documents what follows",
+      },
+    ]);
   });
 
   it("reads group markers in all comment styles", () => {
@@ -410,8 +469,9 @@ describe("structure", () => {
     ]);
   });
 
-  it("finds no such mistake when nothing follows", () => {
+  it("finds no such mistake when nothing or another block follows", () => {
     expect(parse(lines("@{", "", "@}")).problems).toEqual([]);
+    expect(parse(lines("@{", "@name A"))).toMatchObject({ problems: [], entries: [{ type: "open" }, { joinedToGroup: false }] });
   });
 
   it("separates what is internal", () => {
@@ -427,6 +487,13 @@ describe("structure", () => {
   it("keeps the place of copies", () => {
     expect(read(lines("@copydoc a::f(int, double)"))).toMatchObject({
       docs: null, copies: [{ kind: "copydoc", ref: ref("a::f(int, double)"), at: 0, line: 1, column: 5 }],
+    });
+    // Doxygen: `const` belongs to the name.
+    expect(read(lines("@copydoc a::f(int) const", "@copydetails g const"))).toMatchObject({
+      docs: { body: [p("const")] }, copies: [{ ref: ref("a::f(int) const") }, { ref: ref("g") }],
+    });
+    expect(read(lines("@copybrief f(std::function<void(int)> g) const &", "@copydoc g(int(*)(int(*)(int))) &&"))).toMatchObject({
+      docs: null, copies: [{ ref: ref("f(std::function<void(int)> g) const &") }, { ref: ref("g(int(*)(int(*)(int))) &&") }],
     });
     // The brief comes from the copy, so the text after it is not the brief.
     expect(read(lines("@copybrief f", "", "A."))).toMatchObject({ docs: { brief: [], body: [p("A.")] }, copies: [{ kind: "copybrief", at: 0 }] });
@@ -445,6 +512,13 @@ describe("structure", () => {
     expect(text("@ref a::b. (@ref f(int, double)) \\ref c \"the *text*\", @ref ideal-models")).toEqual([
       [symbol("a::b"), t(". ("), symbol("f(int, double)"), t(") "), symbol("c", "the *text*"), t(", "), symbol("ideal-models")], [],
     ]);
+    // Doxygen: the text may stand on the next line, and Markdown links can point at names.
+    expect(text("@ref a", "  \"b", "  c\" [the *d*](@ref e) [f](@ref g \"h\")")).toEqual([
+      [
+        symbol("a", "b c"), t(" "), { type: "symbol", ref: ref("e"), children: [t("the "), { type: "emphasis", children: [t("d")] }] }, t(" "),
+        { type: "link", url: "@ref g \"h\"", title: null, children: [t("f")] },
+      ], [],
+    ]);
   });
 });
 
@@ -461,6 +535,12 @@ describe("Markdown", () => {
         " ", { type: "link", url: "z", title: "t", children: [t("d")] }),
     ]],
     ["an image by reference", ["![a][b]", "", "[b]: c", "[b]: d"], [p({ type: "image", url: "c", alt: "a", title: null }), p("[b]: d")]],
+    ["a table with commands", ["|@c a|@ref b|", "|-|-|", "|@c c|@c d\\|e|"], [
+      {
+        type: "table", align: [null, null], header: [[c("a", "a")], [{ type: "symbol", ref: ref("b"), children: [t("b")] }]],
+        rows: [[[c("c", "c")], [c("d\\|e")]]],
+      },
+    ]],
     ["a definition without a reference", ["[a]: b"], [p("[a]: b")]],
     ["line breaks", ["a  ", "b\\", "c"], [p("a", { type: "break" }, "b", { type: "break" }, "c")]],
     ["HTML", ["a <b>c</b> <!-- @note --> std::vector<double>", "", "<div>", "d", "</div>"], [
@@ -477,11 +557,27 @@ describe("Markdown", () => {
       { type: "table", align: ["left", "right"], header: [[t("a")], [t("b")]], rows: [[[t("c")], [c("d|e")]]] },
     ]],
     ["no front matter or footnotes", ["[^1] a"], [p("[^1] a")]],
-    ["placeholders in attributes", ["[a](x@@y '@@') ![@@](b)"], [
-      p({ type: "link", url: "x@@y", title: "@@", children: [t("a")] }, " ", { type: "image", url: "b", alt: "@@", title: null }),
+    // `@@` stands for `@` there too.
+    ["placeholders in attributes", ["[a](x@@y '@@') ![@@](b) [c](@@)"], [
+      p({ type: "link", url: "x@y", title: "@", children: [t("a")] }, " ", { type: "image", url: "b", alt: "@", title: null }, " ",
+        { type: "link", url: "@", title: null, children: [t("c")] }),
     ]],
   ])("%s", (_, source, expected) => {
     expect(body(...source)).toEqual(expected);
+  });
+
+  // Doxygen: the same.
+  it("finds definitions anywhere in the comment", () => {
+    const link = (url: string, label: string): Inline => ({ type: "link", url, title: null, children: [t(label)] });
+    expect(read(lines("A [b] [c][D  e].", "@param x [b], [f]", "", "[b]: u@@v", "[d E]: w", "[b]: again", "[g]: unused")).docs).toMatchObject({
+      brief: [t("A "), link("u@v", "b"), t(" "), link("w", "c"), t(".")],
+      params: [{ description: [p(link("u@v", "b"), ", [f]")] }],
+      body: [p("[b]: again"), p("[g]: unused")],
+    });
+    // The definition itself stands in another section, and in a quote.
+    expect(read(lines("A [b].", "@note c", "> [b]:", ">   u", "", "```", "[b]", "```")).docs).toMatchObject({
+      brief: [t("A "), link("u", "b"), t(".")], body: [note(p("c"), { type: "quote", children: [] }), code("[b]", "")],
+    });
   });
 
   it("does not take a rule at the start for front matter", () => {
@@ -497,6 +593,7 @@ describe("what is not a command", () => {
   it.each([
     ["me@example.com and a.b@note.org", "me@example.com and a.b@note.org"],
     ["C:\\dir\\new and ..\\param\\x", "C:\\dir\\new and ..\\param\\x"],
+    ["C:\\file x, ..\\name y and a/@file.", "C:\\file x, ..\\name y and a/@file."],
     ["x@note y@param", "x@note y@param"],
     ["\\\\param \\@note @@note", "\\param @note @note"],
     ["a @ b, @1 and \\ c", "a @ b, @1 and \\ c"],
@@ -510,6 +607,13 @@ describe("what is not a command", () => {
   });
 });
 
+describe("commands after punctuation", () => {
+  // Doxygen: the same.
+  it("reads them when a space follows", () => {
+    expect(body("A.@note b", "", "(see:\\c c)")).toEqual([p("A."), note(p("b")), p("(see:", c("c", "c"), ")")]);
+  });
+});
+
 describe("mistakes", () => {
   it("shows unknown commands as written, and reports them", () => {
     const { entries, problems } = parse(lines("A \\alpha{x} *b @foo*", "@returns c"));
@@ -520,6 +624,12 @@ describe("mistakes", () => {
       { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 1, column: 7, message: "Unknown command \\alpha", suggestion: null },
       { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 1, column: 20, message: "Unknown command @foo", suggestion: null },
       { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 2, column: 5, message: "Unknown command @returns", suggestion: "Write @return" },
+    ]);
+  });
+
+  it("reports \\n, which Doxygen reads as a line break, also after a word", () => {
+    expect(complaints("One.\\n Two\\n", "C:\\n \\n")).toEqual([
+      "1:9 unknown-command: Unknown command \\n", "1:15 unknown-command: Unknown command \\n", "2:10 unknown-command: Unknown command \\n",
     ]);
   });
 
@@ -539,8 +649,12 @@ describe("mistakes", () => {
     ["@tparam", "@tparam needs the name of a parameter"],
     ["@retval", "@retval needs a value"],
     ["@throws", "@throws needs the type of an exception"],
+    ["@throws A, B when", "@throws needs a single type of exception"],
     ["@defgroup", "@defgroup needs the name of a group"],
+    ["@defgroup a.b C", "@defgroup needs the name of a group"],
     ["@ingroup", "@ingroup needs the name of a group"],
+    ["@ingroup a, b", "@ingroup needs the name of a group"],
+    ["@anchor a/b", "@anchor needs a name"],
     ["@namespace", "@namespace needs the name of a namespace"],
     ["@copydoc", "@copydoc needs the name of a symbol"],
     ["@anchor", "@anchor needs a name"],
@@ -566,6 +680,46 @@ describe("mistakes", () => {
     expect(complaints("a \\f$ x", "", "b \\f$y\\f$ c")).toEqual([
       "1:7 malformed-command: \\f$ needs another \\f$ in the same paragraph",
     ]);
+  });
+
+  it("does not take the command in the next line for a word", () => {
+    const { entries, problems } = parse(lines("Uses @ref", "@param x a"));
+    expect(entries).toMatchObject([{ docs: { brief: [t("Uses "), unknown("@ref")], params: [{ names: ["x"] }] } }]);
+    expect(problems).toMatchObject([{ rule: "malformed-command", line: 1, column: 10 }]);
+  });
+
+  it("does not let @code in indented code hide what follows", () => {
+    for (const rest of [[], ["", "@code", "c", "@endcode"]]) {
+      expect(read(lines("A.", "", "    @code", "", "B.", "", "@param x b", ...rest)).docs).toMatchObject({
+        body: [code("@code", ""), p("B."), ...(rest.length > 0 ? [code("c")] : [])], params: [{ names: ["x"] }],
+      });
+    }
+  });
+
+  it("does not let a formula without an end hide a command", () => {
+    const { entries, problems } = parse(lines("A \\f[ x", "@param y b", "\\f[ z \\f] \\f{a}{", "\\note c", "\\f{a}{ d \\f}"));
+    expect(entries).toMatchObject([
+      { docs: { params: [{ names: ["y"], description: [p("b"), { type: "math", tex: "z" }, p(unknown("\\f{"), "a}{")] }], body: [{ kind: "note" }] } },
+    ]);
+    expect(problems.map(({ rule, line, column }) => [rule, line, column])).toEqual([["malformed-command", 1, 7], ["malformed-command", 3, 15]]);
+  });
+
+  it("reports a fence without an end", () => {
+    const { entries, problems } = parse(lines("```", "@note"));
+    expect(entries).toMatchObject([{ docs: { body: [code("@note", "")] } }]);
+    expect(problems).toMatchObject([{ rule: "malformed-command", line: 1, column: 5, message: "``` needs a ``` at its end" }]);
+    // In a list, the fence ends with the list.
+    const inList = parse(lines("- ~~~", "  @c a", "", "b", "@param x c"));
+    expect(inList.entries).toMatchObject([{ docs: { body: [list([code("@c a", "")]), p("b")], params: [{ names: ["x"] }] } }]);
+    expect(inList.problems).toMatchObject([{ line: 1, column: 7, message: "~~~ needs a ~~~ at its end" }]);
+    // In HTML, Markdown sees no code.
+    expect(complaints("<div>", "```", "@c a")).toEqual(["2:5 malformed-command: ``` needs a ``` at its end"]);
+  });
+
+  it("reports an end that probably belongs to another command", () => {
+    const { entries, problems } = parse(lines("@code", "a", "@code", "b", "@endcode"));
+    expect(entries).toMatchObject([{ docs: { body: [code("a\n@code\nb")] } }]);
+    expect(problems).toMatchObject([{ rule: "malformed-command", line: 1, column: 5, message: "@code needs an @endcode" }]);
   });
 
   // Doxygen: the same.
@@ -633,5 +787,16 @@ describe("units", () => {
     expect(problems).toEqual([]);
     expect(entries).toMatchObject([{ measured: null, unitProblem: { rule: "unit-suspect", line: 1, column: 13 } }]);
     expect(parse("/// @brief Entropy [J/molK].\n/// @note [K").entries).toMatchObject([{ unitProblem: { line: 1, column: 20 } }]);
+  });
+
+  it.each<[string, string[], [number, number]]>([
+    ["after an anchor", ["@anchor a", "", "Entropy [J/molK]."], [3, 13]],
+    ["before a list", ["Entropy [J/molK]", "- [a]"], [1, 13]],
+    ["before a formula", ["Entropy [J/molK] \\f[ x[1] \\f]"], [1, 13]],
+    ["written as an entity", ["Entropy &#91;J/molK]"], [1, 5]],
+    ["the second one", ["[J/molK] is", "[J/molK]", "- [J/molK]"], [2, 5]],
+    ["over two lines", ["Entropy [J/(mol", "  K^)]"], [1, 13]],
+  ])("finds the place of a wrong unit: %s", (_, source, [line, column]) => {
+    expect(parse(lines(...source)).entries).toMatchObject([{ unitProblem: { line, column } }]);
   });
 });

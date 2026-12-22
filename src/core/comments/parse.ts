@@ -2,9 +2,9 @@
 import type { Block, Documentation, Inline, NoteKind, Problem, RuleName, SymbolRef, Unit } from "../model.ts";
 import type { ResolvedOptions } from "../options.ts";
 import type { SourceRange } from "../raw.ts";
-import { type CopyKind, findCommands, isSymbolName, pending, type Section, type Span, type Structure, type Token } from "./commands.ts";
+import { type CopyKind, findCommands, isSymbolName, type Mistake, pending, type Section, type Span, type Structure, type Token } from "./commands.ts";
 import { findCode, MarkdownReader } from "./markdown.ts";
-import { type DocComment, type Position, positionAt } from "./scan.ts";
+import { countWhere, type DocComment, type Position, positionAt, startsOfLines } from "./scan.ts";
 import { looksLikeUnit, parseUnit } from "./units.ts";
 
 /** What a part of a comment documents. */
@@ -62,8 +62,8 @@ export type ParseOptions = Pick<ResolvedOptions, "units">;
 /** One `Documentation` while it is being read. */
 class DocsBuilder {
   brief: Inline[] | null = null;
-  /** End of the brief in the comment's text. */
-  briefEnd = 0;
+  /** Where the brief starts in the comment's text. */
+  briefStart = 0;
   body: Block[] = [];
   /** Index in `body` of the paragraph that becomes the brief when there is no `@brief`. */
   candidate: number | null = null;
@@ -100,9 +100,34 @@ interface EntryDraft {
   joinedToGroup: boolean;
 }
 
+/** What is known about a comment before its text is read. */
+interface Preparation {
+  tokens: Token[];
+  mistakes: Mistake[];
+  /** Where Markdown sees code, in order. */
+  code: Span[];
+  reader: MarkdownReader;
+}
+
 export function parseComment(comment: DocComment, options: ParseOptions): ParsedComment {
   const { text } = comment;
+  // Commands decide what is code, as in `@code`, and code decides what is a command. So first look for code that
+  // is only indented, with everything that has an end of its own out of the way.
+  const code = findCode(mask(text, findCommands(text)));
+  const reader = new MarkdownReader(text);
+  const preparation = { ...findCommands(text, code), code, reader };
+  const first = readComment(comment, options, preparation);
+  if (!reader.hasDefinitions) return first;
+  reader.restart();
+  readComment(comment, options, preparation);
+  reader.restart();
+  return readComment(comment, options, preparation);
+}
+
+function readComment(comment: DocComment, options: ParseOptions, { tokens, mistakes, code, reader }: Preparation): ParsedComment {
+  const { text } = comment;
   const { enabled, extraSymbols } = options.units;
+  const lineStarts = startsOfLines(text);
   const entries: CommentEntry[] = [];
   const problems: Problem[] = [];
 
@@ -111,12 +136,7 @@ export function parseComment(comment: DocComment, options: ParseOptions): Parsed
     return { rule, severity: "warning", message, suggestion, file: comment.range.file, line, column };
   };
 
-  // Commands decide what is code, as in `@code`, and code decides what is a command. So first look for code that
-  // is only indented, with everything that has an end of its own out of the way.
-  const code = findCode(mask(text, findCommands(text).tokens));
-  const { tokens, mistakes } = findCommands(text, code);
   for (const { rule, message, suggestion, at } of mistakes) problems.push(problem(rule, message, suggestion, at));
-  const reader = new MarkdownReader(text);
 
   let entry = newEntry(0, false);
   const docs = (): DocsBuilder => entry.internal ?? entry.docs;
@@ -139,7 +159,8 @@ export function parseComment(comment: DocComment, options: ParseOptions): Parsed
   }
 
   function finishEntry(end: number): void {
-    const { target, internal, groups, joinedToGroup } = entry;
+    const { target, internal, groups } = entry;
+    const joinedToGroup = entry.joinedToGroup && target.kind === "declaration";
     const { copies } = entry.docs;
     const documentation = entry.docs.finish(comment.range);
     const start = entry.start + text.slice(entry.start, end).search(/\S|$/);
@@ -159,7 +180,7 @@ export function parseComment(comment: DocComment, options: ParseOptions): Parsed
       copies,
       internal: internal && { docs: internal.finish(comment.range), copies: internal.copies },
       measured: unit && { brief: rest, unit },
-      unitProblem: suspect === null ? null : unitProblem(suspect, entry.docs.briefEnd),
+      unitProblem: suspect === null ? null : unitProblem(suspect, documentation?.brief, entry.docs.briefStart),
       groups,
       joinedToGroup,
       range: { file: comment.range.file, start: from.offset, end: to.offset, line: from.line, column: from.column, endLine: to.line },
@@ -173,6 +194,7 @@ export function parseComment(comment: DocComment, options: ParseOptions): Parsed
       case "close":
         finishEntry(start);
         entries.push({ type: structure.type, ...position });
+        if (structure.type === "close") end = skipLabel(end);
         entry = newEntry(end, structure.type === "open");
         break;
       case "ingroup":
@@ -196,25 +218,35 @@ export function parseComment(comment: DocComment, options: ParseOptions): Parsed
     return end;
   }
 
+  /** Goes past a label such as `// end of group` after `@}`, which would else document the next declaration. */
+  function skipLabel(start: number): number {
+    const next = tokens[countWhere(tokens, (token) => token.start < start)];
+    const end = endOfLine(start, next?.start ?? text.length);
+    const label = text.slice(start, end).trim();
+    if (label === "" || (next && next.type !== "section" && next.type !== "structure" && end === next.start)) return start;
+    const suggestion = "Put it in an ordinary comment, or on a line of its own if it documents what follows";
+    problems.push(problem("orphan-comment", `"${label}" after @} documents nothing`, suggestion, text.indexOf(label, start)));
+    return end;
+  }
+
   // -------------------------------------------------------------- text
 
   /** Adds text that belongs to no command. */
   function addBody(start: number, end: number): void {
     const builder = docs();
     const from = start + text.slice(start, end).search(/\S|$/);
-    const isCode = code.some((span) => span.start <= from && from < span.end);
-    const source = markdown(isCode ? start : from, end);
-    const blocks = startsLine(from) ? reader.read(source) : reader.readRest(source);
+    const isCode = from < (code[countWhere(code, (span) => span.start <= from) - 1]?.end ?? 0);
+    const blocks = isCode ? reader.read(markdown(start, end)) : readText(from, end);
     if (!builder.sealed && builder.candidate === null) {
-      const isAnchor = (inline: Inline) => inline.type === "anchor";
+      const isAnchor = (inline: Inline) => inline.type === "anchor" || (inline.type === "text" && inline.text.trim() === "");
       const first = blocks.findIndex((block) => !(block.type === "paragraph" && block.children.every(isAnchor)));
       if (blocks[first]?.type === "paragraph") {
         builder.candidate = builder.body.length + first;
-        if (builder.brief === null) builder.briefEnd = endOfParagraph(from, end);
+        if (builder.brief === null) builder.briefStart = from;
       }
       builder.sealed = first >= 0;
     }
-    builder.body.push(...blocks);
+    for (const block of blocks) builder.body.push(block);
   }
 
   /** Adds a command with its text, and returns where that ends. */
@@ -231,15 +263,14 @@ export function parseComment(comment: DocComment, options: ParseOptions): Parsed
       title = reader.readTitle(markdown(token.end, from));
     }
     const end = endOfParagraph(from, limit);
-    let source = dedent(markdown(from, end).trimStart());
-    if (section.type === "note" && section.kind === "see") source = holdNames(source);
-    const blocks = startsLine(from + text.slice(from, end).search(/\S|$/)) ? reader.read(source) : reader.readRest(source);
+    from += text.slice(from, end).search(/\S|$/);
+    const blocks = readText(from, end, section.type === "note" && section.kind === "see" ? holdNames : undefined);
 
     if (section.type === "brief") {
       const [first, ...rest] = blocks;
       if (builder.brief === null && first?.type === "paragraph") {
         builder.brief = first.children;
-        builder.briefEnd = end;
+        builder.briefStart = from;
         builder.body.push(...rest);
       } else builder.body.push(...blocks);
       return end;
@@ -251,14 +282,15 @@ export function parseComment(comment: DocComment, options: ParseOptions): Parsed
       case "param":
       case "tparam": {
         const { names, direction } = section;
-        const { description, unit } = describe(blocks, end);
+        const { description, unit } = describe(blocks, from);
         builder[section.type === "param" ? "params" : "tparams"].push({ names, direction, description, unit, line });
         break;
       }
       case "return": {
-        const { description, unit } = describe(blocks, end);
         const before = builder.returns;
-        builder.returns = { description: [...(before?.description ?? []), ...description], unit: before?.unit ?? unit };
+        // There is place for one unit only. Another one stays in the text.
+        const { description, unit } = before?.unit ? { description: blocks, unit: before.unit } : describe(blocks, from);
+        builder.returns = { description: [...(before?.description ?? []), ...description], unit };
         break;
       }
       case "retval":
@@ -273,17 +305,24 @@ export function parseComment(comment: DocComment, options: ParseOptions): Parsed
     return end;
   }
 
-  /** Whether there is only space between the start of the line and this place. */
-  function startsLine(index: number): boolean {
-    return text.slice(text.lastIndexOf("\n", index - 1) + 1, index).trim() === "";
+  /** Reads the text from the first character that is not a space on. */
+  function readText(from: number, end: number, prepare = (source: string): string => source): Block[] {
+    const indentation = text.slice(lineStarts[countWhere(lineStarts, (at) => at <= from) - 1], from);
+    const source = markdown(from, end);
+    if (indentation.trim() !== "") return reader.readRest(prepare(dedent(source)));
+    // Markdown would take more than three spaces for code.
+    if (/^ {0,3}$/.test(indentation)) return reader.read(indentation + prepare(source));
+    return reader.read(prepare(source.replace(new RegExp(`\\n[ \\t]{1,${indentation.length}}`, "g"), "\n")));
   }
 
   /** The text with placeholders for formulas and the like. */
   function markdown(start: number, end: number): string {
     let result = "";
     let from = start;
-    for (const token of tokens) {
-      if (token.type !== "item" || token.start < start || token.start >= end) continue;
+    for (let index = countWhere(tokens, (token) => token.start < start); index < tokens.length; index++) {
+      const token = tokens[index] as Token;
+      if (token.start >= end) break;
+      if (token.type !== "item") continue;
       result += text.slice(from, token.start) + reader.hold(token.item, text.slice(token.start, token.end));
       from = token.end;
     }
@@ -296,15 +335,16 @@ export function parseComment(comment: DocComment, options: ParseOptions): Parsed
 
   /** In the text of `@see`, names between commas are symbols. */
   function holdNames(source: string): string {
-    return source.replace(/(?<=^|,)(\s*)((?:[^\s,()<>]|\([^()]*\)|<[^<>]*>)+?)(?=\.?\s*(?:,|$))/g, (all, space: string, name: string) => {
+    return source.replace(/(?<=^|,)(\s*)((?:operator[-<>=]+|[^\s,()<>]|\([^()]*\)|<[^<>]*>)+?)(?=\.?\s*(?:,|$))/g, (all, space: string, name: string) => {
       if (!isSymbolName(name)) return all;
       const children: Inline[] = [{ type: "text", text: name }];
       return space + reader.hold({ display: "inline", value: { type: "symbol", ref: pending(name), children } }, name);
     });
   }
 
+  /** Only for places after the first token. */
   function isInToken(index: number): boolean {
-    return tokens.some((token) => token.start < index && index < token.end);
+    return index < (tokens[countWhere(tokens, (token) => token.start < index) - 1] as Token).end;
   }
 
   function endOfLine(start: number, limit: number): number {
@@ -334,12 +374,12 @@ export function parseComment(comment: DocComment, options: ParseOptions): Parsed
 
   // -------------------------------------------------------------- units
 
-  /** Takes a unit from the end of the last paragraph. */
-  function describe(blocks: Block[], end: number): { description: Block[]; unit: Unit | null } {
+  /** Takes a unit from the end of the last paragraph. `from` is where the text starts. */
+  function describe(blocks: Block[], from: number): { description: Block[]; unit: Unit | null } {
     const last = blocks.at(-1);
     if (last?.type !== "paragraph") return { description: blocks, unit: null };
     const { unit, rest, suspect } = takeUnit(last.children);
-    if (suspect !== null) problems.push(unitProblem(suspect, end));
+    if (suspect !== null) problems.push(unitProblem(suspect, blocks, from));
     if (!unit) return { description: blocks, unit };
     const kept: Block[] = rest.length > 0 ? [{ type: "paragraph", children: rest }] : [];
     return { description: [...blocks.slice(0, -1), ...kept], unit };
@@ -361,21 +401,36 @@ export function parseComment(comment: DocComment, options: ParseOptions): Parsed
     return { unit, rest: [...inlines.slice(0, -1), ...(text === "" ? [] : [{ type: "text" as const, text }])], suspect: null };
   }
 
-  function unitProblem(bracket: string, end: number): Problem {
+  /** `content` ends with the bracket, or with it and a full stop, and `from` is where its text starts. */
+  function unitProblem(bracket: string, content: unknown, from: number): Problem {
+    const written = bracket.replace(/\.$/, "");
     const suggestion = "Write units as in [J/(mol K)], or put the text in backticks if it is not a unit";
-    return problem("unit-suspect", `${bracket.replace(/\.$/, "")} looks like a unit, but is not one`, suggestion, text.lastIndexOf("[", end - 1));
+    // The same text may stand there several times. Written in another way, as with `&#91;`, it is not found.
+    const count = JSON.stringify(content).split(written).length - 1;
+    const pattern = new RegExp(written.replace(/[[\]()^*.]/g, "\\$&").replace(/\s+/g, "\\s+"), "g");
+    pattern.lastIndex = from;
+    let at = from;
+    for (let index = 0; index < count; index++) at = pattern.exec(text)?.index ?? from;
+    return problem("unit-suspect", `${written} looks like a unit, but is not one`, suggestion, at);
   }
 }
 
 const LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]/;
 
-/** Replaces items by letters, so that Markdown sees words of the same length in their place. */
-function mask(text: string, tokens: Token[]): string {
-  let result = "";
+/**
+ * Replaces items by letters, so that Markdown sees words of the same length in their place. Items with a mistake keep
+ * their lines: they may only be part of indented code, and then they don't go as far as it seems.
+ */
+function mask(text: string, { tokens, mistakes }: { tokens: Token[]; mistakes: Mistake[] }): string {
+  const wrong = new Set(mistakes.map(({ at }) => at));
+  const parts: string[] = [];
+  let from = 0;
   for (const { type, start, end } of tokens) {
-    if (type === "item") result += text.slice(result.length, start) + "x".repeat(end - start);
+    if (type !== "item") continue;
+    parts.push(text.slice(from, start), text.slice(start, end).replace(wrong.has(start) ? /[^\n]/g : /[^]/g, "x"));
+    from = end;
   }
-  return result + text.slice(result.length);
+  return parts.join("") + text.slice(from);
 }
 
 /** Removes the indentation that the lines after the first share. */

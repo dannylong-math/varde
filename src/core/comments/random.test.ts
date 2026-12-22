@@ -96,13 +96,16 @@ describe("any comment", () => {
     await fc.assert(
       fc.property(marked, fc.constantFrom(...styles), (content, style) => {
         const words = (from: string) => (from.match(/w\d+w/g) ?? []).sort();
-        const parsed = parse(style(content)).flatMap(({ entries }) =>
+        const comments = parse(style(content));
+        // Text that documents nothing is only in the message about it.
+        const orphans = comments.flatMap(({ problems }) => problems.flatMap(({ rule, message }) => (rule === "orphan-comment" ? message : [])));
+        const parsed = comments.flatMap(({ entries }) =>
           entries.map((entry) => (entry.type === "docs" ? { ...entry, measured: null, unitProblem: null } : entry)));
         const kept = strings(JSON.parse(JSON.stringify(parsed, (key, value: unknown) => (key === "query" ? undefined : value)))).join("\n");
         // `@copydoc` names its target only in the query.
         const targets = parsed.flatMap((entry) =>
           entry.type === "docs" ? [...entry.copies, ...(entry.internal?.copies ?? [])].map(({ ref }) => ref.query) : []).join("\n");
-        expect(words(`${kept}\n${targets}`)).toEqual(words(content));
+        expect(words([kept, targets, ...orphans].join("\n"))).toEqual(words(content));
       }),
       { numRuns: 3000 },
     );
@@ -130,6 +133,23 @@ describe("any comment", () => {
     }
     const deep = `/*! ${"*a **b ".repeat(200)}w0w${"** c* ".repeat(200)} */`;
     expect(JSON.stringify(parse(deep)[0]?.entries).match(/w0w/g)).toHaveLength(1);
+  });
+
+  // With 1000 times as much as this, a program that compares everything with everything would need minutes.
+  it("needs no more time per command in a long comment", () => {
+    const parts = [
+      "@param x a [K].\n\n", "\\f$x\\f$ ", "` `` ", "<!-- ", "\\f[ ", "\\f{a}{ ", "@param[", "```\na\n```\n", "@{ @} ", "@see a,", "@copydoc f\n", "@bad ",
+      "@internal ", "@param x a\n\n    b\n", "@param x [a]\n\n[a]: b\n", "@c a/", "@throws ", "@code\n",
+    ];
+    for (const part of parts) {
+      const start = performance.now();
+      expect(parse(`/*! ${part.repeat(30_000)} */`)).toHaveLength(1);
+      expect(performance.now() - start, part).toBeLessThan(5000);
+    }
+  }, 120_000);
+
+  it("copes with very many blocks", () => {
+    expect(parse(`/*! a\n${"```\na\n```\n".repeat(200_000)} */`)).toMatchObject([{ problems: [] }]);
   });
 
   it("knows where the text is", () => {

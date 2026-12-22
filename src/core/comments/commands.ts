@@ -3,6 +3,7 @@
  * except that commands inside code are not commands.
  */
 import type { Block, DocParam, Inline, NoteKind, RuleName, SymbolRef } from "../model.ts";
+import { countWhere, startsOfLines } from "./scan.ts";
 
 /** A stretch of the comment's text. */
 export interface Span {
@@ -57,11 +58,22 @@ const SYNONYMS = new Map([
 const NOTES = [
   "note", "warning", "attention", "remark", "deprecated", "since", "todo", "see", "par", "pre", "post", "invariant",
 ] as const satisfies NoteKind[];
-const COMMANDS = [
+/** Commands that end the text of the command before them. */
+const DIVIDERS = [
   ...NOTES, "brief", "details", "param", "tparam", "return", "retval", "throws", "defgroup", "addtogroup", "ingroup",
-  "name", "file", "namespace", "anchor", "ref", "internal", "code", "endcode", "snippet", "verbatim", "endverbatim",
-  "c", "p", "copydoc", "copybrief", "copydetails",
+  "name", "file", "namespace", "internal", "copydoc", "copybrief", "copydetails",
 ];
+const COMMANDS = [...DIVIDERS, "anchor", "ref", "c", "p", "code", "endcode", "snippet", "verbatim", "endverbatim"];
+
+const DIVIDER = `[@\\\\](?:${DIVIDERS.join("|")})(?=[\\s[]|$)`;
+/** A command that a space follows, as it does in a sentence but seldom in a path. */
+const SPACED = `[@\\\\](?:${COMMANDS.join("|")})(?=[ \\t])`;
+/**
+ * Where a formula or code in a sentence can't go on, so that one without an end does not hide the next command. For
+ * those that may contain blank lines, only a command counts.
+ */
+const NEXT_COMMAND = `(?<stop>\\n[ \\t]*${DIVIDER})`;
+const NEXT_PARAGRAPH = `(?<stop>\\n[ \\t]*(?:\\n|${DIVIDER}))`;
 
 /** What may be a command, or keep something else from being one. */
 const START = new RegExp(
@@ -76,26 +88,46 @@ const START = new RegExp(
     // Sätteri drops the first and changes the second.
     "(?<odd>[\\uFEFF\\p{Cs}])",
     "[@\\\\]f(?<formula>[$[{])",
-    // Not in the middle of words, addresses and paths.
-    "(?<![\\p{L}\\p{N}_./:])[@\\\\](?<command>[{}]|f[\\]}]|[a-zA-Z]\\w*)",
+    // Not in the middle of words, addresses and paths. After `:` and the like only when it can't be `C:\file`.
+    `(?:(?<![\\p{L}\\p{N}]_{0,9}|[./:])|(?<=[.:])(?<!(?<![\\p{L}\\p{N}])\\p{L}:|(?<![^\\s(])\\.{1,2})(?=${SPACED})|(?<=/)(?=[@\\\\](?:c|p|ref)[ \\t])|(?<![\\p{L}\\p{N}]:)(?=\\\\n(?:\\s|$)))` +
+      "[@\\\\](?<command>[{}]|f[\\]}]|[a-zA-Z]\\w*)",
   ].join("|"),
   "gmu",
 );
 
 /** The name of a group or an anchor. */
 const LABEL = "[\\p{L}\\p{N}_-]+";
+/** Pieces of a word that may contain spaces: `(int, A<B> (*)(int))`, `<A, B<C, D>>` and `[a, b]`. */
+const PIECES = [
+  "\\((?:[^()\\n]|\\((?:[^()\\n]|\\((?:[^()\\n]|\\([^()\\n]*\\))*\\))*\\))*\\)",
+  "<(?:[^<>\\s]|,[ \\t]+|<(?:[^<>\\s]|,[ \\t]+)*>)*>",
+  "\\[(?:[^[\\]\\n]|\\[[^[\\]\\n]*\\])*\\]",
+  '"[^"\\s]*"',
+].join("|");
 const PATTERNS = {
-  /** The next word, perhaps on the next line. It goes on after spaces that are in parentheses. */
-  word: new RegExp(`[ \\t]*\\n?[ \\t]*("[^"\\n]*"|(?:[^\\s()]|\\([^()\\n]*\\))+)`, "uy"),
-  label: new RegExp(`[ \\t]+(${LABEL})`, "uy"),
-  labels: new RegExp(`[ \\t]+(${LABEL}(?:[ \\t]+${LABEL})*)`, "uy"),
+  /** The next word, perhaps on the next line. It ends at brackets and quotes that were opened before it. */
+  word: new RegExp(
+    `[ \\t]*(?:\\n[ \\t]*(?!${DIVIDER}))?("[^"\\n]*"|(?:${PIECES}|[^\\s()])` +
+      `(?:(?!(?<![\\p{L}\\p{N}_])${SPACED}|[@\\\\]f[$[{])(?:${PIECES}|[^\\s()[\\]"]))*)`,
+    "uy",
+  ),
+  /** Belongs to the name of a member function. */
+  constant: /([ \t]+const)(?!\w)/y,
+  qualifiers: /((?:[ \t]*(?:const(?!\w)|&&?))+)/y,
+  label: new RegExp(`[ \\t]+(${LABEL})(?=\\s|$)`, "uy"),
+  labels: new RegExp(`[ \\t]+(${LABEL}(?:[ \\t]+${LABEL})*)(?=[ \\t]*(?:\\n|$|[@\\\\]))`, "uy"),
+  anchor: new RegExp(`[ \\t]+(${LABEL})(?=[.,;:!?)\\]"]*(?:\\s|$))`, "uy"),
   argument: /[ \t]+(\S+)/y,
   /** Names between commas. After `[in]` there may be no space. */
   arguments: /(?:[ \t]+|(?<=\]))([^\s,]+(?:[ \t]*,[ \t]*[^\s,]+)*)/y,
-  direction: /[ \t]*\[([^\]\n]*)\]/y,
+  /** A value or a type. As in Doxygen, a colon after it does not belong to it. */
+  value: /[ \t]+("[^"\n]*"|\S+?):?(?=\s|$)/y,
+  direction: /[ \t]*\[([^\]\n]{0,40})\]/y,
   braces: /\{([^}\n]*)\}/y,
-  quoted: /[ \t]*"([^"\n]*)"/y,
+  quoted: /[ \t]*(?:\n[ \t]*)?"((?:[^"\n]|\n(?![ \t]*\n))*)"/y,
   line: /([^\n]*)/y,
+  /** The rest of the line, up to `@{` or a command that starts something else. */
+  title: new RegExp(`([^\\n]*?)(?=[ \\t]*(?:\\n|$|(?<![\\p{L}\\p{N}_@\\\\])(?:[@\\\\][{}]|${DIVIDER})))`, "uy"),
 };
 
 /** Whether a text can be the name of a symbol, such as `a::B`, `f(int)` or `~B`. */
@@ -105,10 +137,11 @@ export function isSymbolName(text: string): boolean {
 
 export const pending = (query: string): SymbolRef => ({ query, target: null, status: "pending" });
 
-/** Finds the commands, in order. `code` is where Markdown sees code. */
+/** Finds the commands, in order. `code` is where Markdown sees code, also in order. */
 export function findCommands(text: string, code: readonly Span[] = []): { tokens: Token[]; mistakes: Mistake[] } {
   const tokens: Token[] = [];
   const mistakes: Mistake[] = [];
+  const lineStarts = startsOfLines(text);
   let pos = 0;
 
   const take = (pattern: RegExp): string | null => {
@@ -117,29 +150,42 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
     if (match) pos = pattern.lastIndex;
     return match?.[1] ?? null;
   };
-  /** Goes past the next match and returns what is before it; null if there is none. */
-  const takeUntil = (pattern: RegExp): string | null => {
+  /** Patterns that don't occur in the rest of the text, so that it is not searched again and again. */
+  const absent = new Set<string>();
+  /** Goes past the next match and returns what is before it; null if there is none before the group `stop`. */
+  const takeUntil = (source: string): string | null => {
+    if (absent.has(source)) return null;
+    const pattern = new RegExp(source, "g");
     pattern.lastIndex = pos;
     const match = pattern.exec(text);
-    if (!match) return null;
+    if (!match) absent.add(source);
+    if (!match || match.groups?.["stop"] !== undefined) return null;
     const before = text.slice(pos, match.index);
     pos = pattern.lastIndex;
     return before;
   };
 
   for (;;) {
+    const last = pos;
     START.lastIndex = pos;
     const match = START.exec(text);
     if (!match) return { tokens, mistakes };
     const start = match.index;
-    const inside = code.find((span) => span.start <= start && start < span.end);
-    if (inside) {
-      pos = inside.end;
-      tokens.push({ type: "protected", start: inside.start, end: pos });
-      continue;
-    }
     pos = START.lastIndex;
     const { fence, ticks, html, at, odd, formula, command } = match.groups as Record<string, string | undefined>;
+    /** Without the list marks before a fence. */
+    const mark = fence === undefined ? start : pos - fence.length;
+    const openFence = () =>
+      mistakes.push({ rule: "malformed-command", message: `${fence} needs a ${fence} at its end`, suggestion: null, at: mark });
+
+    const inside = code[countWhere(code, (span) => span.start <= mark) - 1];
+    if (inside && mark < inside.end) {
+      const isFence = fence !== undefined && mark === inside.start;
+      if (isFence && !new RegExp(`\\n[ \\t>]*${fence}+[ \\t]*$`).test(text.slice(mark, inside.end))) openFence();
+      pos = inside.end;
+      tokens.push({ type: "protected", start: Math.max(inside.start, last), end: pos });
+      continue;
+    }
     const inline = (value: Inline): TokenContent => ({ type: "item", item: { display: "inline", value } });
     const block = (value: Block): TokenContent => ({ type: "item", item: { display: "block", value } });
     const section = (section: Section): TokenContent => ({ type: "section", section });
@@ -150,14 +196,21 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
       mistakes.push({ rule, message, suggestion, at: start });
       return inline({ type: "unknown-command", text: match[0] });
     };
-    const malformed = (expected: string) => reject("malformed-command", `${match[0]} needs ${expected}`, null);
+    const malformed = (expected: string, suggestion: string | null = null) =>
+      reject("malformed-command", `${match[0]} needs ${expected}`, suggestion);
 
-    /** The rest of the text, reported because the end of the command is missing. */
-    const unfinished = (name: string): string => {
-      mistakes.push({ rule: "malformed-command", message: `@${name} needs an @end${name}`, suggestion: null, at: start });
-      const rest = text.slice(pos);
-      pos = text.length;
-      return rest;
+    /**
+     * What stands between `@code` and `@endcode`. As in Doxygen, code without an end goes on to the end of the
+     * comment. That is reported, and so is another `@code` in the code, because the end is probably that one's.
+     */
+    const readUntilEnd = (name: string): string => {
+      const from = pos;
+      const body = takeUntil(`[@\\\\]end${name}(?!\\w)`);
+      if (body === null) pos = text.length;
+      if (body === null || new RegExp(`^[ \\t]*[@\\\\]${name}(?!\\w)`, "m").test(body)) {
+        mistakes.push({ rule: "malformed-command", message: `@${name} needs an @end${name}`, suggestion: null, at: start });
+      }
+      return trimCode(body ?? text.slice(from));
     };
     const readCommand = (name: string): TokenContent => {
       switch (name) {
@@ -176,27 +229,29 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
           if (direction === undefined) return malformed("[in], [out] or [in,out] as the direction");
           const names = take(PATTERNS.arguments);
           if (names === null) return malformed("the name of a parameter");
-          return section({ type: name, names: names.split(",").map((one) => one.trim()), direction });
+          // As in Doxygen, a colon after the name does not belong to it.
+          return section({ type: name, names: names.replace(/(?<=[^:]):$/, "").split(",").map((one) => one.trim()), direction });
         }
         case "retval":
         case "throws": {
-          const argument = take(PATTERNS.argument);
+          const argument = take(PATTERNS.value);
           if (argument === null) return malformed(name === "retval" ? "a value" : "the type of an exception");
+          if (name === "throws" && argument.endsWith(",")) return malformed("a single type of exception", "Write one @throws for each type");
           return section({ type: name, name: argument });
         }
         case "defgroup":
         case "addtogroup": {
           const id = take(PATTERNS.label);
           if (id === null) return malformed("the name of a group");
-          return structure({ type: "group", command: name, id, title: (take(PATTERNS.line) as string).trim() });
+          return structure({ type: "group", command: name, id, title: takeTitle() });
         }
         case "ingroup": {
           const ids = take(PATTERNS.labels);
-          if (ids === null) return malformed("the name of a group");
+          if (ids === null) return malformed("the name of a group", "Put only spaces between the names of groups");
           return structure({ type: name, ids: ids.split(/[ \t]+/) });
         }
         case "name":
-          return structure({ type: name, title: (take(PATTERNS.line) as string).trim() });
+          return structure({ type: name, title: takeTitle() });
         case "file":
           return structure({ type: name, name: take(PATTERNS.argument) ?? "" });
         case "namespace": {
@@ -209,19 +264,19 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
         case "copydoc":
         case "copybrief":
         case "copydetails": {
-          const target = takeWord();
+          const target = takeName(PATTERNS.qualifiers);
           if (target === null) return malformed("the name of a symbol");
           return structure({ type: "copy", kind: name, ref: pending(target) });
         }
         case "anchor": {
-          const id = take(PATTERNS.label);
+          const id = take(PATTERNS.anchor);
           if (id === null) return malformed("a name");
           return inline({ type: "anchor", id });
         }
         case "ref": {
-          const target = takeWord();
+          const target = takeName(PATTERNS.constant);
           if (target === null) return malformed("the name of a symbol");
-          const label = take(PATTERNS.quoted) ?? target;
+          const label = take(PATTERNS.quoted)?.replace(/[ \t]*\n[ \t]*/g, " ") ?? target;
           return inline({ type: "symbol", ref: pending(target), children: [{ type: "text", text: label }] });
         }
         case "c":
@@ -233,12 +288,10 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
         }
         case "code": {
           const lang = take(PATTERNS.braces);
-          // As in Doxygen, code without an end goes on to the end of the comment.
-          const body = takeUntil(/[@\\]endcode(?!\w)/g) ?? unfinished(name);
-          return block({ type: "code", lang: lang?.replace(/^\./, "") ?? "cpp", text: trimCode(body) });
+          return block({ type: "code", lang: lang?.replace(/^\./, "") ?? "cpp", text: readUntilEnd(name) });
         }
         case "verbatim":
-          return block({ type: "verbatim", text: trimCode(takeUntil(/[@\\]endverbatim(?!\w)/g) ?? unfinished(name)) });
+          return block({ type: "verbatim", text: readUntilEnd(name) });
         case "snippet": {
           const file = take(PATTERNS.argument);
           if (file === null) return malformed("the name of a file");
@@ -262,33 +315,35 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
     const readContent = (): TokenContent | null => {
       if (command !== undefined) return readCommand(command);
       if (fence !== undefined) {
-        const isClosed = takeUntil(new RegExp(`\\n[ \\t>]*${fence}+[ \\t]*(?=\\n|$)`, "g")) !== null;
-        if (!isClosed) pos = text.length;
+        const isClosed = takeUntil(`\\n[ \\t>]*${fence}+[ \\t]*(?=\\n|$)`) !== null;
+        if (!isClosed) {
+          openFence();
+          pos = text.length;
+        }
         return { type: "protected" };
       }
       if (ticks !== undefined) {
-        const body = takeUntil(new RegExp(`(?<!\`)${ticks}(?!\`)`, "g"));
-        if (body !== null && !/\n[ \t]*\n/.test(body)) return { type: "protected" };
+        if (takeUntil(`${NEXT_PARAGRAPH}|(?<!\`)${ticks}(?!\`)`) !== null) return { type: "protected" };
         pos = START.lastIndex;
         return null;
       }
-      if (html !== undefined) return takeUntil(/-->/g) === null ? null : { type: "protected" };
+      if (html !== undefined) return takeUntil("-->") === null ? null : { type: "protected" };
       if (at !== undefined) return inline({ type: "text", text: "@" });
       if (odd !== undefined) return inline({ type: "text", text: odd });
       if (formula === "$") {
-        const tex = takeUntil(/[@\\]f\$/g);
-        if (tex === null || /\n[ \t]*\n/.test(tex)) return malformed("another \\f$ in the same paragraph");
+        const tex = takeUntil(`${NEXT_PARAGRAPH}|[@\\\\]f\\$`);
+        if (tex === null) return malformed("another \\f$ in the same paragraph");
         return inline({ type: "math", tex: tex.trim() });
       }
       if (formula === "[") {
-        const tex = takeUntil(/[@\\]f\]/g);
+        const tex = takeUntil(`${NEXT_COMMAND}|[@\\\\]f\\]`);
         return tex === null ? malformed("a \\f] at the end of the formula") : block({ type: "math", tex: tex.trim() });
       }
       if (formula === "{") {
         pos--;
         const environment = take(PATTERNS.braces);
         if (text[pos] === "{") pos++;
-        const tex = takeUntil(/[@\\]f\}/g);
+        const tex = takeUntil(`${NEXT_COMMAND}|[@\\\\]f\\}`);
         if (!environment || tex === null) return malformed("an environment and an end, as in \\f{align}{ ... \\f}");
         return block({ type: "math", tex: `\\begin{${environment}}\n${tex.trim()}\n\\end{${environment}}` });
       }
@@ -299,16 +354,48 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
     if (content) tokens.push({ ...content, start, end: pos });
   }
 
-  /** The next word without the punctuation after it. */
+  /** The next word without the punctuation and the Markdown marks after it. */
   function takeWord(): string | null {
-    const word = take(PATTERNS.word);
-    if (word === null) return null;
-    const kept = word.replace(/(?<=[^.,;:!?])[.,;:!?]+$/, "");
+    const start = pos;
+    const taken = take(PATTERNS.word);
+    if (taken === null) return null;
+    // In a row of a table, the next `|` ends the cell.
+    const lineStart = lineStarts[countWhere(lineStarts, (at) => at <= start) - 1] as number;
+    const word = /^[ \t]*\|/.test(text.slice(lineStart, start)) ? taken.replace(/(?<!^|\\)\|.*$/, "") : taken;
+    pos -= taken.length - word.length;
+    const marks = /([*_~]+)[.,;:!?]*$/.exec(word)?.[1];
+    // Of `*a, @c b*`, the last star belongs to the word, as in Doxygen.
+    const command = /(.?)[@\\]\w+$/.exec(text.slice(Math.max(0, start - 20), start))?.[1];
+    const isClosing = marks !== undefined && (marks.length > 1 || command === marks) && isMarkOpen(marks, start);
+    const kept = word
+      .replace(isClosing ? /(?<=[^*_~])[*_~]+[.,;:!?]*$/ : /$/, "")
+      .replace(/(?<=[^.,;:!?])[.,;:!?]+$/, "")
+      // As in `@c true/@c false`.
+      .replace(COMMAND.test(text.slice(pos, pos + 20)) ? /(?<=[\p{L}\p{N}_)\]>])[/&|+=-]+$/u : /$/, "");
     pos -= word.length - kept.length;
     return kept;
   }
+
+  /** The next word as the name of a symbol, with what may stand after its parameters. */
+  function takeName(rest: RegExp): string | null {
+    const word = takeWord();
+    return word?.endsWith(")") ? word + (take(rest) ?? "") : word;
+  }
+
+  /** Whether marks such as `**` before the current command are open, so that the same marks after its word close them. */
+  function isMarkOpen(marks: string, at: number): boolean {
+    const before = text.slice(Math.max(0, at - 1000), at).replace(/^[^]*\n[ \t]*\n/, "").replace(/[@\\]\w+$/, "");
+    const mark = marks.replaceAll("*", "\\*");
+    const count = (pattern: string) => before.match(new RegExp(pattern, "gu"))?.length ?? 0;
+    return count(`(?<![\\p{L}\\p{N}*_~])${mark}(?![\\s*_~])`) > count(`(?<![\\s*_~])${mark}(?![\\p{L}\\p{N}*_~])`);
+  }
+
+  function takeTitle(): string {
+    return (take(PATTERNS.title) as string).trim();
+  }
 }
 
+const COMMAND = new RegExp(`^${SPACED}`);
 const DIRECTIONS = new Map<string, DocParam["direction"]>([
   ["in", "in"], ["out", "out"], ["in,out", "in,out"], ["out,in", "in,out"], ["inout", "in,out"],
 ]);

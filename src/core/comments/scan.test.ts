@@ -73,6 +73,10 @@ describe("what is a comment", () => {
     expect(texts(text)).toEqual(["yes"]);
   });
 
+  it("copes with a very long string and number", () => {
+    expect(texts(`auto a = "${"a".repeat(1e7)}"; auto b = ${"1".repeat(1e7)}; /// yes`)).toEqual(["yes"]);
+  });
+
   it("does not look for comments inside comments", () => {
     expect(scan("// a /* b\n/* /// c */ /** // d */")).toMatchObject([
       { kind: "ordinary", range: { start: 0, end: 9 } },

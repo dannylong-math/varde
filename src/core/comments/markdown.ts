@@ -5,7 +5,7 @@
  * `eslint/boundaries.js` for what that means for the core.
  */
 import { markdownToMdast } from "satteri";
-import type { Block, Inline } from "../model.ts";
+import type { Block, Inline, SymbolRef } from "../model.ts";
 import { type Item, isSymbolName, pending, type Span } from "./commands.ts";
 
 type Root = Exclude<ReturnType<typeof markdownToMdast>, Promise<unknown>>;
@@ -46,14 +46,17 @@ const spanOf = (node: Node): Span => {
 function descendants(root: Root): Node[] {
   const found: Node[] = [...root.children];
   // The list grows while it is read.
-  for (const node of found) if ("children" in node) found.push(...node.children);
+  for (const node of found) if ("children" in node) for (const child of node.children) found.push(child);
   return found;
 }
 
-/** Where Markdown sees code blocks. */
+/** Where Markdown sees code blocks, in order. */
 export function findCode(text: string): Span[] {
-  return descendants(parse(text)).filter(({ type }) => type === "code").map(spanOf);
+  return descendants(parse(text)).filter(({ type }) => type === "code").map(spanOf).sort((a, b) => a.start - b.start);
 }
+
+/** How Markdown compares the names of definitions. */
+const nameOf = (label: string): string => label.trim().replace(/\s+/g, " ").toLowerCase();
 
 /** How deep things can be nested. What is deeper is shown as written, so that no text exhausts the stack. */
 const MAX_DEPTH = 100;
@@ -63,19 +66,15 @@ interface Context {
   markdown: string;
   depth: number;
   definitions: Map<string, Definition>;
-  /** Names of the definitions that something refers to. */
-  used: Set<string>;
 }
 
 function contextOf(root: Root, markdown: string): Context {
   const definitions = new Map<string, Definition>();
-  const used = new Set<string>();
   for (const node of descendants(root)) {
     // As in CommonMark, the first definition of a name counts.
     if (node.type === "definition" && !definitions.has(node.identifier)) definitions.set(node.identifier, node);
-    if (node.type === "linkReference" || node.type === "imageReference") used.add(node.identifier);
   }
-  return { markdown, depth: 0, definitions, used };
+  return { markdown, depth: 0, definitions };
 }
 
 /**
@@ -86,6 +85,12 @@ export class MarkdownReader {
   readonly #mark: string;
   readonly #placeholder: RegExp;
   readonly #held: Piece[] = [];
+  /** The definitions of the comment, as written, by name. */
+  readonly #definitions = new Map<string, string>();
+  /** Names of the definitions that something refers to. */
+  readonly #used = new Set<string>();
+  /** Names of the definitions met since the last `restart`. */
+  readonly #met = new Set<string>();
 
   /** `text` is all of the comment's text. */
   constructor(text: string) {
@@ -102,9 +107,27 @@ export class MarkdownReader {
     return `${this.#mark}${this.#held.length - 1}${this.#mark}`;
   }
 
+  /**
+   * The parts of a comment are read one by one, but a definition such as `[a]: https://example.org` counts for all of
+   * them. So a comment with definitions is read again: once with all definitions, to see which of them are used, and
+   * once more to leave those out of the text.
+   */
+  get hasDefinitions(): boolean {
+    return this.#definitions.size > 0;
+  }
+
+  /** Before reading the same comment again. */
+  restart(): void {
+    this.#met.clear();
+  }
+
   read(markdown: string): Block[] {
-    const root = parse(markdown);
-    return this.#blocks(root.children, contextOf(root, markdown));
+    const names = this.hasDefinitions ? Array.from(markdown.matchAll(/\[([^[\]]+)\]/g), ([, label]) => nameOf(label as string)) : [];
+    const definitions = [...new Set(names)].flatMap((name) => this.#definitions.get(name) ?? []);
+    const before = definitions.map((definition) => `${definition}\n\n`).join("");
+    const all = before + markdown;
+    const root = parse(all);
+    return this.#blocks(root.children.filter((node) => spanOf(node).start >= before.length), contextOf(root, all));
   }
 
   /** Reads text that starts in the middle of a line, so that a `-` or `#` at its start is only text. */
@@ -166,8 +189,15 @@ export class MarkdownReader {
         return [{ type: "table", align: node.align as [], header: header as Inline[][], rows }];
       }
       case "definition": {
+        const name = nameOf(node.identifier);
+        const { start, end } = spanOf(node);
+        // Without the marks of a quote that it may stand in.
+        const source = context.markdown.slice(start, end).replace(/\n[ \t>]*/g, "\n");
+        if (!this.#definitions.has(name)) this.#definitions.set(name, source);
+        const isFirst = !this.#met.has(name);
+        this.#met.add(name);
         // Without a reference to it, it is shown as written, so that it doesn't disappear.
-        if (context.used.has(node.identifier) && context.definitions.get(node.identifier) === node) return [];
+        if (isFirst && this.#used.has(name)) return [];
         return [{ type: "paragraph", children: [this.#asWritten([node], context)] }];
       }
     }
@@ -209,11 +239,18 @@ export class MarkdownReader {
   #pieces(any: Node, context: Context): Piece[] {
     const node = any as TextNode;
     const one = (value: Inline): Piece[] => [{ item: { display: "inline", value }, source: "" }];
-    const link = (url: string, title: string | null | undefined, children: Node[]) =>
-      one({ type: "link", url: this.#restore(url), title: this.#title(title), children: this.#inlines(children, context) });
+    const link = (url: string, title: string | null | undefined, nodes: Node[]) => {
+      const children = this.#inlines(nodes, context);
+      const target = this.#symbolIn(url);
+      if (target && !title) return one({ type: "symbol", ref: target, children });
+      return one({ type: "link", url: this.#restore(url), title: this.#title(title), children });
+    };
     const image = (url: string, title: string | null | undefined, alt: unknown) =>
       one({ type: "image", url: this.#restore(url), alt: this.#restore(alt as string), title: this.#title(title) });
-    const definition = (identifier: string) => context.definitions.get(identifier) as Definition;
+    const definition = (identifier: string) => {
+      this.#used.add(nameOf(identifier));
+      return context.definitions.get(identifier) as Definition;
+    };
     switch (node.type) {
       case "text":
         // Every other part is the number of an item.
@@ -234,13 +271,27 @@ export class MarkdownReader {
         return one({ type: "html", html: this.#restore(node.value) });
       case "link":
         return link(node.url, node.title, node.children);
-      case "linkReference":
-        return link(definition(node.identifier).url, definition(node.identifier).title, node.children);
+      case "linkReference": {
+        const { url, title } = definition(node.identifier);
+        return link(url, title, node.children);
+      }
       case "image":
         return image(node.url, node.title, node.alt);
-      case "imageReference":
-        return image(definition(node.identifier).url, definition(node.identifier).title, node.alt);
+      case "imageReference": {
+        const { url, title } = definition(node.identifier);
+        return image(url, title, node.alt);
+      }
     }
+  }
+
+  /** The symbol when an address is only `@ref a::b`. One with a text of its own is not read, as that would get lost. */
+  #symbolIn(url: string): SymbolRef | null {
+    const [before, index, after] = url.split(this.#placeholder);
+    if (before !== "" || after !== "" || index === undefined) return null;
+    const { item } = this.#held[Number(index)] as Piece;
+    if (item.value.type !== "symbol") return null;
+    const { ref, children } = item.value;
+    return children.every((child) => child.type === "text" && child.text === ref.query) ? ref : null;
   }
 
   #title(title: string | null | undefined): string | null {
@@ -252,11 +303,12 @@ export class MarkdownReader {
     return { type: "text", text: this.#restore(markdown.slice(spanOf(first).start, spanOf(last).end)) };
   }
 
-  /** Puts back how the items were written, for places that hold only text. */
+  /** Puts back how the items were written, for places that hold only text. But `@@` always stands for `@`. */
   #restore(text: string): string {
+    const write = ({ item, source }: Piece): string => (item.value.type === "text" ? item.value.text : source);
     return text
       .split(this.#placeholder)
-      .map((part, index) => (index % 2 === 0 ? part : (this.#held[Number(part)] as Piece).source))
+      .map((part, index) => (index % 2 === 0 ? part : write(this.#held[Number(part)] as Piece)))
       .join("");
   }
 }
@@ -272,7 +324,8 @@ function tidy(inlines: Inline[]): Inline[] {
   return result
     .map((inline, index) => {
       if (inline.type !== "text") return inline;
-      let text = inline.text.replace(/\s*\n\s*/g, " ");
+      const lines = inline.text.split(/\n\s*/);
+      let text = lines.map((line, at) => (at < lines.length - 1 ? line.trimEnd() : line)).join(" ");
       if (index === 0) text = text.trimStart();
       if (index === result.length - 1) text = text.trimEnd();
       return { ...inline, text };
