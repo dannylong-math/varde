@@ -8,7 +8,7 @@ import type { Ending, Urls } from "./urls.ts";
 
 export interface SiteOptions {
   model: Model;
-  /** Astro's `base`: `import.meta.env.BASE_URL`. */
+  /** Astro's `base`. */
   base: string;
   /** The `route` option. */
   route: string;

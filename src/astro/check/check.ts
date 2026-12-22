@@ -159,17 +159,22 @@ function checkLinks({ byAddress, known, scans, own, index, start, urls }: Pages)
   const linked = new Set<string>();
   const api = index.replace(/(\/|\.html)$/, "");
   const isApi = (path: string): boolean => path === index || path === api || path.startsWith(`${api}/`);
-  for (const [file, scan] of scans) {
-    const address = addressesOf(file, start)[1] ?? "";
-    const mine = own.get(normal(address)) ?? own.get(normal(urlOf(file, start)));
-    // Addresses in comments by where they lead, to tell mistakes of authors from our own.
-    const written = new Map<string, { url: string; docs: Documentation }>();
-    for (const docs of mine?.docs ?? []) {
+  // Addresses in comments by where they lead, to tell mistakes of authors from our own. Summaries are on several pages.
+  const written = new Map<string, { url: string; docs: Documentation }>();
+  for (const [address, { docs: comments }] of own) {
+    for (const docs of comments) {
       for (const url of said(docs).urls) {
         const target = urls.written(url);
         if (target !== null && URL.canParse(target, ORIGIN + address)) written.set(new URL(target, ORIGIN + address).href, { url, docs });
       }
     }
+  }
+  const blamed = new Set<string>();
+  for (const [file, scan] of scans) {
+    const addresses = addressesOf(file, start).map(normal);
+    const ownAddress = addresses.find((one) => own.has(one));
+    const mine = own.get(ownAddress ?? "");
+    const address = ownAddress ?? addresses[1] ?? "";
     const reported = new Set<string>();
     for (const { url, isOwn } of scan.links) {
       if (!URL.canParse(url, ORIGIN + address)) continue;
@@ -186,6 +191,8 @@ function checkLinks({ byAddress, known, scans, own, index, start, urls }: Pages)
       const author = written.get(target.href);
       const why = known.has(path) ? `there is no #${id} on that page` : "there is no such page";
       if (author) {
+        if (blamed.has(target.href)) continue;
+        blamed.add(target.href);
         const { file: header, line, column } = author.docs.range;
         problems.push({ rule: "unresolved-link", severity: "warning", message: `The link to ${author.url} leads nowhere: ${why}`, suggestion: "Addresses that start with / mean the root of the site, without `base`", file: header, line, column });
       } else if (mine) problems.push(mistake(`${address} links to ${url}, but ${why}`));
@@ -197,8 +204,6 @@ function checkLinks({ byAddress, known, scans, own, index, start, urls }: Pages)
   }
   return problems;
 }
-
-const urlOf = (file: string, start: string): string => addressesOf(file, start)[0] ?? "";
 
 /** Names that were left out on purpose appear nowhere: not on the pages, in the sidebar or in the search index. */
 function checkHidden(model: Model, own: Pages["own"], fragments: Fragment[] | null, start: string, urls: Urls): Problem[] {

@@ -27,5 +27,5 @@
   },
   "include": ["src", "test", "scripts", "eslint", "*.ts", "*.js"],
   // Built sites, and what only Astro can check.
-  "exclude": ["node_modules", "dist", "test/fugacity/dist", "test/fugacity/.astro", "test/fugacity/node_modules", "test/fugacity/src"]
+  "exclude": ["node_modules", "dist", "test/site/tmp", "test/fugacity/dist", "test/fugacity/.astro", "test/fugacity/node_modules", "test/fugacity/src"]
 }

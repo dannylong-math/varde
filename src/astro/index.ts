@@ -58,8 +58,7 @@ export function varde(input: VardeOptions, { layout }: SiteSettings = {}): Astro
           { rule: "low-contrast", severity: "warning", message, suggestion: null, file: null, line: 0, column: 0 }
         )));
 
-        const { route, ending } = run.settings;
-        const settings = { route, ending, macros: options.math.macros };
+        const settings = { ...run.settings, macros: options.math.macros };
         const modules = {
           // Not `injectScript("page-ssr")`: Astro 7.5.3 leaves that out of injected routes, which all of Starlight's are.
           [THEME_MODULE]: loadStyles([...fonts.styles, file]),

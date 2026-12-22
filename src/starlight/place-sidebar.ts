@@ -17,14 +17,14 @@ export function placeSidebar(sidebar: Entry[], item: SidebarItem, urlOf: (path: 
       ? { type: "group", label: one.label, entries: one.items.map(entry), collapsed: one.collapsed, badge: undefined }
       : { type: "link", label: one.label, href: urlOf(one.path), isCurrent: plain(urlOf(one.path)) === here, badge: undefined, attrs: {} };
   const first = plain(urlOf(""));
-  let isPlaced = false;
+  const placedAt: Entry[] = [];
   const place = (list: Entry[]): Entry[] =>
     list.map((one): Entry => {
       if (one.type === "group") return { ...one, entries: place(one.entries) };
-      if (isPlaced || plain(one.href) !== first) return one;
-      isPlaced = true;
+      if (placedAt.length > 0 || plain(one.href) !== first) return one;
+      placedAt.push(one);
       return { ...entry(item), label: one.label };
     });
   const placed = place(sidebar);
-  return isPlaced ? placed : [...placed, entry(item)];
+  return placedAt.length > 0 ? placed : [...placed, entry(item)];
 }

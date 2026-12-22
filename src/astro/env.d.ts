@@ -9,15 +9,15 @@ declare module "*.astro" {
 
 declare module "virtual:varde/theme";
 
+/* eslint-disable @typescript-eslint/consistent-type-imports -- an import statement can't have a relative path in here */
 declare module "virtual:varde/config" {
-  import type { Ending } from "./urls.ts";
   export const route: string;
-  export const ending: Ending;
+  export const base: string;
+  export const ending: import("./urls.ts").Ending;
   export const macros: Record<string, string>;
 }
 
 declare module "virtual:varde/layout" {
-  import type { LayoutProps } from "./layout.ts";
-  const component: (props: LayoutProps) => unknown;
+  const component: (props: import("./layout.ts").LayoutProps) => unknown;
   export default component;
 }

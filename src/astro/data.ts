@@ -1,6 +1,6 @@
 /** The site that the pages show: what the loader has read, with the settings of the integration. Vite loads this file. */
 import { getEntry } from "astro:content";
-import { ending, macros, route } from "virtual:varde/config";
+import { base, ending, macros, route } from "virtual:varde/config";
 import { formatProblem } from "../core/strict.ts";
 import { COLLECTION } from "./collection.ts";
 import type { Loaded } from "./loader.ts";
@@ -24,7 +24,7 @@ export async function loadSite(): Promise<Site> {
   const { model, sources } = JSON.parse(json) as Loaded;
   const site = createSite({
     model,
-    base: import.meta.env.BASE_URL,
+    base,
     route,
     ending,
     macros,

@@ -1,32 +1,14 @@
 // The check of finished pages, run on pages that the components really make.
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import { beforeAll, describe, expect, it } from "vitest";
 import { demoModel } from "../../../test/model/index.ts";
+import { renderAll } from "../../../test/support/render.ts";
 import type { Model } from "../../core/model.ts";
-import ApiIndex from "../components/ApiIndex.astro";
-import ApiPage from "../components/ApiPage.astro";
-import { createSite } from "../site.ts";
 import { createUrls } from "../urls.ts";
-import type { Ending } from "../urls.ts";
 import { checkOutput } from "./check.ts";
 import type { Fragment } from "./check.ts";
 
 let pages: Map<string, string>;
 const urls = createUrls("/", "/api");
-const frame = (title: string, content: string) =>
-  `<!doctype html><html><head><title>${title}</title></head><body><nav><a href="/api/">Overview</a></nav><main><h1 id="_top">${title}</h1>${content}</main></body></html>`;
-
-async function renderAll(model: Model, base = "/", ending: Ending = "/"): Promise<Map<string, string>> {
-  const container = await AstroContainer.create();
-  const site = createSite({ model, base, route: "/api", ending });
-  const file = (path: string) => `api${path && `/${path}`}${ending === ".html" ? ".html" : "/index.html"}`;
-  const result = new Map([[file(""), frame("API reference", await container.renderToString(ApiIndex, { props: { site } }))]]);
-  for (const page of Object.values(model.pages)) {
-    result.set(file(page.path), frame(page.title.replaceAll("<", "&lt;"), await container.renderToString(ApiPage, { props: { site, page } })));
-  }
-  return result;
-}
-
 /** Pages that the invented comments have links to. */
 const OTHERS = ["index.html", "guide/index.html"];
 const check = (html: Map<string, string>, { model = demoModel, fragments = null }: { model?: Model; fragments?: Fragment[] | null } = {}) =>

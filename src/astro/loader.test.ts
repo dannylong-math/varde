@@ -55,7 +55,7 @@ describe("the loader", () => {
     const { load, name } = cppLoader();
     expect(name).toBe("varde");
     const context = fakeContext();
-    vi.stubGlobal(Symbol.for("varde.run") as unknown as string, undefined);
+    vi.stubGlobal(Symbol.for("varde.run"), undefined);
     await expect(load(context)).rejects.toThrow(/add cppDocs/);
     const run = runWith("dev");
     startRun(run);

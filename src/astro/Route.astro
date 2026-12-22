@@ -7,6 +7,7 @@ import ApiPage from "./components/ApiPage.astro";
 import { loadSite } from "./data.ts";
 import { INDEX_TITLE, headings, indexHeadings, isNamed } from "./outline.ts";
 
+// eslint-disable-next-line astro/no-prerender-export-outside-pages -- the integration injects this route
 export const prerender = true;
 export const getStaticPaths = (async () => {
   const { model } = await loadSite();

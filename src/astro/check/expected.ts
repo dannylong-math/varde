@@ -1,6 +1,6 @@
 /** What the comments of a page say, so that nothing of it can be missing from the HTML. */
 import { formatUnit } from "../../core/comments/units.ts";
-import type { Block, Documentation, Inline, Model, Page, Unit } from "../../core/model.ts";
+import type { Block, Documentation, Inline, Model, Unit } from "../../core/model.ts";
 
 export interface Said {
   text: string;
@@ -117,7 +117,7 @@ export function docsByPage(model: Model): Map<string, Documentation[]> {
 /** Symbols by the key of the page that shows their declaration. */
 export function symbolsByPage(model: Model): Map<string, string[]> {
   const result = new Map<string, string[]>();
-  for (const { key, symbol, sections } of Object.values(model.pages) as Page[]) {
+  for (const { key, symbol, sections } of Object.values(model.pages)) {
     result.set(key, [...(symbol === null ? [] : [symbol]), ...sections.flatMap((section) => section.symbols)]);
   }
   return result;

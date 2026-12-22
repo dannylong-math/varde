@@ -1,0 +1,104 @@
+// Whole builds with Astro: the integration, the loader, the routes and what stops a build.
+import { afterEach, expect, it } from "vitest";
+import { createProject } from "./project.ts";
+import type { Project } from "./project.ts";
+
+let project: Project | null = null;
+afterEach(() => {
+  project?.delete();
+  project = null;
+});
+const start = (...args: Parameters<typeof createProject>): Project => (project = createProject(...args));
+
+const HEADER = `#pragma once
+/// All about trees.
+namespace lib {
+/// A tree.
+struct Tree {
+  /// How high it is [m].
+  double height;
+};
+/// Cuts a tree, like @ref Tree.
+void cut(Tree& tree);
+}
+`;
+const OPTIONS = 'headers: ["include/*.hpp"], namespaces: ["lib"]';
+
+it("adds the pages to a site without Starlight, below a base and without slashes at the end", () => {
+  const { build } = start(`{ base: "/docs", trailingSlash: "never", integrations: [varde({ ${OPTIONS}, route: "/reference/cpp" })] }`, { "include/a.hpp": HEADER });
+  const { status, output, read } = build({ CI: "true" });
+  expect(status, output).toBe(0);
+  expect(read("reference/cpp/index.html")).toContain('href="/docs/reference/cpp/lib/Tree"');
+  const page = read("reference/cpp/lib/cut/index.html");
+  expect(page).toContain("<title>lib::cut</title>");
+  expect(page).toMatch(/<a href="\/docs\/reference\/cpp"[^>]*>API reference<\/a>/);
+  expect(page).toMatch(/like <a href="\/docs\/reference\/cpp\/lib\/Tree">Tree<\/a>/);
+});
+
+it("takes a layout of the site, and makes files as Astro is told to", () => {
+  const layout = `---\nconst { title, isName, indexUrl, headings } = Astro.props;\n---\n<html><body><h1>{isName ? "Name" : "Words"}: {title}</h1><a href={indexUrl}>{headings.length}</a><slot /></body></html>`;
+  const { build } = start(`{ build: { format: "file" }, integrations: [varde({ ${OPTIONS} }, { layout: "src/Mine.astro" })] }`, { "include/a.hpp": HEADER, "src/Mine.astro": layout });
+  const { status, output, read } = build();
+  expect(status, output).toBe(0);
+  expect(read("api/lib/cut.html")).toContain('<h1>Name: lib::cut</h1><a href="/api.html">1</a>');
+  expect(read("api.html")).toContain('href="/api/lib/Tree.html"');
+});
+
+it("puts the pages where the site's own sidebar has a link to them", () => {
+  const sidebar = '[{ label: "C++", link: "/api/" }, { label: "End", link: "/api/lib/" }]';
+  const { build } = start(`{ integrations: [starlight({ title: "Lib", sidebar: ${sidebar}, plugins: [cppDocs({ ${OPTIONS} })] })] }`, {
+    "include/a.hpp": HEADER,
+    "src/content/docs/index.md": "---\ntitle: Start\n---\nSee [cutting](/api/lib/cut/#cut).",
+  });
+  const { status, output, read } = build();
+  expect(status, output).toBe(0);
+  // On hand-written pages too.
+  for (const path of ["index.html", "api/lib/cut/index.html"]) {
+    const labels = [...(read(path)?.match(/<nav class="sidebar[^]*?<\/nav>/)?.[0] ?? "").matchAll(/<span[^>]*>([^<>]+)<\/span>/g)].map((match) => match[1]);
+    // Without the words "Menu" and "Select theme" around it.
+    expect(labels.slice(1, -1), path).toEqual(["C++", "Overview", "lib", "Overview", "Tree", "cut", "End"]);
+  }
+});
+
+const MISTAKES = HEADER.replace("How high", "\\f$x_\\f$ How high").replace("@ref Tree", "@ref Bush, [here](/nowhere/) and \\f$\\frac{1\\f$");
+
+it("lists all mistakes in the comments with their places, and stops a build only in CI", () => {
+  const { build } = start(`{ integrations: [varde({ ${OPTIONS} })] }`, { "include/a.hpp": MISTAKES });
+  const ci = build({ CI: "true" });
+  expect(ci.status).not.toBe(0);
+  const mistakes = [
+    /include\/a\.hpp:9: Bush matches nothing \(unresolved-link\)/, /include\/a\.hpp:9: The link to \/nowhere\/ leads nowhere: there is no such page \(unresolved-link\)/,
+    /include\/a\.hpp:6: .* \(math-invalid\)/, /include\/a\.hpp:9: .* \(math-invalid\)/,
+  ];
+  for (const mistake of mistakes) expect(ci.output).toMatch(mistake);
+  const local = build();
+  expect(local.status, local.output).toBe(0);
+  for (const mistake of mistakes) expect(local.output).toMatch(mistake);
+  // Once each, although the model and several pages find them.
+  expect(local.output.match(/math-invalid/g)).toHaveLength(ci.output.match(/math-invalid/g)?.length ?? 0);
+  expect(local.output.match(/Bush matches nothing/g)).toHaveLength(1);
+});
+
+it("never stops a build because of advice", () => {
+  const advice = HEADER.replace("void cut(", "/// @param saw The saw.\nvoid saw(int saw, int speed);\nstruct Saw : Tree { using Tree::height; };\nvoid cut(");
+  const { build } = start(`{ integrations: [varde({ ${OPTIONS}, strict: "always", theme: { colors: { light: { accent: "#eeeeee" } } } })] }`, { "include/a.hpp": advice });
+  const { status, output } = build({ CI: "true" });
+  expect(status, output).toBe(0);
+  for (const rule of ["param-missing", "unhandled-declaration", "low-contrast"]) expect(output).toContain(`(${rule})`);
+});
+
+it("does not show the pages of the last build when the headers can't be read", () => {
+  const { build, write } = start(`{ integrations: [varde({ ${OPTIONS}, libclang: process.env.MY_CLANG })] }`, { "include/a.hpp": HEADER });
+  expect(build().status).toBe(0);
+  write({ "nothing.txt": "" });
+  const { status, output } = build({ MY_CLANG: "./nothing.txt" });
+  expect(status).not.toBe(0);
+  expect(output).toContain("nothing.txt");
+});
+
+it("says what to do when the site has no collection for the pages", () => {
+  const { build } = start(`{ integrations: [varde({ ${OPTIONS} })] }`, { "include/a.hpp": HEADER, "src/content.config.ts": "export const collections = {};" });
+  const { status, output } = build();
+  expect(status).not.toBe(0);
+  expect(output).toContain("cpp: defineCollection({ loader: cppLoader() })");
+});
