@@ -9,6 +9,7 @@ import { compact } from "../../test/support/compact.ts";
 import { fugacity } from "../../test/support/tools.ts";
 import { openClang } from "./locate.ts";
 import { readProgram } from "./read.ts";
+import { processorTime } from "../../test/support/time.ts";
 
 const FIXTURES = fileURLToPath(new URL("../../test/fixtures/", import.meta.url));
 
@@ -427,8 +428,9 @@ describe("problems in the C++", () => {
   });
 
   it("finishes with a header in which a class hides a namespace", () => {
-    const start = performance.now();
-    const { diagnostics, decls } = readText(`namespace a {
+    let program: ReturnType<typeof readText> | undefined;
+    const time = processorTime(() => {
+      program = readText(`namespace a {
 namespace b {
 }
 }
@@ -442,7 +444,9 @@ static int v0;
 }; };
 }
 `);
-    expect(performance.now() - start).toBeLessThan(10_000);
+    });
+    expect(time).toBeLessThan(10_000);
+    const { diagnostics = [], decls = [] } = program ?? {};
     expect(diagnostics).toMatchObject([
       { severity: "error", file: "a.hpp", line: 9, message: "must use 'struct' tag to refer to type 'b' in this scope" },
     ]);
