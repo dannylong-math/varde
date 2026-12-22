@@ -13,12 +13,18 @@ interface Props {
   page?: string | null;
 }
 const { site, inlines, linked = false, page = null } = Astro.props;
+
+/** What must not go to a new line without the formula before it. */
+const tailOf = (at: number): string => {
+  const next = inlines[at + 1];
+  return inlines[at]?.type === "math" && next?.type === "text" ? (/^[.,;:!?)\]}'"’”…-]+/.exec(next.text)?.[0] ?? "") : "";
+};
 ---
 
-{inlines.map((node) => {
+{inlines.map((node, at) => {
   switch (node.type) {
     case "text":
-      return node.text;
+      return node.text.slice(tailOf(at - 1).length);
     case "emphasis":
       return <em><Astro.self site={site} inlines={node.children} linked={linked} page={page} /></em>;
     case "strong":
@@ -30,7 +36,7 @@ const { site, inlines, linked = false, page = null } = Astro.props;
       return url ? <a href={url}><code>{node.text}</code></a> : <code>{node.text}</code>;
     }
     case "math":
-      return <Math site={site} tex={node.tex} />;
+      return <Math site={site} tex={node.tex} tail={tailOf(at)} />;
     case "link": {
       const url = linked ? null : site.written(node.url, page);
       return url === null

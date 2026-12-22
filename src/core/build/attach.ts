@@ -310,10 +310,15 @@ class FileAttacher {
    */
   #isAboutFile(part: Part): boolean {
     const { trailing, range } = part.comment;
-    const { source } = this.#file;
-    if (part.comment !== source.comments[0] || trailing || !hasDocs(part) || source.previousCode(range.start) > 0) return false;
+    const { source, parsed } = this.#file;
+    if (part.comment !== source.comments[0] || trailing || !hasDocs(part) || isAboutDeclaration(part.entry) || source.previousCode(range.start) > 0) return false;
     const next = Math.min(source.nextCode(range.end), this.#macroAfter(range.end)?.range.start ?? Infinity);
-    if (source.comments.some((other) => other.range.start >= range.end && other.range.start < next)) return true;
+    const other = parsed.find(({ comment, entries }) => comment.range.start >= range.end && !entries.every(isAddition))?.comment.range;
+    // Without an empty line, a `//` comment between two others doesn't separate them.
+    if (other && other.start < next) {
+      const between = source.text.slice(range.end, other.start);
+      return !/^\s*\/[/*]/.test(between) || /\n[ \t]*\r?\n/.test(between);
+    }
     return /^[ \t]*#[ \t]*include\b/m.test(source.uncommented.slice(range.end, next));
   }
 
@@ -408,6 +413,14 @@ const sortBy = <T>(items: readonly T[], rank: (item: T) => number): T[] => items
 /** Only `@ingroup`. With `@{` after it, it is about the block. */
 const isOnlyGroups = ({ target, docs, copies, internal, groups }: DocsEntry): boolean =>
   target.kind === "declaration" && !docs && !internal && copies.length === 0 && groups.length > 0;
+
+/** Whether a comment has something that only a declaration can have, such as parameters. */
+const isAboutDeclaration = ({ docs, copies, groups }: DocsEntry): boolean =>
+  copies.length > 0 || groups.length > 0 || (docs !== null && docs.params.length + docs.tparams.length + docs.retvals.length + docs.throws.length + Number(docs.returns !== null) > 0);
+
+/** What goes on with the comment before it, such as `@return` without a description of its own, or only marks a block. */
+const isAddition = (entry: ParsedComment["entries"][number]): boolean =>
+  entry.type !== "docs" || (entry.target.kind === "declaration" && entry.copies.length === 0 && !entry.docs?.brief.length);
 
 const positioned = (groups: DocsEntry["groups"], { path }: SourceText): Membership["groups"] =>
   groups.map(({ id, ...position }) => ({ id, position, file: path }));

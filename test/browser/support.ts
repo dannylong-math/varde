@@ -25,7 +25,10 @@ export const test = base.extend<{ faults: string[] }>({
       page.on("response", (response) => {
         if (response.status() >= 400) faults.push(`${response.status()} ${response.url()}`);
       });
-      page.on("requestfailed", (request) => faults.push(`Failed: ${request.url()}`));
+      // A click ends what the browser was still fetching in advance, for a link that the mouse passed. That is no mistake.
+      page.on("requestfailed", (request) => {
+        if (request.failure()?.errorText !== "net::ERR_ABORTED") faults.push(`Failed: ${request.url()}`);
+      });
       page.on("request", (request) => {
         if (!/^(http:\/\/localhost:|data:|blob:)/.test(request.url())) faults.push(`Another server: ${request.url()}`);
       });

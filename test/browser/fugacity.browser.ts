@@ -125,6 +125,51 @@ for (const [size, viewport] of Object.entries(SIZES)) {
   });
 }
 
+test("punctuation stays on the line of the formula before it", async ({ page }) => {
+  let count = 0;
+  for (const width of [320, 350, 380, 410, 440, 470]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const path of ["/api/", "/api/fugacity/xlnx/", "/api/fugacity/BaseCubic/"]) {
+      await open(page, address(article, path));
+      const tails = await page.locator(".varde-formula").evaluateAll((list) => list.filter((element) => element.checkVisibility()).map((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element.lastChild as Node);
+        const last = [...element.querySelectorAll(".katex-html > .katex-base")].at(-1)?.getBoundingClientRect();
+        return { text: element.textContent, isBeside: range.getBoundingClientRect().left >= (last?.right ?? Infinity) - 1 };
+      }));
+      count += tails.length;
+      expect(tails.filter(({ isBeside }) => !isBeside), `${path} at ${width}px`).toEqual([]);
+      expect(await sideways(page), `${path} at ${width}px`).toEqual([]);
+    }
+  }
+  expect(count).toBeGreaterThan(100);
+});
+
+test("examples on the first page can be scrolled with the keyboard too", async ({ page }) => {
+  await page.setViewportSize({ width: 240, height: 900 });
+  await open(page, address(article, "/api/"));
+  await expect(page.locator(".varde-code").first()).toHaveAttribute("tabindex", "0");
+});
+
+test("the sidebar breaks a specialisation between its arguments", async ({ page }) => {
+  await page.setViewportSize(SIZES.laptop);
+  await open(page, address(article, "/api/fugacity/BaseEoS-std-dynamic_extent/"));
+  const label = page.locator('nav.sidebar a[aria-current="page"] span').first();
+  const lines = await label.evaluate((element) => {
+    const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode() as Text;
+    const range = document.createRange();
+    const found = new Map<number, string>();
+    for (let at = 0; at < node.length; at++) {
+      range.setStart(node, at);
+      range.setEnd(node, at + 1);
+      const top = Math.round(range.getBoundingClientRect().top);
+      found.set(top, (found.get(top) ?? "") + node.data.charAt(at));
+    }
+    return [...found.values()].map((line) => line.replaceAll("\u200b", "").trim()).filter(Boolean);
+  });
+  for (const line of lines) expect(line).toMatch(/^(BaseEoS<|(BaseEoS<)?std::|((BaseEoS<)?std::)?dynamic_extent>)$/);
+});
+
 test("the families that the headers mark have a page each", async ({ page }) => {
   await open(page, address(families, "/api/"));
   const table = page.getByRole("table", { name: "Function families" });

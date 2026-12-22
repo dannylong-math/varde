@@ -37,6 +37,32 @@ it("links to the checked-out commit, from a site in a subfolder", () => {
   expect(both.problem).toContain("no links to the source of ../../../other/c.hpp");
 });
 
+it("takes the repository that the site is in, also when the first header is from another one", () => {
+  for (const name of ["lib", "other"]) {
+    const folder = join(root, name);
+    git(folder, "init", "--quiet");
+    git(folder, "add", ".");
+    git(folder, "commit", "--quiet", "--no-gpg-sign", "-m", "One");
+  }
+  const { urls, problem } = sourceLinks(["../other/c.hpp", "include/a b.hpp"], join(root, "lib"), { repo, ref: "v1" });
+  expect(Object.keys(urls)).toEqual(["include/a b.hpp"]);
+  expect(problem).toContain("../other/c.hpp");
+});
+
+it("has no links to files that git doesn't have, such as generated headers", () => {
+  const lib = join(root, "lib");
+  git(lib, "init", "--quiet");
+  git(lib, "add", ".");
+  git(lib, "commit", "--quiet", "--no-gpg-sign", "-m", "One");
+  writeFileSync(join(lib, "include/größe.hpp"), "");
+  writeFileSync(join(lib, "include/version.hpp"), "");
+  git(lib, "add", "include/größe.hpp");
+  const files = ["include/a b.hpp", "include/größe.hpp", "include/version.hpp"];
+  const { urls, problem } = sourceLinks(files, lib, { repo, ref: "v1" });
+  expect(Object.keys(urls)).toEqual(files.slice(0, 2));
+  expect(problem).toContain("no links to the source of include/version.hpp");
+});
+
 it("has no links without the address of a repository, or without a repository or a commit", () => {
   const other = join(root, "other");
   expect(sourceLinks(["c.hpp"], other, {})).toEqual({ urls: {}, problem: null });

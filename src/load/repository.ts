@@ -18,11 +18,13 @@ function repositoryOf(path: string): string | null {
   }
 }
 
-function checkedOut(repository: string): string | null {
-  // In a git hook, these say which repository to work on, and they win over `-C`.
+/** What git prints, or null if it fails. */
+function git(repository: string, ...args: string[]): string | null {
+  // In a git hook, these say which repository to work on, and they win over `-C`. And if this is no repository after
+  // all, git must not take one further up.
   const { GIT_DIR: _dir, GIT_WORK_TREE: _tree, GIT_INDEX_FILE: _index, ...env } = process.env;
   try {
-    return execFileSync("git", ["-C", repository, "rev-parse", "HEAD"], { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", ["-C", repository, ...args], { encoding: "utf8", env: { ...env, GIT_CEILING_DIRECTORIES: dirname(repository) }, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 2 ** 28 });
   } catch {
     return null;
   }
@@ -52,17 +54,24 @@ export function sourceLinks(files: readonly string[], root: string, { repo, ref 
     const path = realpathSync(resolve(root, file));
     return { file, path, repository: repositoryOf(path) };
   });
-  const repository = places.find((place) => place.repository !== null)?.repository;
+  // Of several, the one with the configuration: others may be submodules, for which `repo` is not the address.
+  const own = repositoryOf(join(realpathSync(root), "x"));
+  const repository = places.some((place) => place.repository === own) ? own : places.find((place) => place.repository !== null)?.repository;
   if (!repository) return { urls: {}, problem: "There are no links to the source, because the headers are not in a git repository" };
-  const commit = ref ?? checkedOut(repository);
+  const commit = ref ?? git(repository, "rev-parse", "HEAD")?.trim() ?? null;
   if (commit === null) {
     return { urls: {}, problem: `There are no links to the source, because git can't tell which commit is checked out in ${repository}. Set \`ref\`` };
   }
   const address = pattern(repo, commit);
-  const inside = places.filter((place) => place.repository === repository);
-  const outside = places.filter((place) => place.repository !== repository).map(({ file }) => file);
+  const inRepository = (path: string): string => relative(repository, path).replaceAll(sep, "/");
+  // Generated headers are often in the repository's folder, but not in the repository. Without git, all count as known.
+  const tracked = git(repository, "ls-files", "-z")?.split("\0");
+  const known = tracked && new Set(tracked);
+  const isInside = (place: (typeof places)[number]): boolean => place.repository === repository && (!known || known.has(inRepository(place.path)));
+  const inside = places.filter(isInside);
+  const outside = places.filter((place) => !isInside(place)).map(({ file }) => file);
   return {
-    urls: Object.fromEntries(inside.map(({ file, path }) => [file, address(relative(repository, path).replaceAll(sep, "/"))])),
-    problem: outside.length === 0 ? null : `There are no links to the source of ${outside.join(", ")}, which is not in the repository ${repository}`,
+    urls: Object.fromEntries(inside.map(({ file, path }) => [file, address(inRepository(path))])),
+    problem: outside.length === 0 ? null : `There are no links to the source of ${outside.join(", ")}, because git does not have them in ${repository}`,
   };
 }

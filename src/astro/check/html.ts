@@ -18,6 +18,8 @@ export interface Scan {
   headings: string[];
   /** The text of varde's own part, without formulas and without lists of other pages. */
   content: string;
+  /** What only some readers see, such as tooltips and names for screen readers, in varde's own part. */
+  labels: string[];
   /** TeX of the formulas in `content`, also of those that KaTeX can't read. */
   formulas: string[];
 }
@@ -53,7 +55,7 @@ function areasOf(tag: string, classes: string[], isInContent: boolean): Area[] {
 }
 
 export function scanHtml(html: string): Scan {
-  const scan: Scan = { ids: [], contentIds: [], links: [], text: "", headings: [], content: "", formulas: [] };
+  const scan: Scan = { ids: [], contentIds: [], links: [], text: "", headings: [], content: "", labels: [], formulas: [] };
   const open: { tag: string; areas: Area[] }[] = [];
   const depth: Record<Area, number> = { content: 0, math: 0, list: 0, heading: 0, annotation: 0 };
   let heading = "";
@@ -97,13 +99,14 @@ export function scanHtml(html: string): Scan {
     const id = depth.math > 0 ? null : attribute(attributes, "id");
     if (id !== null) scan.ids.push(id);
     if (id !== null && depth.content > 0) scan.contentIds.push(id);
+    if (depth.content > 0 && depth.math === 0) scan.labels.push(...["title", "aria-label"].flatMap((name) => attribute(attributes, name) ?? []));
     const url = tag === "a" ? attribute(attributes, "href") : tag === "img" ? attribute(attributes, "src") : null;
     if (url !== null) {
       const found = { url, text: "", isOwn: depth.content > 0 };
       scan.links.push(found);
       if (tag === "a") link = found;
     }
-    if (tag === "img") add(attribute(attributes, "alt") ?? "");
+    if (tag === "img") add(`${attribute(attributes, "alt") ?? ""} `);
     if (VOID.has(tag) || attributes.endsWith("/")) continue;
     const classes = (attribute(attributes, "class") ?? "").split(/\s+/);
     let areas = areasOf(tag, classes, depth.content > 0);

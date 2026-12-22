@@ -104,9 +104,12 @@ export function varde(input: VardeOptions, { layout }: SiteSettings = {}): Astro
   };
 }
 
-/** What Astro makes addresses end with. `ignore` is its default, where the folders of a build have a slash. */
+/**
+ * What Astro makes addresses end with. `ignore` is its default, where the folders of a build have a slash. With
+ * `preserve`, only pages whose source is called `index` get a folder, and those of varde are made by one route.
+ */
 function endingOf({ build, trailingSlash }: Pick<AstroConfig, "build" | "trailingSlash">): Ending {
-  if (build.format === "file") return ".html";
+  if (build.format !== "directory") return ".html";
   return trailingSlash === "never" ? "" : "/";
 }
 

@@ -53,7 +53,9 @@ export async function loadPages(context: LoadContext, run: Run, read: typeof rea
   }
   // Also when it is the old one: Astro empties the store when the configuration has changed.
   if (!run.loaded) return;
+  // Without what only this process needs: the names of hidden symbols, which would get into the files of a server.
+  const stored: Loaded = { ...run.loaded, model: { ...run.loaded.model, suppressed: [], problems: [] } };
   // As text: Astro looks for images in every value of an entry, each time that a page asks for it.
-  const json = JSON.stringify(run.loaded);
+  const json = JSON.stringify(stored);
   context.store.set({ id: ENTRY, data: { json }, digest: context.generateDigest(json) });
 }

@@ -7,13 +7,17 @@ interface Props {
   site: Site;
   tex: string;
   display?: boolean;
+  /** Punctuation after a formula in running text, which stays on the same line as its end. */
+  tail?: string;
 }
-const { site, tex, display = false } = Astro.props;
+const { site, tex, display = false, tail = "" } = Astro.props;
 const html = site.math(tex, display);
+// The line with the tail does not break by itself, but between the parts of the formula it still may.
+const withBreaks = html?.replaceAll('<span class="katex-base">', (part, at: number) => (at === html.indexOf(part) ? part : `<wbr>${part}`));
 ---
 
 {html === null
-  ? <code class="varde-invalid" title="KaTeX can't read this formula">{tex.trim()}</code>
+  ? <Fragment><code class="varde-invalid" title="KaTeX can't read this formula">{tex.trim()}</code>{tail}</Fragment>
   : display
     ? <div class="varde-equation varde-scroll" data-label="Equation" set:html={html} />
-    : <Fragment set:html={html} />}
+    : tail === "" ? <Fragment set:html={html} /> : <span class="varde-formula"><Fragment set:html={withBreaks} />{tail}</span>}
