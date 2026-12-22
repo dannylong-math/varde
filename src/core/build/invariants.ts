@@ -69,7 +69,8 @@ function checkPages({ pages, placements }: Model): Problem[] {
         const { anchor = null } = placements[id] ?? {};
         return anchor === null || anchor === section ? [] : [anchor];
       }));
-    const twice = [...anchors, ...own].filter((anchor, i, list) => list.indexOf(anchor) !== i);
+    const seen = new Set<string>();
+    const twice = [...anchors, ...own].filter((anchor) => seen.size === seen.add(anchor).size);
     for (const anchor of new Set(twice)) problems.push(violation(`${page.path} has several places #${anchor}`));
   }
   return problems;
@@ -107,9 +108,13 @@ function checkLinks({ symbols, groups, namedSections, files, pages, placements }
     for (const id of [...bases.map(({ target }) => target), symbol.specializationOf]) {
       if (id !== null && !has(symbols, id)) problems.push(violation(`${name} refers to ${id}, which is hidden`));
     }
+    if (symbol.section !== null && !has(namedSections, symbol.section)) problems.push(violation(`${name} is in the block ${symbol.section}, which does not exist`));
     for (const id of symbol.groups) if (!has(groups, id)) problems.push(violation(`${name} is in the group ${id}, which does not exist`));
     checkDocs(name, symbol.docs);
     for (const { docs } of requirements) checkDocs(name, docs);
+  }
+  for (const { id, parent } of Object.values(namedSections)) {
+    if (parent !== null && !has(symbols, parent)) problems.push(violation(`The block ${id} is in something hidden`));
   }
   for (const { id, docs } of [...Object.values(groups), ...Object.values(namedSections)]) checkDocs(id, docs);
   for (const { path, docs } of Object.values(files)) checkDocs(path, docs);

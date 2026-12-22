@@ -4,6 +4,7 @@ import type { ResolvedOptions } from "../options.ts";
 import type { SymbolKind } from "../raw.ts";
 import type { GroupDraft, SectionDraft } from "./attach.ts";
 import { type Entity, isClass } from "./entities.ts";
+import { push } from "./tree.ts";
 
 /** A family, by the marker that made it. */
 export type Family = { type: "name" | "group"; id: string };
@@ -35,12 +36,13 @@ export function findFamilies(
         visible.some(({ section, main }) => section === id && main.kind === "function"))
       .map(({ id }) => id),
   );
-  const members = new Map([...drafts.groups.keys()].map((id) => [id, visible.filter((entity) => groupsOf(entity).includes(id))]));
+  const members = new Map<string, Entity[]>();
+  for (const entity of visible) for (const id of groupsOf(entity)) push(members, id, entity);
   const isParent = (id: string): boolean => [...drafts.groups.values()].some(({ parents }) => parents.some((parent) => parent.id === id));
   const isFamily = ({ id, parents }: GroupDraft): boolean => {
     if (options.groups === "off") return false;
     if (options.groups !== "auto") return options.groups.includes(id);
-    const kinds = (members.get(id) as Entity[]).map(({ main }) => main.kind);
+    const kinds = (members.get(id) ?? []).map(({ main }) => main.kind);
     return parents.some((parent) => drafts.groups.has(parent.id)) && !isParent(id) && kinds.length > 0 && kinds.every((kind) => FAMILY_KINDS.has(kind));
   };
   const groups = new Set([...drafts.groups.values()].filter(isFamily).map(({ id }) => id));
@@ -56,14 +58,18 @@ export function findFamilies(
   const conflict = ({ location: { file, line, column } }: Entity, message: string, suggestion: string): unknown =>
     problems.push({ rule: "family-conflict", severity: "warning", message, suggestion, file, line, column });
 
+  const twice = (entity: Entity, first: Family, second: Family): unknown =>
+    conflict(entity, `${entity.main.qualifiedName} is in two families, ${titleOf(first)} and ${titleOf(second)}. The first one is used`, "Keep one of the two markers");
+
   const overloads = new Map<string, Entity[]>();
   for (const entity of visible) {
     const { kind, qualifiedName } = entity.main;
     // Classes, concepts and what is in them have pages of their own.
-    if (kind === "function") overloads.set(qualifiedName, [...(overloads.get(qualifiedName) ?? []), entity]);
+    if (kind === "function") push(overloads, qualifiedName, entity);
     else if (!isClass(kind)) {
-      const [family] = markersOf(entity);
+      const [family, other] = markersOf(entity);
       if (family) of.set(entity.id, family);
+      if (family && other) twice(entity, family, other);
     }
   }
   for (const [name, set] of overloads) {
@@ -72,13 +78,12 @@ export function findFamilies(
     const chosen = all.find(({ family }) => family.type === "name") ?? all[0];
     if (!chosen) continue;
     for (const { id } of set) of.set(id, chosen.family);
-    const title = titleOf(chosen.family);
     const other = all.find(({ family }) => family.id !== chosen.family.id || family.type !== chosen.family.type);
     const stray = marked.find(({ entity, markers }) => markers.length === 0 && entity.isDocumented);
     if (other) {
-      conflict(other.entity, `${name} is in two families, ${title} and ${titleOf(other.family)}. The first one is used`, "Keep one of the two markers");
+      twice(other.entity, chosen.family, other.family);
     } else if (stray) {
-      conflict(stray.entity, `This overload of ${name} is shown in the family ${title}, as another one is in it`, "Put all overloads in the family");
+      conflict(stray.entity, `This overload of ${name} is shown in the family ${titleOf(chosen.family)}, as another one is in it`, "Put all overloads in the family");
     }
   }
   return { names, groups, of, problems };

@@ -385,9 +385,11 @@ void go();
     ]);
   });
 
-  it("have a place for a guide whose class is hidden, and for things without any name", () => {
-    const model = modelOf("namespace f {\n/// @internal\ntemplate <class T> struct Box { Box(T); };\nBox(int) -> Box<int>;\nstruct A { union { struct { }; }; };\n}");
-    expect(lines(model, /^#/)).toEqual(["#Box-deduction-guide Box", "#union-anonymous (union)", "#struct-anonymous (struct)"]);
+  it("have a place for a guide whose class has no documentation, and for things without any name", () => {
+    const guide = modelOf("namespace f {\ntemplate <class T> struct Box { Box(T); };\n/// Text.\nBox(int) -> Box<int>;\n}", { include: { undocumented: false } });
+    expect(lines(guide, /^#/)).toEqual(["#Box-deduction-guide Box"]);
+    const model = modelOf("namespace f {\nstruct A { union { struct { }; }; };\n}");
+    expect(lines(model, /^#/)).toEqual(["#union-anonymous (union)", "#struct-anonymous (struct)"]);
   });
 
   it("keep a namespace that is hidden inside a documented one apart from undocumented symbols", () => {

@@ -308,17 +308,23 @@ export const causes: Cause[] = [
       "class-specializations": [
         ["f::Box<T,7>", "exists", "class", null],
       ],
-      "conditional": [
-        ["f", "exists", "namespace", null],
-        ["f::yes(int)", "exists", "function", null],
-        ["c_only()", "exists", null, "function"],
-      ],
       "constraints": [
         ["f::expression(T)", "constraints[0]", "requires(T t){{t.size()}->lib::same<int>;}||false", "false"],
       ],
       "functions": [
         ["f::choose(int)", "exists", "function", null],
         ["f::choose", "exists", null, "variable"],
+      ],
+      // Where the header writes `_Pragma` and `__attribute__` itself. The macros are below.
+      "macro-parts": [
+        ["f::direct()", "exists", "function", null],
+        ["f::Older", "exists", "type-alias", null],
+        ["f::Level::middle", "exists", "enumerator", null],
+        ["f::spaced", "exists", "variable", null],
+        ["f::_Pragma(\"GCC diagnostic push\")", "exists", null, "function"],
+        ["f::_Pragma(\"GCC diagnostic pop\")", "exists", null, "function"],
+        ["f::Level::__attribute__", "exists", null, "enumerator"],
+        ["f::__attribute__((aligned(8)))", "exists", null, "function"],
       ],
       "special-members": [
         ["f::Holder::Holder(T)", "exists", "constructor", null],
@@ -402,18 +408,14 @@ export const causes: Cause[] = [
       ],
       "macro-parts": [
         ["f::within()", "exists", "function", null],
-        ["f::direct()", "exists", "function", null],
         ["f::nested()", "exists", "function", null],
         ["f::Last", "exists", "class", null],
         ["f::Last::a", "exists", "field", null],
         ["f::Alone", "exists", "struct", null],
         ["f::Alone::b", "exists", "field", null],
         ["f::Old", "exists", "type-alias", null],
-        ["f::Older", "exists", "type-alias", null],
         ["f::Level::low", "exists", "enumerator", null],
-        ["f::Level::middle", "exists", "enumerator", null],
         ["f::Level::high", "exists", "enumerator", null],
-        ["f::spaced", "exists", "variable", null],
         ["f::Window::refresh()", "exists", "method", null],
         ["f::Window::closed()", "exists", "method", null],
         ["f::inner", "kind", "namespace", "variable"],
@@ -425,15 +427,11 @@ export const causes: Cause[] = [
         ["f::Plain::x", "exists", "field", null],
         ["f::Both", "exists", "struct", null],
         ["within()", "exists", null, "function"],
-        ["f::_Pragma(\"GCC diagnostic push\")", "exists", null, "function"],
-        ["f::_Pragma(\"GCC diagnostic pop\")", "exists", null, "function"],
         ["f::F_FINAL", "exists", null, "struct"],
         ["f::F_FINAL::a", "exists", null, "field"],
         ["f::F_FINAL::b", "exists", null, "field"],
         ["f::F_LATER", "exists", null, "type-alias"],
-        ["f::Level::__attribute__", "exists", null, "enumerator"],
         ["f::Level::F_VALUE", "exists", null, "enumerator"],
-        ["f::__attribute__((aligned(8)))", "exists", null, "function"],
         ["f::Window::__pad0__", "exists", null, "field"],
         ["f::Window::__pad1__", "exists", null, "field"],
         ["f::F_TEMPLATE_OF(T, class U)", "exists", null, "function"],
@@ -533,9 +531,11 @@ export const causes: Cause[] = [
     },
   },
   {
-    reason: "The declaration and the definition name the parameter differently. We take the names from the one with the documentation",
+    reason: "The declaration and the definition name the parameter differently. We use the names of the declaration that is shown, also in the documentation",
     fixtures: {
       "redeclared-docs": [
+        ["f::A::out(int)", "docs.params[n]", "A number.", null],
+        ["f::A::out(int)", "docs.params[m]", null, "A number."],
         ["f::later(int, int)", "params[1].name", "c", "b"],
       ],
     },

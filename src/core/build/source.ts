@@ -5,7 +5,15 @@ import type { RawFile, SourceRange } from "../raw.ts";
 /** Replaces a stretch by spaces, so that all offsets stay the same. */
 const blank = (text: string): string => text.replace(/[^\n]/g, " ");
 
-const DIRECTIVE = /^[ \t]*#(?:\\\r?\n|[^\n])*/gm;
+/** Directives, and before them what may contain `#` at the start of a line or a quote: strings and characters. */
+const DIRECTIVE =
+  /(?<directive>^[ \t]*#(?:\\\r?\n|[^\n])*)|(?<![\p{L}\p{N}_$])(?:u8|[uUL])?R"(?<mark>[^()\\\s"]{0,16})\([^]*?\)\k<mark>"|"(?:[^"\\\n]|\\[^])*"|'(?:[^'\\\n]|\\[^'\n]*.)'/gmu;
+const GUARD = /^(?:ifndef\s+(\w+)|if\s*!\s*defined\s*(?:\(\s*(\w+)\s*\)|(\w+)))$/;
+
+interface Stretch {
+  start: number;
+  end: number;
+}
 
 export class SourceText {
   readonly path: string;
@@ -18,6 +26,8 @@ export class SourceText {
   readonly uncommented: string;
   /** The text with spaces in place of comments, directives and what the preprocessor skipped. */
   readonly code: string;
+  /** Where the `#define` of the include guard is; null if there is none. */
+  readonly guard: Stretch | null;
   readonly #lineStarts: number[];
 
   constructor({ path, text, include, skipped }: RawFile) {
@@ -30,13 +40,36 @@ export class SourceText {
     const lines = skipped.map(({ startLine, endLine }) => ({
       start: this.#lineStarts[startLine - 1] as number, end: this.#lineStarts[endLine] ?? text.length,
     }));
-    this.code = blankAll(this.uncommented, lines).replace(DIRECTIVE, blank);
+    const directives: Stretch[] = [];
+    this.code = blankAll(this.uncommented, lines).replace(DIRECTIVE, (found, directive: string | undefined, _mark, start: number) => {
+      if (directive === undefined) return found;
+      directives.push({ start, end: start + found.length });
+      return blank(found);
+    });
+    this.guard = this.#findGuard(directives);
     const docs = comments.filter((comment: Comment) => comment.kind === "doc");
     this.skipped = skipped.map((range) => ({
       ...range, comments: docs.filter(({ range: { line } }) => range.startLine <= line && line <= range.endLine),
     }));
     const hidden = new Set(this.skipped.flatMap((range) => range.comments));
     this.comments = docs.filter((comment) => !hidden.has(comment));
+  }
+
+  /** The `#define A` after an `#ifndef A` that goes around everything in the file. */
+  #findGuard(directives: readonly Stretch[]): Stretch | null {
+    const words = directives.map(({ start, end }) => this.uncommented.slice(start, end).replace(/^[ \t]*#[ \t]*/, "").trim());
+    const [condition = "", define = ""] = words;
+    const name = GUARD.exec(condition)?.slice(1).find(Boolean);
+    if (name === undefined || !define.startsWith("define") || define.replace(/^define\s+/, "") !== name) return null;
+    // The `#endif` that belongs to the first one.
+    const depths: number[] = [];
+    for (const word of words) depths.push((depths.at(-1) ?? 0) + (word.startsWith("if") ? 1 : /^endif\b/.test(word) ? -1 : 0));
+    const end = depths.indexOf(0);
+    const own = directives[1] as Stretch;
+    const last = directives[end];
+    if (!last || this.nextCode(0) < own.end || this.nextCode(last.end) < this.text.length) return null;
+    // Without anything in it, it is a macro with a default.
+    return end > 2 || this.nextCode(own.end) < last.start ? own : null;
   }
 
   /** Index of the first piece of code from here on; the length of the text if there is none. */
@@ -46,9 +79,11 @@ export class SourceText {
     return (pattern.exec(this.code) as RegExpExecArray).index;
   }
 
-  /** Index just after the last piece of code before this place; 0 if there is none. */
-  previousCode(before: number): number {
-    return this.code.slice(0, before).trimEnd().length;
+  /** Index just after the last piece of code before this place; 0 if there is none. `blank` is what doesn't count as code. */
+  previousCode(before: number, blank = /\s/): number {
+    let end = before;
+    while (end > 0 && blank.test(this.code.charAt(end - 1))) end--;
+    return end;
   }
 
   position(offset: number): Position {
@@ -82,7 +117,7 @@ export class SourceText {
   }
 }
 
-function blankAll(text: string, ranges: readonly { start: number; end: number }[]): string {
+function blankAll(text: string, ranges: readonly Stretch[]): string {
   const parts: string[] = [];
   let from = 0;
   for (const { start, end } of ranges) {

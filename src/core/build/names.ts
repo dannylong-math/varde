@@ -38,7 +38,13 @@ const slugOfType = (type: string): string => {
 /** A title such as `Pressure & temperature`, as a part of a URL. */
 export const slugOfTitle = (title: string): string => join(title.toLowerCase().match(/[\p{L}\p{N}_]+/gu)) || "untitled";
 
-const join = (words: readonly string[] | null): string => (words ?? []).join("-").normalize("NFC");
+/** Each part of a path becomes a folder, whose name can have 255 bytes. */
+const LONGEST = 80;
+
+function join(words: readonly string[] | null): string {
+  const name = (words ?? []).join("-").normalize("NFC");
+  return name.length <= LONGEST ? name : `${Array.from(name).slice(0, LONGEST - 30).join("")}-${shortHash(name)}`;
+}
 
 /** FNV-1a: a short number that depends only on the text. */
 export function shortHash(text: string): string {
