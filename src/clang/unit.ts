@@ -376,7 +376,9 @@ class UnitReader {
       const at = tokens.list[i]?.start as number;
       return facts.boundaries.has(at) || (facts.macros.get(at)?.isBoundary() ?? false);
     };
-    const start = symbol === "enumerator" ? first : TAGS.has(symbol) ? parser.tagStart(first) : parser.statementStart(first, isBoundary);
+    // A nested template that is defined outside has one more header for each template around it.
+    const isTag = TAGS.has(symbol) && !(tokens.text(first) === "template" && tokens.text(token - 1) === "::");
+    const start = symbol === "enumerator" ? first : isTag ? parser.tagStart(first) : parser.statementStart(first, isBoundary);
     if (isGenerated(entry)) {
       const macro = tokens.find(entry.expansion);
       const last = Math.max(0, ...extents.map(({ end }) => tokens.find(source.index(end.offset) - 1) + 1));
