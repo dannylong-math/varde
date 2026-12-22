@@ -61,14 +61,7 @@ it("shows every word of the comments, and declares what it leaves out", () => {
     return !pages.some((page) => words.every((word) => page.has(word)));
   });
   expect(comments.length).toBe(169);
-  // The first is about the file, but without `@file` it belongs to `enzyme_dup`, which is in no documented namespace.
-  // The second has nothing after it. Both are reported.
-  expect(lost.map(({ place, text }) => `${place} ${text.trim().split("\n")[0]}`)).toMatchInlineSnapshot(`
-    [
-      "core_calculations.hpp:2 File \`core_calculations.hpp\`.",
-      "fugacity.hpp:3 Include the complete public API.",
-    ]
-  `);
+  expect(lost.map(({ place, text }) => `${place} ${text.trim().split("\n")[0]}`)).toEqual([]);
 });
 
 it("shows every formula of the comments", () => {
@@ -77,13 +70,5 @@ it("shows every formula of the comments", () => {
   const written = Object.keys(model.files).filter((path) => path.endsWith(".hpp")).flatMap(commentsOf)
     .flatMap(({ place, text }) => [...text.replace(/^\s*```[^]*?```/gm, "").matchAll(FORMULA)].map((match) => ({ place, tex: match.slice(1).join("") })));
   expect(written.length).toBeGreaterThan(100);
-  // The comment of `enzyme_dup` again.
-  expect(written.filter(({ tex }) => !shown.has(compact(tex))).map(({ place, tex }) => `${place} ${tex}`)).toMatchInlineSnapshot(`
-    [
-      "core_calculations.hpp:2 \\alpha = a/(RT)",
-      "core_calculations.hpp:2 1/T",
-      "core_calculations.hpp:2 \\rho_i",
-      "core_calculations.hpp:2 1/T",
-    ]
-  `);
+  expect(written.filter(({ tex }) => !shown.has(compact(tex))).map(({ place, tex }) => `${place} ${tex}`)).toEqual([]);
 });

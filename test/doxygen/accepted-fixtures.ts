@@ -533,6 +533,18 @@ export const causes: Cause[] = [
     },
   },
   {
+    reason: "The comment opens the file, and an `#include` or another comment stands between it and the first declaration. We take it to be about the file, even without `@file`; Doxygen takes it for the declaration",
+    fixtures: {
+      "file-openings": [
+        ["f", "docs.body", "", "Everything about apples. See f::pick()."],
+        ["PEAR", "docs.brief", "Goes into the basket.", "Everything about pears."],
+        ["PEAR", "docs.body", "", "Goes into the basket."],
+        ["file a.hpp", "exists", "documented file", null],
+        ["file b.hpp", "exists", "documented file", null],
+      ],
+    },
+  },
+  {
     reason: "The declaration and the definition name the parameter differently. We take the names from the one with the documentation",
     fixtures: {
       "redeclared-docs": [

@@ -391,6 +391,7 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 - An unknown command is shown as written, and reported with its file and line. In CI this is an error. New commands are added when a real project needs them.
 - When a symbol is declared more than once, all its comments count, in order of precedence: those inside its class or namespace first, then friends and definitions outside it. The first brief description stays the brief, later ones become paragraphs, and the first description of a parameter counts.
 - `@internal` hides the rest of its comment, and the symbol too when nothing comes before it.
+- A comment that opens a file is about the file, also without `@file`, when an `#include` or another documentation comment stands between it and the first declaration.
 - Comments attach to the next declaration, skipping ordinary `//` lines such as `// NOLINT`. Trailing `///<` attaches to the declaration before it.
 
 ## 8. Hand-written pages

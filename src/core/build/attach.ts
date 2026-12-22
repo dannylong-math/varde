@@ -9,6 +9,7 @@ import type { Problem, RuleName } from "../model.ts";
 import type { Param, RawDecl, Requirement, SourceRange, SymbolKind, TemplateParam } from "../raw.ts";
 import type { DocsEntry, ParsedComment } from "../comments/parse.ts";
 import type { DocComment, Position } from "../comments/scan.ts";
+import { hasDocs } from "./entities.ts";
 import type { SourceText } from "./source.ts";
 
 /** One comment, or a part of it, about something. */
@@ -127,7 +128,10 @@ class FileAttacher {
           else if (target.kind === "name") this.#name(part, target.title);
           else if (target.kind === "namespace") add(this.#result.namespaces, target.name.replace(/^::/, ""), part);
           else if (target.kind === "file") this.#fileDocs(part, target.name);
-          else if (entries[index + 1]?.type !== "open" || !isOnlyGroups(entry)) this.#declaration(part);
+          else if (entries[index + 1]?.type !== "open" || !isOnlyGroups(entry)) {
+            if (this.#isAboutFile(part)) this.#fileDocs(part, null);
+            else this.#declaration(part);
+          }
         } else if (entry.type === "close") this.#close(entry, scope);
         else {
           this.#leave(entry.offset);
@@ -258,6 +262,20 @@ class FileAttacher {
       const message = found.length === 0 ? `There is no file ${name}` : `Several files are called ${name}`;
       this.#problem("orphan-comment", message, "Write @file without a name, for the file that the comment is in", startOfEntry(part.entry));
     }
+  }
+
+  /**
+   * Whether a comment opens the file, with an `#include` or another documentation comment between it and the first
+   * declaration. Doxygen wants `@file` here, and otherwise takes it for one more comment about the declaration.
+   */
+  #isAboutFile(part: Part): boolean {
+    const { trailing, range } = part.comment;
+    const { source, decls } = this.#file;
+    if (part.comment !== source.comments[0] || trailing || !hasDocs(part) || source.previousCode(range.start) > 0) return false;
+    const macro = decls.find((decl) => decl.kind === "macro" && decl.range.start >= range.end);
+    const next = Math.min(source.nextCode(range.end), macro?.range.start ?? Infinity);
+    if (source.comments.some((other) => other.range.start >= range.end && other.range.start < next)) return true;
+    return /^[ \t]*#[ \t]*include\b/m.test(source.uncommented.slice(range.end, next));
   }
 
   #declaration(part: Part): void {
