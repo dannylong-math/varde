@@ -127,7 +127,7 @@ function checkComments({ problems }: Model, { parsed, used }: Evidence): Problem
     entries.flatMap((entry) => {
       if (entry.type !== "docs" || used.has(entry) || (!entry.docs && entry.copies.length === 0)) return [];
       const { file, line, column, endLine } = entry.range;
-      const isReported = problems.some((problem) => problem.file === file && problem.line >= line && problem.line <= endLine && problem.rule === "orphan-comment");
+      const isReported = problems.some((problem) => problem.file === file && problem.line >= line && problem.line <= endLine && ["orphan-comment", "unhandled-declaration"].includes(problem.rule));
       return isReported ? [] : [violation(`This comment got lost: ${comment.text.slice(0, 40)}`, { file, line, column })];
     }));
 }

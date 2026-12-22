@@ -14,7 +14,8 @@ and it is stricter than Doxygen: `varde lint` reports what it doesn't understand
    (`// NOLINT`, `// TODO`) as it is. Don't reformat or reorder. Report mistakes in the code, but don't correct them.
 2. **Don't guess units or physical meaning.** Write a unit only when something in the project says it: another comment,
    a test, a paper that the code cites. Deriving one is fine when each step stands in the project, for example from `b = R * T_c / (8 * P_c)` when the units of
-   all but `P_c` are written down. Mention the derivation in the answer. A usual symbol such as `T` or `p` is not enough, and neither is "it must be SI".
+   all but `P_c` are written down. Mention the derivation in the answer. A comment on a similar class counts only
+   when the code uses the quantity in the same way; mention that too. A usual symbol such as `T` or `p` is not enough, and neither is "it must be SI".
 3. **Ask when the code doesn't make it clear.** If only the unit is unclear, describe the rest without a unit. If the meaning is unclear, a remaining
    `param-missing` is better than an invented description. Collect the questions, and ask them together. Without a possibility to
    ask, write what is certain, leave the rest out, and list the open questions in the answer, each with its place. Don't put questions or
@@ -24,7 +25,8 @@ The same goes for thrown exceptions, ownership, thread safety and valid ranges: 
 
 ## Steps
 
-1. Read `varde.config.mjs`. It says what is shown: `include.private` and `include.internalNamespaces` hide symbols, `families` can turn families off, and
+1. Read `varde.config.mjs`. It says what is shown. Protected and private members are, unless it has `include: { protected: false }` or `private: false`.
+   The namespaces `detail` and `impl` are not, unless `include.internalNamespaces` names others. `families` can turn families off, and
    `units.extraSymbols` and `math.macros` add to what is known.
 2. Read the whole header, and what is needed to understand it: the implementation, callers, tests, and comments
    next to it. Take over the terms, the notation, the line length and the comment style (`///` or `/** */`, `@` or `\`) of the project's documentation. With none to follow, use `///` and `@`.
@@ -33,7 +35,8 @@ The same goes for thrown exceptions, ownership, thread safety and valid ranges: 
 4. Write the comments. The files in `examples/` show one good comment for each kind of symbol.
 5. Run the linter in the folder with `varde.config.mjs`: `npx --no varde lint <header>`, with the path from there, such as `../include/a.hpp`. "is not among the `headers`"
    means that it did not check the file. Correct the comments until only problems are left that comments can't solve, or that need
-   an answer; report those. After an edit, the hook of this plugin runs the linter too.
+   an answer; report those. After a change with the tools Edit or Write, the hook of this plugin runs the linter too, but not after a change
+   through the shell.
 6. Go through the declarations one by one. **No problems does not mean complete:** by default the linter is silent about symbols without any comment, and always about
    missing `@tparam`s, parameters of macros and results of type `auto`.
 7. Compare with `git diff`: only documentation comments may differ.
@@ -62,7 +65,7 @@ template <class Number> Number ideal_pressure(Number c, Number T, Number& dp_dT)
 - One `@pre` for each condition that the caller must ensure: those that the code asserts, and those without which the implementation plainly fails, such as dividing by zero.
   A check that release builds leave out is a `@pre`, not a `@throws`. `@post` and `@invariant` work likewise. `@throws` names the type first.
 - Give an overload its own comment. `@copydoc name(int, double)`, with the types of the parameters, avoids repeating a long one.
-- Private members need a comment only when the site shows them. Leave ordinary comments next to them as they are, and propose turning them into documentation if that would help.
+- Private members are shown too, unless the config has `include: { private: false }`. Describe them then as well, because the linter never asks for it. Leave ordinary comments next to them as they are, and propose turning them into documentation if that would help.
 - For a member that says enough with one line, use `///<` after it.
 
 ## Units
@@ -85,9 +88,10 @@ so put them at `@return`. Quantities with a unit that the caller chooses have no
 
 ## Formulas
 
-Write `\f$ ... \f$` in a sentence, and `\f[ ... \f]` on lines of their own; for an environment, `\f{align}{ ... \f}`. Here, always use the backslash. KaTeX renders
-them, so use only commands that KaTeX knows. Give a formula only when the code computes it, and use the symbols of the code
-or say which is which. `$ ... $` is not a formula.
+Write `\f$ ... \f$` in a sentence, and `\f[ ... \f]` on lines of their own; for an environment, `\f{align*}{ ... \f}`, which is
+`align` without numbers for the equations. Here, always use the backslash. KaTeX renders
+them, so use only commands that KaTeX knows. Give a formula only when the code computes it, or when it follows from what the code
+computes and readers need it to understand the parameters. Check such a derivation, and mention it in the answer. Use the symbols of the code or say which is which. `$ ... $` is not a formula.
 
 ## Functions that belong together
 
@@ -123,7 +127,7 @@ readers of the website, so propose new ones instead of adding them unasked.
 
 ## Links
 
-- `@ref some::Name` and `@see some::Name` must lead somewhere. Names in backticks, and names with `::` or `()` in the text, become links when they match.
+- `@ref some::Name` and `@see some::Name` must lead somewhere. `@see` can also have a web address. Names in backticks, and names with `::` or `()` in the text, become links when they match.
 - Names of the function's own parameters go in backticks too: `` `T` ``. Those are never links.
 
 ## More

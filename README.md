@@ -100,7 +100,9 @@ editors.
 `claude-plugin/` has a skill that teaches Claude to write comments for varde, and a hook that runs `varde lint` after Claude
 edits a header, and gives Claude the problems in that file. The hook says nothing when there are none, and does nothing in a
 project without `varde.config.mjs`. It looks for the config in the folders around the header up to the root of the
-repository, and up to two levels below each of those. Headers outside the folder that Claude works in are left alone. It handles files with the usual extensions of headers, such as `.h` and `.hpp`, and `.dox`.
+repository, or else up to the folder of the project, and up to two levels below each of those. Because it runs that config and the varde next to it, headers
+outside the project are left alone. A worktree of its repository belongs to the project; another repository inside it, such as a
+submodule, does not, and then Claude hears that the header was not checked. It handles files with the usual extensions of headers, such as `.h` and `.hpp`, and `.dox`.
 
 To try the plugin in one session, start Claude Code in your project with:
 

@@ -474,7 +474,7 @@ theme: {
 | `skipped-code` | Code that the preprocessor skipped and that has documentation comments |
 | `missing-snippet` | `@snippet` with a file or region that doesn't exist |
 | `malformed-command` | A command without what it needs, such as `@param` without a name |
-| `unhandled-declaration` | A declaration that this tool doesn't list. A using declaration in a class is only a warning |
+| `unhandled-declaration` | A declaration that this tool doesn't list. A using declaration in a class, or a comment about one, is only a warning, and never fails |
 | `invariant` | A broken rule of section 11.4, which is a mistake in this tool |
 | `clang-error` | Any error Clang finds in your headers, because types may then be wrong |
 

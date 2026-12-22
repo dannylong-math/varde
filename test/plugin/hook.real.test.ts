@@ -1,6 +1,6 @@
 /** Runs the hook of the Claude Code plugin the way Claude Code does, in projects in a temporary folder. */
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -50,11 +50,11 @@ interface Result {
   user: string | undefined;
 }
 
-function edit(file: string, input: unknown = { tool_name: "Edit", cwd: join(root, "repo"), tool_input: { file_path: file } }): Result {
+function edit(file: string, input: unknown = { tool_name: "Edit", cwd: join(root, "repo"), tool_input: { file_path: file } }, project = join(root, "repo")): Result {
   const args = hook.args.map((arg) => arg.replace("${CLAUDE_PLUGIN_ROOT}/", PLUGIN));
   const { status, stdout, stderr } = spawnSync(hook.command, args, {
     encoding: "utf8", input: typeof input === "string" ? input : JSON.stringify(input),
-    env: { ...process.env, NODE_NO_WARNINGS: "1", CLAUDE_PROJECT_DIR: join(root, "repo") },
+    env: { ...process.env, NODE_NO_WARNINGS: "1", CLAUDE_PROJECT_DIR: project },
   });
   // Never an error, because that is shown as one.
   expect([status, stderr]).toEqual([0, ""]);
@@ -151,11 +151,60 @@ it("runs nothing outside the project", () => {
   expect(edit(write("other/shop.hpp", BAD))).toEqual(nothing);
 });
 
+describe("another repository inside the project", () => {
+  // Such as a copy of somebody's library, which the user need not trust.
+  it.each<[string, string]>([["a copy", ""], ["a submodule", "gitdir: ../.git/modules/lib"]])("is not run when it is %s, and Claude hears why", (_, git) => {
+    if (git !== "") rmSync(join(root, "repo/.git"));
+    if (git !== "") mkdirSync(join(root, "repo/.git/modules/lib"), { recursive: true });
+    write("repo/lib/.git", git);
+    const mark = join(root, "ran");
+    write("repo/lib/varde.config.mjs", `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(mark)}, "");`);
+    // Also when Claude went there with cd.
+    for (const cwd of ["repo", "repo/lib"]) {
+      const { context } = edit("", { tool_name: "Edit", cwd: join(root, cwd), tool_input: { file_path: write("repo/lib/include/shop.hpp", BAD) } });
+      expect(context).toContain("another repository");
+      expect(existsSync(mark)).toBe(false);
+    }
+  });
+
+  it("is nothing to talk about without a config", () => {
+    write("repo/lib/.git", "");
+    expect(edit(write("repo/lib/shop.hpp", BAD))).toEqual(nothing);
+  });
+});
+
+describe("a worktree of the project", () => {
+  const git = (...args: string[]): unknown =>
+    execFileSync("git", ["-C", join(root, "repo"), "-c", "user.name=t", "-c", "user.email=t@example.org", ...args], { stdio: "pipe" });
+
+  it.each(["repo/.claude/worktrees/one", "elsewhere"])("is checked with its own config, in %s", (place) => {
+    rmSync(join(root, "repo/.git"));
+    git("init", "--quiet");
+    git("add", ".");
+    git("commit", "--quiet", "--message", "All");
+    git("worktree", "add", "--quiet", join(root, place));
+    const file = join(root, place, "include/shop.hpp");
+    // Wherever Claude went with cd.
+    for (const cwd of ["repo", place, `${place}/docs`]) {
+      const { context } = edit("", { tool_name: "Edit", cwd: join(root, cwd), tool_input: { file_path: file } });
+      expect(context, cwd).toContain("- 3:5 unknown-command");
+    }
+  });
+});
+
+it("still finds the config after cd to a folder of the project", () => {
+  rmSync(join(root, "repo/.git"));
+  for (const cwd of ["repo/include", "repo/docs"]) {
+    const { context } = edit("", { tool_name: "Edit", cwd: join(root, cwd), tool_input: { file_path: join(root, "repo/include/shop.hpp") } });
+    expect(context, cwd).toContain("in include/shop.hpp:");
+  }
+});
+
 it("follows links to the project", () => {
   rmSync(join(root, "repo/.git"));
   symlinkSync(join(root, "repo"), join(root, "link"));
   const input = { tool_name: "Edit", cwd: join(root, "link"), tool_input: { file_path: join(root, "repo/include/shop.hpp") } };
-  expect(edit("", input).context).toContain("in include/shop.hpp:");
+  expect(edit("", input, join(root, "link")).context).toContain("in include/shop.hpp:");
 });
 
 describe("a failure of its own", () => {

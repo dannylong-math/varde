@@ -1,6 +1,7 @@
 /** Small cases that need no fixture of their own. Doxygen is asked about the fixtures only. */
 import { describe, expect, it } from "vitest";
 import type { Model, Symbol } from "../../src/core/model.ts";
+import { isFailure } from "../../src/core/severity.ts";
 import { lines, modelOf, problems } from "../support/build.ts";
 
 describe("comments", () => {
@@ -157,6 +158,27 @@ it("warns about using declarations in classes, which are not mistakes", () => {
   expect(model.problems).toMatchObject([{
     rule: "unhandled-declaration", severity: "warning", line: 4, message: "The inherited member that this using declaration names is not listed in this class",
   }]);
+});
+
+it("only warns about comments of using declarations, because their place is right", () => {
+  const model = modelOf(`namespace f {
+struct A { void go(); int size; };
+struct B : A {
+  /// Makes it visible.
+  using A::go;
+ private:
+  /** Hidden. */ using A::size;
+  /// Where nothing follows.
+};
+/// In a namespace.
+using ::f::A;
+}
+/// In none.
+using f::B;`);
+  expect(model.problems.map(({ rule, line, column }) => [rule, line, column])).toEqual([
+    ["unhandled-declaration", 4, 7], ["unhandled-declaration", 5, 12], ["unhandled-declaration", 7, 7], ["orphan-comment", 8, 7], ["orphan-comment", 10, 5], ["orphan-comment", 13, 5],
+  ]);
+  expect(model.problems.filter((problem) => isFailure(problem, true)).map(({ line }) => line)).toEqual([8, 10, 13]);
 });
 
 it("can handle names that every JavaScript object has", () => {

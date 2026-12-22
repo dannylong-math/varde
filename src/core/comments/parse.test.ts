@@ -641,6 +641,10 @@ describe("mistakes", () => {
       ["The set $\\{a\\}$ here.", [t("The set "), unknown("$\\{a\\}$"), t(" here.")], 13, inline],
       ["A $x$ and $\\frac{a}{b} \\in \\{1\\}$", [t("A $x$ and "), unknown("$\\frac{a}{b} \\in \\{1\\}$")], 15, inline],
       ["Go $$\\{a\\}$$", [t("Go "), unknown("$$\\{a\\}$$")], 8, block],
+      // What Markdown takes as an escape is part of the formula.
+      ["Set $\\|x\\| \\in \\{a\\}$", [t("Set "), unknown("$\\|x\\| \\in \\{a\\}$")], 9, inline],
+      // A price is not the start of it.
+      ["Costs $5 for each of $\\{a, b\\}$", [t("Costs $5 for each of "), unknown("$\\{a, b\\}$")], 26, inline],
     ])("explains %s", (text, brief, column, suggestion) => {
       expect(inDollars(text)).toEqual([[brief], [["malformed-command", 1, column, suggestion]]]);
     });
@@ -659,6 +663,18 @@ describe("mistakes", () => {
       expect(entries.map(({ type }) => type)).toEqual(expect.arrayContaining(["open", "close"]));
       expect(problems.filter(({ message }) => message.includes("formula in documentation"))).toEqual([]);
     });
+  });
+
+  it.each([
+    ["@code{.sh}", "@endcode"], ["```", "```"], ["~~~", "~~~"], ["@verbatim", "@endverbatim"],
+  ])("does not look for the end of a formula in the code after %s", (start, end) => {
+    const { entries, problems } = parse(lines("Sets $HOME to \\path first:", start, 'echo "$HOME"', end));
+    expect(problems.map(({ message }) => message)).toEqual(["Unknown command \\path"]);
+    expect(JSON.stringify(entries)).toContain('echo \\"$HOME\\"');
+  });
+
+  it("does not take a dollar in backticks for the end of a formula", () => {
+    expect(parse(lines("Sets $HOME to \\path as in `$a$`")).problems.map(({ message }) => message)).toEqual(["Unknown command \\path"]);
   });
 
   it("reports \\n, which Doxygen reads as a line break, also after a word", () => {

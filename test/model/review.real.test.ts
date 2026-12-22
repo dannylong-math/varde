@@ -220,6 +220,23 @@ inline void joined(int x, int y) {}
     expect(problems(model)).toEqual(["param-mismatch a.hpp:11 x is also described in line 9 of a.hpp, and only that is shown"]);
   });
 
+  it("reports a second description that was copied from another file at the comment that copies it", () => {
+    const model = modelOf({
+      "a.hpp": "#include <big.hpp>\nnamespace f {\n/// Go.\n/// @param x One.\nvoid go(int x);\n/// @copydoc source\ninline void go(int x) {}\n}\n",
+      "big.hpp": `${"\n".repeat(500)}namespace f {\n/// Source.\n/// @param x Two.\nvoid source(int x);\n}\n`,
+    });
+    expect(model.problems).toMatchObject([{ rule: "param-mismatch", file: "a.hpp", line: 6, column: 5 }]);
+    expect(problems(model)).toEqual(["param-mismatch a.hpp:6 x is also described in line 4 of a.hpp, and only that is shown"]);
+  });
+
+  it("does not name a line of another file as the first description", () => {
+    const model = modelOf({
+      "a.hpp": "#include <big.hpp>\nnamespace f {\n/// @copydoc source\nvoid go(int x);\n/// Go.\n/// @param x One.\ninline void go(int x) {}\n}\n",
+      "big.hpp": `${"\n".repeat(500)}namespace f {\n/// Source.\n/// @param x Two.\nvoid source(int x);\n}\n`,
+    });
+    expect(problems(model)).toEqual(["param-mismatch a.hpp:6 x is also described in line 3 of a.hpp, and only that is shown"]);
+  });
+
   it("copies from several sources in the order of the comment", () => {
     const model = modelOf(`namespace f {
 /// A.

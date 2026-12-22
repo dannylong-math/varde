@@ -6,7 +6,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 const HEADER = /\.(?:h|hh|hp|hpp|hxx|h\+\+|inl|ipp|tpp|txx|cuh|dox)$/i;
 const CONFIG = "varde.config.mjs";
@@ -48,18 +48,15 @@ function subfolders(folder) {
 /**
  * The config files that may be about a header, the nearest first. The website, with the config, is often in a folder
  * next to the one with the headers, such as `site` or `docs/site`. So this also looks two levels down from each
- * folder around the header, up to the root of the repository, or else to the folder that Claude works in.
+ * folder around the header.
  *
- * @param {string} file @param {string} project Folder that Claude works in.
+ * @param {string} file @param {string} top Where to stop: a folder around the file.
  */
-function findConfigs(file, project) {
+function findConfigs(file, top) {
   const around = [...upwards(dirname(file))];
-  const repository = around.findIndex((folder) => existsSync(join(folder, ".git")));
-  const top = repository < 0 ? around.indexOf(project) : repository;
   const configs = new Set();
-  // Outside both there is no telling how far to look, so only straight up.
-  for (const folder of top < 0 ? around : around.slice(0, top + 1)) {
-    const below = top < 0 ? [] : subfolders(folder);
+  for (const folder of around.slice(0, around.indexOf(top) + 1)) {
+    const below = subfolders(folder);
     for (const candidate of [folder, ...below, ...below.flatMap(subfolders)]) {
       const path = join(candidate, CONFIG);
       if (existsSync(path)) configs.add(path);
@@ -120,9 +117,44 @@ function isInside(file, folder) {
   return !isAbsolute(path) && !/^\.\.(?:[/\\]|$)/.test(path);
 }
 
-/** @param {string} file @param {Problem[]} problems @param {string} folder */
-function describe(file, problems, folder) {
-  const name = relative(folder, file);
+/** The root of the repository around a folder. @param {string} folder */
+const findRepository = (folder) => [...upwards(folder)].find((candidate) => existsSync(join(candidate, ".git")));
+
+/**
+ * The `.git` folder that a repository shares with its worktrees. A `.git` file may claim anything, so a worktree counts
+ * only when that folder knows it.
+ *
+ * @param {string} repository
+ */
+function sharedGit(repository) {
+  const git = join(repository, ".git");
+  try {
+    const own = realPath(resolve(repository, (/^gitdir: (.+)/.exec(readFileSync(git, "utf8")) ?? [])[1] ?? ".git"));
+    const isWorktree = basename(dirname(own)) === "worktrees" && realPath(resolve(own, readFileSync(join(own, "gitdir"), "utf8").trim())) === git;
+    return isWorktree ? dirname(dirname(own)) : own;
+  } catch {
+    // A folder, as in most repositories, or a file that git doesn't understand either.
+    return realPath(git);
+  }
+}
+
+/**
+ * How far from a header to look for a config. That file and the program next to it are run, so they must belong to the
+ * project that the user works in: its folder, the repository around it, or a worktree of that.
+ *
+ * @param {string} file @param {string} project
+ * @returns {{ top: string, isForeign: boolean } | null} Foreign is another repository in the project. Null is elsewhere.
+ */
+function findTop(file, project) {
+  const repository = findRepository(dirname(file));
+  if (repository === undefined) return isInside(file, project) ? { top: project, isForeign: false } : null;
+  const own = findRepository(project);
+  if (repository === own || (own !== undefined && sharedGit(repository) === sharedGit(own))) return { top: repository, isForeign: false };
+  return isInside(file, project) ? { top: repository, isForeign: true } : null;
+}
+
+/** @param {string} name @param {Problem[]} problems */
+function describe(name, problems) {
   const lines = [`varde lint found ${problems.length === 1 ? "a problem" : `${problems.length} problems`} in ${name}:`];
   let shown = 0;
   for (const { rule, message, suggestion, line, column } of problems.slice(0, MOST_PROBLEMS)) {
@@ -143,17 +175,25 @@ function main() {
   const { tool_input: input, cwd } = JSON.parse(readFileSync(0, "utf8"));
   if (typeof input?.file_path !== "string" || !HEADER.test(input.file_path)) return;
   const file = realPath(resolve(cwd, input.file_path));
-  // Claude may work in another folder than where it started, such as a worktree. Elsewhere, nothing is run, because the
-  // config and the program there may be anybody's.
-  const folder = [cwd, process.env["CLAUDE_PROJECT_DIR"] ?? cwd].map(realPath).find((candidate) => isInside(file, candidate));
-  if (folder === undefined) return;
+  // Not `cwd` if there is a choice, because that changes when Claude goes to another folder.
+  const project = realPath(process.env["CLAUDE_PROJECT_DIR"] || cwd);
+  const found = findTop(file, project);
+  if (found === null) return;
+  const name = isInside(file, project) ? relative(project, file) : file;
+  const configs = findConfigs(file, found.top);
+  if (found.isForeign) {
+    if (configs.length > 0) {
+      say({ context: `varde did not check ${name}, because it is in another repository inside this project, and checking runs the code in ${CONFIG} there. The user can start Claude Code in that repository to have it checked.` });
+    }
+    return;
+  }
   /** @type {unknown[]} */
   const failures = [];
-  for (const config of findConfigs(file, folder)) {
+  for (const config of configs) {
     try {
       const { problems, unknownFiles } = lint(file, config);
       if (unknownFiles.length > 0) continue;
-      if (problems.length > 0) say({ context: describe(file, problems, folder) });
+      if (problems.length > 0) say({ context: describe(name, problems) });
       return;
     } catch (error) {
       // Another config may be the one for this header.

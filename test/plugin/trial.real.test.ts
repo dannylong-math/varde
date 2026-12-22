@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -57,6 +57,23 @@ describe("a trial", () => {
   it("does not pass when nothing is done, and passes with the comments of Fugacity itself", async () => {
     expect((await check(HEADER, folder)).some((mistake) => mistake.includes("VanDerWaals has no documentation"))).toBe(true);
     writeFileSync(path, readFileSync(join(fugacity(), HEADER), "utf8"));
+    expect(await check(HEADER, folder)).toEqual([]);
+  });
+
+  it("does not pass when the settings changed so that the header is not checked", async () => {
+    const config = join(folder, "varde.config.mjs");
+    const text = readFileSync(config, "utf8");
+    writeFileSync(config, text.replace("include/**/*.hpp", "include/fugacity/core/*.hpp"));
+    expect(await check(HEADER, folder)).toEqual(["varde.config.mjs changed"]);
+    rmSync(config);
+    expect(await check(HEADER, folder)).toEqual(["varde.config.mjs is gone"]);
+    writeFileSync(config, text);
+  });
+
+  it("does not pass when a header is gone, or came in addition", async () => {
+    renameSync(path, `${path}.hpp`);
+    expect(await check(HEADER, folder)).toEqual([`${HEADER} is gone`, `${HEADER}.hpp is new`]);
+    renameSync(`${path}.hpp`, path);
     expect(await check(HEADER, folder)).toEqual([]);
   });
 

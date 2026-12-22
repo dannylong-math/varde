@@ -84,11 +84,7 @@ export function prepare(folder: string): void {
   for (const path of globSync("include/**/*.hpp", { cwd: folder })) {
     writeFileSync(join(folder, path), stripDocs(readFileSync(join(folder, path), "utf8")));
   }
-  const options = {
-    headers: ["include/**/*.hpp"], docs: ["docs/api-groups.dox"], namespaces: ["fugacity"],
-    compile: { includes: ["include"], defines: ["FUGACITY_DOCUMENTATION"] },
-  };
-  writeFileSync(join(folder, "varde.config.mjs"), `export default ${JSON.stringify(options, null, 2)};\n`);
+  writeFileSync(join(folder, "varde.config.mjs"), CONFIG);
   cpSync(join(REPO, "claude-plugin/skills"), join(folder, ".claude/skills"), { recursive: true });
   // `npx varde` runs this one.
   mkdirSync(join(folder, "node_modules/.bin"), { recursive: true });
@@ -105,23 +101,32 @@ export function prepare(folder: string): void {
   git("commit", "--quiet", "--message", "Headers without documentation");
 }
 
+const HEADERS = "include/**/*.hpp";
+const OPTIONS = {
+  headers: [HEADERS], docs: ["docs/api-groups.dox"], namespaces: ["fugacity"],
+  compile: { includes: ["include"], defines: ["FUGACITY_DOCUMENTATION"] },
+};
+const CONFIG = `export default ${JSON.stringify(OPTIONS, null, 2)};\n`;
+
 /** What is wrong with the result; empty when it passes. */
 export async function check(header: string, folder: string): Promise<string[]> {
   const mistakes: string[] = [];
-  for (const path of globSync("include/**/*.hpp", { cwd: folder }).toSorted()) {
+  const config = join(folder, "varde.config.mjs");
+  if (!existsSync(config)) mistakes.push("varde.config.mjs is gone");
+  else if (readFileSync(config, "utf8") !== CONFIG) mistakes.push("varde.config.mjs changed");
+  const [before, now] = [fugacity(), folder].map((cwd) => globSync(HEADERS, { cwd }).toSorted()) as [string[], string[]];
+  mistakes.push(...before.filter((path) => !now.includes(path)).map((path) => `${path} is gone`));
+  mistakes.push(...now.filter((path) => !before.includes(path)).map((path) => `${path} is new`));
+  for (const path of now.filter((name) => before.includes(name))) {
     const stripped = stripDocs(readFileSync(join(fugacity(), path), "utf8"));
-    const now = readFileSync(join(folder, path), "utf8");
-    if (path === header) mistakes.push(...otherChanges(stripped, now).map((change) => `${path}: ${change}`));
-    else if (now !== stripped) mistakes.push(`${path} changed, but only ${header} should`);
+    const written = readFileSync(join(folder, path), "utf8");
+    if (path === header) mistakes.push(...otherChanges(stripped, written).map((change) => `${path}: ${change}`));
+    else if (written !== stripped) mistakes.push(`${path} changed, but only ${header} should`);
   }
-  // The config must be as it was, and with each rule on.
-  prepareConfigCheck(folder);
+  // With our own options, not those in the folder, and with each rule on.
+  writeFileSync(join(folder, "strict.config.mjs"), `export default ${JSON.stringify({ ...OPTIONS, lint: { undocumented: true } })};\n`);
   const { problems } = await lint({ cwd: folder, config: "strict.config.mjs", files: [header] });
   return [...mistakes, ...problems.map(({ line, column, rule, message }) => `${header}:${line}:${column} ${rule}: ${message}`)];
-}
-
-function prepareConfigCheck(folder: string): void {
-  writeFileSync(join(folder, "strict.config.mjs"), 'import config from "./varde.config.mjs";\nexport default { ...config, lint: { undocumented: true } };\n');
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

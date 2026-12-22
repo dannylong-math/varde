@@ -15,12 +15,12 @@ Comments are `///`, `//!`, `/** */` or `/*! */` before a declaration, or `///<` 
 | `@tparam name text` | A template parameter |
 | `@return text` | The result |
 | `@retval value text` | One particular result, such as an error code. Without unit |
-| `\f$ \f$`, `\f[ \f]`, `\f{align}{ \f}` | Formulas: in a sentence, on their own, and in a LaTeX environment |
+| `\f$ \f$`, `\f[ \f]`, `\f{align*}{ \f}` | Formulas: in a sentence, on their own, and in a LaTeX environment |
 | `@throws Type text` | One for each type |
 | `@pre`, `@post`, `@invariant` | Conditions, one for each |
 | `@note`, `@warning`, `@attention`, `@remark` | Boxes that stand out, so use few |
 | `@deprecated`, `@since`, `@todo` | As the names say. `@todo` is published |
-| `@see name` | Must lead to a symbol, like `@ref`. Web addresses and other text go in the text itself |
+| `@see name` | A name must lead to a symbol, as with `@ref`. A web address is a link, and several words are only text |
 | `@par Title` | A paragraph with a title; the text starts on the next line |
 | `@ref name "text"` | A link to a symbol, group or anchor that must exist |
 | `@anchor name` | A place that `@ref` can lead to |

@@ -105,7 +105,7 @@ function checkNames(entity: Entity, { entry, names: own }: Part, sources: Readon
         if (names.has(name) || shown?.has(name) || (name === "..." && isVariadic)) continue;
         const { file } = docs.range;
         const source = sources.get(file) as SourceText;
-        const position = source.find({ ...docs.range, start: source.startOfLine(line) }, name);
+        const position = source.findFrom(docs.range, line, name);
         const suggestion = left.length === 1 ? `Did you mean ${left[0] as string}?` : `Correct the name, or remove the description`;
         report("param-mismatch", `${qualifiedName} has no ${what} ${name}`, suggestion, file, position);
       }

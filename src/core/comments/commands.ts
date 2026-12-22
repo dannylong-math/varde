@@ -100,8 +100,9 @@ const START = new RegExp(
  * have such formulas, no space stands inside the dollars and no digit after them, so prices don't count.
  */
 const DOLLAR_START = /(?<![\\$\p{L}\p{N}])(\${1,2})(?![\s$])(?:[^$\n]|\n(?![ \t]*\n))*$/u;
-const DOLLAR_PAIR = /(\${1,2})(?![\s$])(?:[^$\n]|\n(?![ \t]*\n))*\1/g;
-const DOLLAR_END = new RegExp(`(?:[^$\\n]|\\n(?![ \\t]*(?:\\n|${DIVIDER})))*(?<!\\s|[@\\\\]f)([$]{1,2})(?!\\d)`, "y");
+const DOLLAR_PAIR = /(?<!\\)(\${1,2})(?![\s$])(?:[^$\n]|\n(?![ \t]*\n))*(?<!\s)\1(?!\d)/g;
+/** Code ends the search, because its dollars mean something else. */
+const DOLLAR_END = new RegExp(`(?:(?![@\\\\](?:code|verbatim)(?!\\w))[^$\\n\`]|\\n(?![ \\t]*(?:\\n|~~~|${DIVIDER})))*(?<!\\s|[@\\\\]f)([$]{1,2})(?!\\d)`, "y");
 
 /** The name of a group or an anchor. */
 const LABEL = "[\\p{L}\\p{N}_-]+";
@@ -196,7 +197,7 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
     }
     // TeX has `\{` and many names of its own. Without this, each would be reported as something else than what is wrong.
     if (command !== undefined && match[0].startsWith("\\") && (/^[{}]$/.test(command) || !COMMANDS.includes(command))) {
-      const dollars = findDollars(last, start);
+      const dollars = findDollars(tokens.at(-1)?.end ?? 0, start);
       if (dollars) {
         const message = "$ ... $ is not a formula in documentation comments, as in Doxygen";
         const isBlock = text.startsWith("$$", dollars.start);

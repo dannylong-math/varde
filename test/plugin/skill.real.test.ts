@@ -76,6 +76,24 @@ describe("what the text says about surprising behaviour", () => {
     expect(rulesOf("/// Size [m3].\nextern int a;\n/// Size [per K].\nextern int b;\n/// Size [none].\nextern int c;\n/// Size [ppm].\nextern int d;\n")).toEqual([]);
   });
 
+  it("is true for private members: they are shown by default, and the linter doesn't ask for them", () => {
+    const [text, id] = ["/// C.\nclass C {\n  int x;\n};\n", "C::x"];
+    withHeader(text, ({ problems, symbols }) => {
+      expect(problems).toEqual([]);
+      expect(Object.values(symbols).map(({ qualifiedName }) => qualifiedName)).toContain(id);
+    });
+  });
+
+  it("is true for @see: a name must exist, and an address or a few words need not", () => {
+    expect(rulesOf("/// A.\n/// @see nowhere\nvoid f();\n")).toEqual(["unresolved-link"]);
+    expect(rulesOf("/// A.\n/// @see https://example.org\n/// @see the other one\nvoid f();\n")).toEqual([]);
+  });
+
+  it("is true for align* and for comments of using declarations", () => {
+    expect(rulesOf("/// A.\n///\n/// \\f{align*}{ a &= b \\\\ c &= d \\f}\nvoid f();\n")).toEqual([]);
+    expect(rulesOf("/// A.\nstruct A {\n  /// X.\n  int x;\n};\n/// B.\nstruct B : A {\n  /// Shown.\n  using A::x;\n};\n")).toEqual(["unhandled-declaration", "unhandled-declaration"]);
+  });
+
   it("is true for @copydoc of a name with overloads", () => {
     const overloads = "/// A.\nvoid f(int);\n/// B.\nvoid f(char);\n";
     expect(rulesOf(`${overloads}/// @copydoc f\nvoid g();\n`)).toEqual(["unresolved-link"]);

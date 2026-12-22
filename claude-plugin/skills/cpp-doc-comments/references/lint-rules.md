@@ -19,7 +19,7 @@
 | `missing-snippet` | Correcting the file or the region after `@snippet`, or proposing its folder for the option `examples` |
 | `skipped-code` | Nothing in the comments: tell the user that `compile.defines` in the config lacks a macro |
 | `clang-error` | Nothing in the comments: the code or the `compile` options are wrong. Tell the user |
-| `unhandled-declaration` | Mentioning the inherited member in the comment of the class, if readers need it. This warning may stay. An *error* about another kind of declaration is a gap in varde: tell the user |
+| `unhandled-declaration` | Mentioning the inherited member in the comment of the class, if readers need it. A comment before the using declaration itself is not shown. This warning may stay. An *error* about another kind of declaration is a gap in varde: tell the user |
 | `invariant` | Nothing: this is a mistake in varde. Tell the user |
 
 Don't remove correct information to silence a rule, and don't turn rules off in the config unasked.

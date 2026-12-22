@@ -107,6 +107,11 @@ export class SourceText {
     return this.position(range.start + best);
   }
 
+  /** The same, from a line on. That may be a line of another file, when what stood there was copied. */
+  findFrom(range: SourceRange, line: number, needle: string): Position {
+    return this.find(isLineOf(range, line) ? { ...range, start: Math.max(range.start, this.startOfLine(line)) } : range, needle);
+  }
+
   #places(text: string, needle: string): number[] {
     const places: number[] = [];
     for (let at = text.indexOf(needle); at >= 0 && needle !== ""; at = text.indexOf(needle, at + 1)) {
@@ -126,6 +131,8 @@ function blankAll(text: string, ranges: readonly Stretch[]): string {
   }
   return parts.join("") + text.slice(from);
 }
+
+export const isLineOf = ({ line: first, endLine }: SourceRange, line: number): boolean => first <= line && line <= endLine;
 
 /** Where the text of a comment starts, for problems about the comment as a whole. */
 export const startOf = (comment: DocComment): Position => positionAt(comment, 0);

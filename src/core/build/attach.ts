@@ -89,7 +89,7 @@ type Target =
   | { decl: RawDecl; param?: NonNullable<Part["param"]> }
   | { requirement: Requirement }
   /** Why there is none, and what to do. */
-  | { orphan: string; suggestion: string };
+  | { orphan: string; suggestion: string; rule?: RuleName };
 
 export function attachComments(files: readonly AnnotatedFile[]): Attachments {
   const result: Attachments = {
@@ -306,7 +306,7 @@ class FileAttacher {
     const target = comment.trailing ? this.#before(comment.range) : this.#after(comment.range);
     if ("decl" in target) add(this.#result.decls, target.decl, target.param ? { ...part, param: target.param } : part);
     else if ("requirement" in target) add(this.#result.requirements, target.requirement, part);
-    else this.#problem("orphan-comment", target.orphan, target.suggestion, startOfEntry(entry));
+    else this.#problem(target.rule ?? "orphan-comment", target.orphan, target.suggestion, startOfEntry(entry));
   }
 
   /** What starts after a comment. */
@@ -326,6 +326,13 @@ class FileAttacher {
     if (macro && macro.range.start < next) return { decl: macro };
     const decl = choose(this.#byStart.get(next) ?? []);
     if (decl) return { decl };
+    // An alias is a declaration of its own, so this names an inherited member.
+    if (/^using\s/.test(source.code.slice(next, next + 6)) && (this.#scopeAt(next)?.kind ?? "namespace") !== "namespace") {
+      return {
+        rule: "unhandled-declaration", orphan: "This comment is not shown, because it is about a using declaration",
+        suggestion: "Say it in the comment of the class, if readers need it",
+      };
+    }
     const nearby = around && this.#inside(around, start, ({ range }) => range.start === next);
     return nearby ?? {
       orphan: "No declaration that can be documented follows this comment",
