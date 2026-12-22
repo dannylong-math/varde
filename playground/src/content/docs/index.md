@@ -4,7 +4,7 @@ description: The demo site of varde.
 ---
 
 Orchard is a small C++ library that exists only to try out varde. Its header is
-`include/orchard/tree.hpp`, and varde makes [the API reference](/api/) from it.
+`include/orchard/tree.hpp`, and varde makes [the API reference](./api/) from it.
 
 ## Example
 

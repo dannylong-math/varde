@@ -1,5 +1,6 @@
 /** What the comments of a page say, so that nothing of it can be missing from the HTML. */
 import { formatUnit } from "../../core/comments/units.ts";
+import { blockPageOf } from "../outline.ts";
 import type { Block, Documentation, Inline, Model, Unit } from "../../core/model.ts";
 
 export interface Said {
@@ -7,11 +8,13 @@ export interface Said {
   formulas: string[];
   /** Addresses of links and images that the author wrote. */
   urls: string[];
+  /** Ids of `@anchor`. */
+  anchors: string[];
 }
 
 /** Everything in a comment, as text. Formulas are separate, because they look different on the page. */
 export function said(docs: Documentation): Said {
-  const result: Said = { text: "", formulas: [], urls: [] };
+  const result: Said = { text: "", formulas: [], urls: [], anchors: [] };
   const say = (text: string): void => void (result.text += text);
   const unit = (value: Unit | null): void => say(value === null ? " " : ` ${value.factors.length === 0 ? "–dimensionless" : formatUnit(value)} `);
   const formula = (tex: string): void => {
@@ -25,7 +28,7 @@ export function said(docs: Documentation): Said {
         case "html": say(node.html); break;
         case "math": formula(node.tex); break;
         case "break": say(" "); break;
-        case "anchor": break;
+        case "anchor": result.anchors.push(node.id); break;
         case "image":
           result.urls.push(node.url);
           say(` ${node.alt} `);
@@ -105,11 +108,7 @@ export function docsByPage(model: Model): Map<string, Documentation[]> {
     for (const { docs } of symbol.requirements) add(page, docs);
     // A block that is no family is described where its members are.
     const block = symbol.section !== null && !byDocs.has(symbol.section) ? model.namedSections[symbol.section] : undefined;
-    if (block) {
-      byDocs.add(block.id);
-      const isOwnPage = page !== undefined && model.pages[page]?.symbol === symbol.id && symbol.parent !== null;
-      add(isOwnPage ? model.placements[symbol.parent ?? ""]?.page : page, block.docs);
-    }
+    if (block) add(blockPageOf(model, symbol)?.key, block.docs);
   }
   return new Map([...result].map(([key, docs]) => [key, [...docs]]));
 }

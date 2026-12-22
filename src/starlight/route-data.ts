@@ -13,5 +13,5 @@ export const onRequest = defineRouteMiddleware(async (context) => {
   const site = await loadSite();
   if (current?.site !== site) current = { site, item: apiSidebar(site.model) };
   const route: StarlightRouteData = context.locals.starlightRoute;
-  route.sidebar = placeSidebar(route.sidebar, current.item, (path) => site.urls.page(path), context.url.pathname);
+  route.sidebar = placeSidebar(route.sidebar, current.item, (path) => site.urls.page(path), context.url.pathname, route.locale);
 });

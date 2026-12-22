@@ -54,6 +54,17 @@ it("takes a layout of the site, and makes files as Astro is told to", () => {
   expect(read("api.html")).toContain('href="/api/lib/Tree.html"');
 });
 
+it("makes and links files as Astro does with `preserve`, where only index files have a folder", () => {
+  const { build } = start(`{ build: { format: "preserve" }, integrations: [starlight({ title: "Lib", plugins: [cppDocs({ ${OPTIONS} })] })] }`, {
+    "include/a.hpp": HEADER, "src/content/docs/index.md": "---\ntitle: Start\n---\nHello.",
+  });
+  const { status, output, read } = build();
+  expect(status, output).toBe(0);
+  const page = read("api/lib/cut.html");
+  expect(page).toContain('href="/api/lib/Tree.html"');
+  expect(page).toMatch(/<a href="\/api\/lib\/cut\.html" aria-current="page"/);
+});
+
 it("puts the pages where the site's own sidebar has a link to them", () => {
   const sidebar = '[{ label: "C++", link: "/api/" }, { label: "End", link: "/api/lib/" }]';
   const { build } = start(`{ integrations: [starlight({ title: "Lib", sidebar: ${sidebar}, plugins: [cppDocs({ ${OPTIONS} })] })] }`, {
@@ -71,6 +82,80 @@ it("puts the pages where the site's own sidebar has a link to them", () => {
 });
 
 const MISTAKES = HEADER.replace("How high", "\\f$x_\\f$ How high").replace("@ref Tree", "@ref Bush, [here](/nowhere/) and \\f$\\frac{1\\f$");
+
+it("shows what is said about a block of classes or of functions with their own pages, once on each page", () => {
+  const blocks = `#pragma once
+/// @file
+/// Trees. See ![Phase diagram](/tree.png).
+namespace lib {
+/// @name Models
+/// The wooden ones.
+/// @{
+
+/// An oak.
+struct Oak {};
+/// A birch.
+struct Birch {};
+/// @}
+
+/// @name Actions
+/// What one does with them.
+/// @{
+
+/// Cuts.
+void cut();
+/// Limit of $h$.
+extern int limit;
+/// @}
+}
+/// @name Loose
+/// Those outside.
+/// @{
+
+/// A stone.
+struct Stone {};
+/// @}
+`;
+  const { build } = start(`{ integrations: [varde({ headers: ["include/*.hpp"], namespaces: ["::"], families: { names: false } })] }`, { "include/a.hpp": blocks, "public/tree.png": "" });
+  const { status, output, read } = build({ CI: "true" });
+  expect(status, output).toBe(0);
+  const lib = read("api/lib/index.html") ?? "";
+  for (const text of ["The wooden ones.", "What one does with them."]) expect(lib.split(text)).toHaveLength(2);
+  expect(read("api/global/index.html")).toContain("Those outside.");
+});
+
+it("does not blame itself for links and labels that the site has around the pages", () => {
+  const sidebar = '[{ label: "Percent", link: "https://example.org/?q=100%" }, { label: "Coverage", link: "/coverage/" }, { label: "Our secret", link: "/api/lib/cut/" }, { label: "Old", link: "/api/old/" }]';
+  const header = HEADER.replace("double height;", "double height;\nprivate:\n  int secret;");
+  const { build } = start(`{ integrations: [starlight({ title: "Lib", sidebar: ${sidebar}, plugins: [cppDocs({ ${OPTIONS}, include: { private: false } })] })] }`, { "include/a.hpp": header });
+  const { status, output } = build();
+  expect(status, output).toBe(0);
+  expect(output).not.toContain("invariant");
+  expect(output).not.toContain("/coverage/");
+  // Once, and not for every page.
+  expect(output.match(/links to \/api\/old\/, but there is no such page \(unresolved-link\)/g)).toHaveLength(1);
+});
+
+it("finds links of other pages to the API that lack the base", () => {
+  const { build } = start(`{ base: "/docs", integrations: [starlight({ title: "Lib", plugins: [cppDocs({ ${OPTIONS} })] })] }`, {
+    "include/a.hpp": HEADER, "src/content/docs/index.md": "---\ntitle: Start\n---\n[Cut](/api/lib/cut/) and [other](/elsewhere/).",
+  });
+  const { status, output } = build({ CI: "true" });
+  expect(status).not.toBe(0);
+  expect(output).toMatch(/The page \/docs\/ links to \/api\/lib\/cut\/, but there is no such page/);
+  expect(output).toContain("varde found 1 problem:");
+});
+
+it("puts the pages in the sidebar of each language", () => {
+  const { build } = start(`{ integrations: [starlight({ title: "Lib", locales: { root: { label: "English", lang: "en" }, fr: { label: "Français" } }, sidebar: [{ label: "C++", link: "/api/" }], plugins: [cppDocs({ ${OPTIONS} })] })] }`, {
+    "include/a.hpp": HEADER, "src/content/docs/index.md": "---\ntitle: Start\n---\nHello.", "src/content/docs/fr/index.md": "---\ntitle: Salut\n---\nSalut.",
+  });
+  const { status, output, read } = build();
+  expect(status, output).toBe(0);
+  const sidebar = read("fr/index.html")?.match(/<nav class="sidebar[^]*?<\/nav>/)?.[0];
+  expect(sidebar).not.toContain("/fr/api/");
+  expect(sidebar?.match(/href="\/api\/lib\/cut\/"/g)).toHaveLength(1);
+});
 
 it("lists all mistakes in the comments with their places, and stops a build only in CI", () => {
   const { build } = start(`{ integrations: [varde({ ${OPTIONS} })] }`, { "include/a.hpp": MISTAKES });

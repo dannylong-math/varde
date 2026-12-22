@@ -42,8 +42,10 @@ export function loadPages(context: LoadContext, run: Run, read: typeof readAll =
     context.logger.error(`The C++ pages are still the old ones, because the headers can't be read: ${error instanceof Error ? error.message : String(error)}`);
     return;
   }
+  // Without what only this process needs: the names of hidden symbols, which would get into the files of a server.
+  const stored: Loaded = { ...loaded, model: { ...loaded.model, suppressed: [], problems: [] } };
   // As text: Astro looks for images in every value of an entry, each time that a page asks for it.
-  const json = JSON.stringify(loaded);
+  const json = JSON.stringify(stored);
   context.store.set({ id: ENTRY, data: { json }, digest: context.generateDigest(json) });
   run.loaded = loaded;
   const { pages, problems } = loaded.model;

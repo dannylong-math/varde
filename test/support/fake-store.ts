@@ -10,13 +10,13 @@ export function fakeLog(): Log & { lines: string[] } {
   return { lines, info: write("info"), warn: write("warn"), error: write("error") };
 }
 
-export function fakeContext(): LoadContext & { entries: Map<string, Entry>; logger: ReturnType<typeof fakeLog>; set: ReturnType<typeof vi.fn> } {
+export function fakeContext(): LoadContext & { store: { clear: () => void }; entries: Map<string, Entry>; logger: ReturnType<typeof fakeLog>; set: ReturnType<typeof vi.fn> } {
   const entries = new Map<string, Entry>();
   const set = vi.fn((entry: Entry) => {
     if (entry.digest !== undefined && entries.get(entry.id)?.digest === entry.digest) return false;
     entries.set(entry.id, entry);
     return true;
   });
-  return { entries, set, store: { has: (key) => entries.has(key), set }, logger: fakeLog(), generateDigest: (data) => `${data.length}:${data.slice(-40)}` };
+  return { entries, set, store: { has: (key) => entries.has(key), set, clear: () => entries.clear() }, logger: fakeLog(), generateDigest: (data) => `${data.length}:${data.slice(-40)}` };
 }
 
