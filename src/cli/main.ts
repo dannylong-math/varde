@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { doctor, formatChecks } from "./doctor.ts";
+import { checkNode, formatChecks } from "./node-version.ts";
 
 const HELP = `Usage: varde <command> [options]
 
@@ -42,6 +42,13 @@ async function main(argv: string[]): Promise<number> {
     console.error(positionals.length === 0 ? HELP : `Unknown command: ${positionals.join(" ")}\n\n${HELP}`);
     return 2;
   }
+  const node = checkNode(process.versions.node);
+  if (node.status === "failed") {
+    console.log(formatChecks([node]));
+    return 1;
+  }
+  // Only now: an old Node cannot load this.
+  const { doctor } = await import("./doctor.ts");
   const checks = await doctor({ cwd: process.cwd(), config: values.config });
   console.log(formatChecks(checks));
   return checks.some((check) => check.status === "failed") ? 1 : 0;
