@@ -159,6 +159,7 @@ export default defineConfig({
           },
           route: "/api",
           repo: "https://github.com/dannylong-math/fugacity",
+          ref: "v1.2.0",                    // default: the commit that is checked out
           include: {
             undocumented: false,            // default is true; off to match the current site
             protected: true,                // default
@@ -179,6 +180,22 @@ export default defineConfig({
 });
 ```
 
+The pages also need a content collection, which Astro lets only the site itself define:
+
+```ts
+// src/content.config.ts
+import { defineCollection } from "astro:content";
+import { cppLoader } from "varde/loader";
+
+export const collections = {
+  // the site's own collections, and:
+  cpp: defineCollection({ loader: cppLoader() }),
+};
+```
+
+- Without Starlight, `varde(options)` from `varde/astro` in `integrations` makes the same pages. `varde(options, { layout: "src/layouts/Api.astro" })` puts them in the site's own layout.
+- `strict` decides whether problems stop a build: in CI by default, never locally. Only what makes a page wrong or incomplete stops it: errors of Clang, broken links, formulas, commands and blocks, missing snippets, and parameters that do not exist. Everything else is advice and only listed. A broken rule of section 11.4 is a mistake in this tool and also stops local builds, unless `strict` is `"never"`.
+- In Starlight's sidebar, the API comes last, or where the site's own sidebar has a link to `route`. Topics come first, then the rest by namespace.
 - All options are validated at startup, and an unknown option is an error.
 - **`compile` is new compared with Doxygen.** Clang needs the same include paths and defines as your compiler. Instead of listing them, you can point to CMake's `compile_commands.json`.
 - Only the listed namespaces are documented, so standard library, Enzyme and third-party names stay out. `"::"` stands for the global namespace, and so for everything. Macros are in no namespace: one is shown when a documentation comment is about it.

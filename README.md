@@ -4,8 +4,8 @@ varde reads C++ headers and their documentation comments with Clang, and turns t
 [Astro](https://astro.build) website. API reference and hand-written guides then share one build, one search and
 one theme. Comments keep Doxygen's syntax, but Doxygen itself is not needed.
 
-**Status: early development.** There are no API pages yet. What works is loading libclang from Node, the options,
-`varde doctor`, and a demo site without API pages. [SPEC.md](SPEC.md) has the plan; section 13 lists the
+**Status: early development.** The API pages work, with and without Starlight, including the sidebar and search.
+Links from hand-written pages to the API, live preview and the linter are still to come. [SPEC.md](SPEC.md) has the plan; section 13 lists the
 checkpoints. varde is not on npm.
 
 ## Setup
@@ -34,7 +34,9 @@ The tests against real programs also need Doxygen 1.18.0 ([SPEC.md, section 12.2
 | `bun run fugacity` | Fetch the pinned commit of Fugacity that the tests read |
 | `bun run test:real` | Tests with real libclang, Doxygen and Fugacity |
 | `bun run test:coverage` | Both of the above, with the coverage rule |
-| `bun run test:browser` | Build the demo site and test it with Playwright |
+| `bun run fugacity:build` | Build Fugacity's documentation in `test/fugacity/dist` |
+| `bun run test:browser` | Build the demo sites and Fugacity's, and test them with Playwright |
+| `bun run test:faults` | Put known faults into a copy of the code, and check that the tests notice |
 | `bun run test:package` | Install the packed package in empty projects, with and without Starlight, and build sites there |
 | `bun run build` | Compile `src` to `dist` |
 | `bun run playground:dev` | Demo site, using `src` directly |
@@ -42,6 +44,12 @@ The tests against real programs also need Doxygen 1.18.0 ([SPEC.md, section 12.2
 | `bun run playground:build` | Demo site, using `dist` as an installed package would |
 
 Use `bun run test`, never `bun test`, which starts Bun's own test runner.
+
+## In a website
+
+`astro.config.mjs` gets the plugin, `cppDocs(options)` from `varde/starlight` or without Starlight `varde(options)`
+from `varde/astro`. `src/content.config.ts` gets the collection `cpp: defineCollection({ loader: cppLoader() })`,
+with `cppLoader` from `varde/loader`. The [demo site](playground) has both.
 
 ## Options
 
