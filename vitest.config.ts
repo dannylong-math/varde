@@ -16,7 +16,7 @@ export default defineConfig({
         },
       },
       // Tests that need libclang, Doxygen or Fugacity.
-      { extends: true, test: { name: "real", include: real, testTimeout: 60_000 } },
+      { extends: true, test: { name: "real", include: real, testTimeout: 60_000, hookTimeout: 60_000 } },
     ],
     coverage: {
       provider: "v8",
