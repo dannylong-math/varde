@@ -1,0 +1,77 @@
+namespace lib @2-5
+  = namespace @lib
+concept lib::same @3
+  = template <class $T, class $U> concept @same = __is_same($T, $U)
+  t type T: class
+  t type U: class
+concept lib::number @4
+  = template <class $T> concept @number = {same -> lib::same}<$T, int> || {same -> lib::same}<$T, double>
+  t type T: class
+namespace f @6-23
+  = namespace @f
+concept f::Model @7
+  = template <class $T> concept @Model = requires($T $t) { $t.size(); }
+  t type T: class
+  - @7 $t.size()
+function f::calc @8-9 decl
+  = template <{Model -> f::Model} $M, {lib}::{number -> lib::number} $Number = double, {lib}::{same -> lib::same}<int> $I = int> $Number @calc(const $M& $model, $Number $x, $I $i)
+  t type M: {Model -> f::Model}
+  t type Number: {lib}::{number -> lib::number} = double
+  t type I: {lib}::{same -> lib::same}<int> = int
+  p model: const $M&
+  p x: $Number
+  p i: $I
+  returns $Number
+function f::leading @10 decl
+  = template <class $T> requires {Model -> f::Model}<$T> && (sizeof($T) > 1) int @leading($T $t)
+  t type T: class
+  p t: $T
+  requires {Model -> f::Model}<$T> && (sizeof($T) > 1)
+  returns int
+function f::trailing @11
+  = template <class $T> int @trailing($T $t) requires {lib}::{number -> lib::number}<$T>
+  t type T: class
+  p t: $T
+  requires {lib}::{number -> lib::number}<$T>
+  returns int
+function f::expression @12-13 decl
+  = template <class $T> requires requires($T $t) { { $t.size() } -> {lib}::{same -> lib::same}<int>; } || false int @expression($T $t)
+  t type T: class
+  p t: $T
+  requires requires($T $t) { { $t.size() } -> {lib}::{same -> lib::same}<int>; } || false
+  returns int
+function f::expression @14
+  = template <class $T> int @expression($T $t) requires requires { typename $T::type; }
+  t type T: class
+  p t: $T
+  requires requires { typename $T::type; }
+  returns int
+struct f::Box @15-18
+  = template <class $T> requires {Model -> f::Model}<$T> struct @Box
+  t type T: class
+  requires {Model -> f::Model}<$T>
+method f::Box::only @16 decl
+  = int @only() const requires(sizeof($T) == 4)
+  requires (sizeof($T) == 4)
+  returns int
+  qualifiers const
+method f::Box::only @17 decl
+  = int @only() const requires(sizeof($T) == 8)
+  requires (sizeof($T) == 8)
+  returns int
+  qualifiers const
+function f::same_name @20 decl
+  = template <class $T> void @same_name($T)
+  t type T: class
+  p _: $T
+  returns void
+function f::same_name @21 decl
+  = template <{Model -> f::Model} $T> void @same_name($T)
+  t type T: {Model -> f::Model}
+  p _: $T
+  returns void
+function f::same_name @22 decl
+  = template <{lib}::{number -> lib::number} $T> void @same_name($T)
+  t type T: {lib}::{number -> lib::number}
+  p _: $T
+  returns void

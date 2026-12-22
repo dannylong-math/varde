@@ -1,0 +1,15 @@
+namespace f @2-6
+  = namespace @f
+variable f::add @3
+  = inline auto @add = [](int $a, int $b) { return $a + $b; }
+  type auto
+  attributes inline
+function f::run @4 decl
+  = template <class $F = decltype([](int $q) { return $q; })> void @run($F $f = {})
+  t type F: class = decltype([](int $q) { return $q; })
+  p f: $F = {}
+  returns void
+function f::outer @5
+  = inline int @outer()
+  returns int
+  attributes inline

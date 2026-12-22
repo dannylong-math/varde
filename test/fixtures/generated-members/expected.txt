@@ -1,0 +1,61 @@
+macro F_RULE @2
+  = #define @F_RULE($T)
+  p T:
+macro F_ALIAS @3
+  = #define @F_ALIAS($n)
+  p n:
+macro F_DERIVED @4
+  = #define @F_DERIVED($N, $B)
+  p N:
+  p B:
+macro F_DECL @5
+  = #define @F_DECL($name)
+  p name:
+macro F_LATE @6
+  = #define @F_LATE($name)
+  p name:
+macro F_ARRAY @7
+  = #define @F_ARRAY
+macro F_ALIGN @8
+  = #define @F_ALIGN($n)
+  p n:
+macro F_UNUSED @9
+  = #define @F_UNUSED
+namespace f @10-22
+  = namespace @f
+struct f::Base @11
+  = struct @Base
+struct f::A @12-15
+  = struct @A
+constructor f::A::A @13 decl
+  = {F_RULE}({A -> f::A})
+  p _: const A &
+destructor f::A::~A @13
+  = {F_RULE}({A -> f::A})
+method f::A::late @14 decl
+  = {F_LATE}(late)
+  returns int
+  qualifiers const &&
+type-alias f::Number @16
+  = {F_ALIAS}(Number)
+  type int
+struct f::Child @17
+  = {F_DERIVED}(Child, {Base -> f::Base})
+  base public Base -> f::Base
+function f::go @18 decl
+  = {F_DECL}(go)
+  p _: int
+  p second: double
+  returns int
+variable f::four @19 decl
+  = extern int @four {F_ARRAY}
+  type int {F_ARRAY}
+  attributes extern
+variable f::aligned @20 decl
+  = {F_ALIGN}(8) extern int @aligned
+  type int
+  attributes F_ALIGN(8) | extern
+variable f::marked @21
+  = inline int @marked {F_UNUSED} = 1
+  type int
+  attributes inline | F_UNUSED

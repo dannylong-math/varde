@@ -1,0 +1,17 @@
+namespace f @3-20
+  = namespace @f
+struct f::Base @4-7
+  = struct @Base
+constructor f::Base::Base @5 decl
+  = @Base(int)
+  p _: int
+method f::Base::go @6 decl
+  = void @go()
+  returns void
+struct f::Derived @8-11
+  = struct @Derived : {Base -> f::Base}
+  base public {Base -> f::Base} -> f::Base
+function f::last @19 decl
+  = {alias -> f}::{Base -> f::Base}* @last(size_t $count)
+  p count: size_t
+  returns {alias -> f}::{Base -> f::Base}*

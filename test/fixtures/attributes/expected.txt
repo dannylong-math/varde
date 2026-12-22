@@ -1,0 +1,49 @@
+namespace f @2-15
+  = namespace @f
+variable f::size @3
+  = constexpr int @size = 16
+  type int
+  attributes constexpr
+function f::one @4 decl
+  = [[nodiscard]] int @one()
+  returns int
+  attributes nodiscard
+function f::two @5 decl
+  = [[nodiscard("why; {not}")]] [[deprecated, gnu::pure]] int @two(int)
+  p _: int
+  returns int
+  attributes nodiscard("why; {not}") | deprecated | gnu::pure
+function f::three @6-7 decl
+  = template <class $T> [[nodiscard]] constexpr $T @three([[maybe_unused]] $T $value)
+  t type T: class
+  p value: $T
+  returns $T
+  attributes nodiscard | constexpr
+function f::four @8 decl
+  = __attribute__((noinline)) void @four()
+  returns void
+  attributes __attribute__((noinline))
+struct f::Block @9-12
+  = struct [[nodiscard]] alignas({size -> f::size}) @Block
+  attributes nodiscard | alignas(size)
+field f::Block::count @10
+  = [[deprecated("old")]] int @count = 0
+  type int
+  attributes deprecated("old")
+field f::Block::data @11
+  = alignas({size -> f::size}) int @data[4]
+  type int [4]
+  attributes alignas(size)
+enum f::Code @13
+  = enum class [[nodiscard]] @Code
+  attributes nodiscard
+enumerator f::Code::ok @13
+  = @ok [[maybe_unused]]
+  attributes maybe_unused
+enumerator f::Code::bad @13
+  = @bad [[deprecated("x, y")]] = 2
+  attributes deprecated("x, y")
+type-alias f::Old @14
+  = using @Old [[deprecated]] = int
+  type int
+  attributes deprecated

@@ -1,0 +1,88 @@
+namespace f @2-18
+  = namespace @f
+struct f::A @3
+  = struct @A
+struct f::Pair @4
+  = template <class $T, class $U> struct @Pair
+  t type T: class
+  t type U: class
+concept f::Any @5
+  = template <class $T> concept @Any = true
+  t type T: class
+variable f::four @6
+  = constexpr int @four = 4
+  type int
+  attributes constexpr
+struct f::Bits @7-11
+  = struct @Bits
+field f::Bits::low @8
+  = unsigned @low : {four -> f::four}
+  type unsigned
+field f::Bits::high @8
+  = unsigned @high : 4 = 2
+  type unsigned
+field f::Bits::rest @10
+  = unsigned @rest : 1 {1}
+  type unsigned
+variable f::a @12 decl
+  = extern int @a
+  type int
+  attributes extern
+variable f::b @12 decl
+  = extern int *@b
+  type int *
+  attributes extern
+variable f::c @12 decl
+  = extern int *const @c
+  type int *const
+  attributes extern
+variable f::d @12 decl
+  = extern int (&@d)[2]
+  type int (&)[2]
+  attributes extern
+variable f::e @12 decl
+  = extern int (*@e)(int, {A -> f::A})
+  type int (*)(int, {A -> f::A})
+  attributes extern
+variable f::x @13
+  = inline const {A -> f::A} @x{}
+  type const {A -> f::A}
+  attributes inline
+variable f::y @13
+  = inline const {A -> f::A} @y = {A -> f::A}{}
+  type const {A -> f::A}
+  attributes inline
+variable f::z @13
+  = inline const {A -> f::A} @z({x -> f::x})
+  type const {A -> f::A}
+  attributes inline
+function f::f1 @14 decl
+  = static int @f1(int = 3)
+  p _: int = 3
+  returns int
+  attributes static
+function f::f2 @14 decl
+  = static int *@f2({A -> f::A})
+  p _: {A -> f::A}
+  returns int *
+  attributes static
+variable f::p @15 decl
+  = extern {Pair -> f::Pair}<int, {A -> f::A}> @p
+  type {Pair -> f::Pair}<int, {A -> f::A}>
+  attributes extern
+variable f::q @15 decl
+  = extern {Pair -> f::Pair}<int, {A -> f::A}> @q
+  type {Pair -> f::Pair}<int, {A -> f::A}>
+  attributes extern
+variable f::m1 @16 decl
+  = extern int {A -> f::A}::*@m1
+  type int {A -> f::A}::*
+  attributes extern
+variable f::m2 @16 decl
+  = extern int {A -> f::A}::*@m2
+  type int {A -> f::A}::*
+  attributes extern
+variable f::inferred @17
+  = constexpr {Any -> f::Any} auto @inferred = 1
+  type {Any -> f::Any} auto
+  attributes constexpr

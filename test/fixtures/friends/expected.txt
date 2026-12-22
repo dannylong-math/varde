@@ -1,0 +1,40 @@
+namespace f @2-15
+  = namespace @f
+struct f::Known @3
+  = struct @Known
+function f::declared_before @4 decl
+  = int @declared_before({Known -> f::Known})
+  p _: {Known -> f::Known}
+  returns int
+class f::A @5-14
+  = class @A
+function f::declared_before @8 decl friend
+  = friend int @declared_before({Known -> f::Known})
+  p _: {Known -> f::Known}
+  returns int
+  attributes friend
+function f::hidden @9 friend
+  = friend void @hidden({A -> f::A} $a)
+  p a: {A -> f::A}
+  returns void
+  attributes friend
+function f::hidden_template @10 decl friend
+  = template <class $T> friend void @hidden_template($T $t, {A -> f::A} $a)
+  t type T: class
+  p t: $T
+  p a: {A -> f::A}
+  returns void
+  attributes friend
+function f::operator== @11 friend
+  = friend bool @operator==(const {A -> f::A}&, const {A -> f::A}&) = default
+  p _: const {A -> f::A}&
+  p _: const {A -> f::A}&
+  returns bool
+  attributes friend | = default
+struct f::Peer @12 decl friend
+  = template <class $T> friend struct @Peer
+  t type T: class
+  attributes friend
+field f::A::x @13 private
+  = int @x
+  type int

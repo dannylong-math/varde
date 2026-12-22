@@ -1,0 +1,29 @@
+namespace f @2-11
+  = namespace @f
+struct f::Box @3
+  = template <class $T> struct @Box
+  t type T: class
+struct f::A @4-9
+  = struct @A
+conversion f::A::operator int @5 decl
+  = @operator int() const
+  returns int
+  qualifiers const
+conversion f::A::operator bool @6
+  = explicit @operator bool() const noexcept
+  returns bool
+  attributes explicit | noexcept
+  qualifiers const
+conversion f::A::operator const Box<A>& @7 decl
+  = @operator const {Box -> f::Box}<{A -> f::A}>&() const&
+  returns const {Box -> f::Box}<{A -> f::A}>&
+  qualifiers const &
+conversion f::A::operator T* @8 decl
+  = template <class $T> @operator $T*()
+  t type T: class
+  returns $T*
+conversion f::A::operator int @10
+  = inline {A -> f::A}::@operator int() const
+  returns int
+  attributes inline
+  qualifiers const

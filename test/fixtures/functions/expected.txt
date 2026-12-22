@@ -1,0 +1,72 @@
+namespace f @2-19
+  = namespace @f
+struct f::Point @3
+  = struct @Point
+function f::plain @4 decl
+  = int @plain()
+  returns int
+function f::none @5 decl
+  = int @none(void)
+  returns int
+function f::move @6 decl
+  = {Point -> f::Point} @move(const {Point -> f::Point}& $from, {Point -> f::Point}* $to, int)
+  p from: const {Point -> f::Point}&
+  p to: {Point -> f::Point}*
+  p _: int
+  returns {Point -> f::Point}
+function f::move @7 decl
+  = {Point -> f::Point} @move({Point -> f::Point} $from)
+  p from: {Point -> f::Point}
+  returns {Point -> f::Point}
+function f::scale @8 decl
+  = double @scale(double $x, double $factor = 2.0 * (1 + 1))
+  p x: double
+  p factor: double = 2.0 * (1 + 1)
+  returns double
+function f::twice @9
+  = static inline constexpr int @twice(int $x)
+  p x: int
+  returns int
+  attributes static | inline | constexpr
+function f::always @10
+  = consteval int @always(int $x)
+  p x: int
+  returns int
+  attributes consteval
+function f::safe @11 decl
+  = void @safe({Point -> f::Point} $p) noexcept
+  p p: {Point -> f::Point}
+  returns void
+  attributes noexcept
+function f::maybe @12 decl
+  = void @maybe({Point -> f::Point} $p) noexcept(sizeof({Point -> f::Point}) == 1)
+  p p: {Point -> f::Point}
+  returns void
+  attributes noexcept(sizeof(Point) == 1)
+function f::print @13 decl
+  = int @print(const char* $format, ...)
+  p format: const char*
+  p _: ...
+  returns int
+function f::trailing @14 decl
+  = auto @trailing({Point -> f::Point} $p) -> const {Point -> f::Point}&
+  p p: {Point -> f::Point}
+  returns const {Point -> f::Point}&
+function f::sum @15 decl
+  = int @sum(const int (&$values)[3], int $rest[])
+  p values: const int (&)[3]
+  p rest: int []
+  returns int
+function f::call @16 decl
+  = void @call(void (*$action)(int $code, {Point -> f::Point}), {Point -> f::Point} ({Point -> f::Point}::*$member)() const)
+  p action: void (*)(int $code, {Point -> f::Point})
+  p member: {Point -> f::Point} ({Point -> f::Point}::*)() const
+  returns void
+function f::choose @17 decl
+  = {Point -> f::Point} (*@choose(int $which))({Point -> f::Point})
+  p which: int
+  returns {Point -> f::Point} (*)({Point -> f::Point})
+function f::tried @18
+  = int @tried(int $x)
+  p x: int
+  returns int

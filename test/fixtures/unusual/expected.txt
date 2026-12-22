@@ -1,0 +1,89 @@
+namespace f @2-25
+  = namespace @f
+concept f::C @3
+  = template <class $T> concept @C = true
+  t type T: class
+struct f::A @4-7
+  = struct @A
+struct f::A::In @5
+  = template <class $T> struct @In
+  t type T: class
+type-alias f::A::In::type @5
+  = using @type = $T
+  type $T
+field f::A::call @6
+  = int ({A -> f::A}::*@call)() const noexcept = nullptr
+  type int ({A -> f::A}::*)() const noexcept
+struct f::B @8
+  = struct @B
+field f::B::holds @8
+  = template <class $T> static constexpr bool @holds = true
+  t type T: class
+  type bool
+  attributes static | constexpr
+function f::stop @9 decl
+  = void @stop() [[clang::annotate_type("x")]]
+  returns void
+  attributes clang::annotate_type("x")
+function f::rows @10 decl
+  = int (*@rows(int $n))[3]
+  p n: int
+  returns int (*)[3]
+variable f::marked @11
+  = inline int @marked [[maybe_unused]] = 1
+  type int
+  attributes inline | maybe_unused
+variable f::first @12 decl
+  = extern int *const @first
+  type int *const
+  attributes extern
+variable f::second @12 decl
+  = extern int @second
+  type int
+  attributes extern
+variable f::rooted @13 decl
+  = extern int ::{f}::{A -> f::A}::*@rooted
+  type int ::{f}::{A -> f::A}::*
+  attributes extern
+function f::through @14 decl
+  = template <class $T> void @through(int $T::template In<$T>::*$member)
+  t type T: class
+  p member: int $T::template In<$T>::*
+  returns void
+variable f::small @15
+  = template <class $T> constexpr bool @small = $T::size < 3
+  t type T: class
+  type bool
+  attributes constexpr
+function f::global @16 decl
+  = template <class $T> requires ::{f}::{C -> f::C}<$T> void @global($T)
+  t type T: class
+  p _: $T
+  requires ::{f}::{C -> f::C}<$T>
+  returns void
+function f::dependent @17 decl
+  = template <class $T> requires $T::template holds<$T> void @dependent($T)
+  t type T: class
+  p _: $T
+  requires $T::template holds<$T>
+  returns void
+type-alias f::Function @18
+  = typedef int @Function(int $count)
+  type int (int $count)
+function f::declared @19 decl
+  = {Function -> f::Function} @declared
+  p _: int
+  returns int
+struct f::Many @20-22
+  = template <class... $Bases> struct @Many : $Bases...
+  t type... Bases: class...
+  base public $Bases... -> null
+constructor f::Many::Many @21
+  = @Many(int $x)
+  p x: int
+struct f::Waiter @23
+  = struct @Waiter
+function f::operator co_await @24 decl
+  = {Waiter -> f::Waiter} @operator co_await({A -> f::A} $a)
+  p a: {A -> f::A}
+  returns {Waiter -> f::Waiter}

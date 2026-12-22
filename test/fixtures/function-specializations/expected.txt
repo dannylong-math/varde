@@ -1,0 +1,33 @@
+namespace f @2-12
+  = namespace @f
+struct f::Item @3
+  = struct @Item
+function f::make @4 decl
+  = template <class $T, int $N> $T @make($T $from)
+  t type T: class
+  t value N: int
+  p from: $T
+  returns $T
+function f::make<Item, 2> @5 decl
+  = template <> {Item -> f::Item} @make<{Item -> f::Item}, 2>({Item -> f::Item} $from)
+  p from: {Item -> f::Item}
+  returns {Item -> f::Item}
+  specializes f::make
+function f::make<int, 1> @6
+  = template <> inline int @make<int, 1>(int $from)
+  p from: int
+  returns int
+  attributes inline
+  specializes f::make
+struct f::S @7-9
+  = struct @S
+method f::S::set @8
+  = template <class $T> void @set($T $value)
+  t type T: class
+  p value: $T
+  returns void
+method f::S::set @10 decl
+  = template <> void {S -> f::S}::@set({Item -> f::Item} $value)
+  p value: {Item -> f::Item}
+  returns void
+  specializes f::S::set

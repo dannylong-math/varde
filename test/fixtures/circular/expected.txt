@@ -1,0 +1,20 @@
+namespace f @2
+  = namespace @f
+struct f::B @2 decl
+  = struct @B
+struct f::A @2
+  = struct @A
+field f::A::b @2
+  = {B -> f::B}* @b
+  type {B -> f::B}*
+namespace f @3
+  = namespace @f
+struct f::B @3
+  = struct @B
+field f::B::a @3
+  = {A -> f::A} @a
+  type {A -> f::A}
+function f::first @3 decl
+  = {A -> f::A}& @first({B -> f::B}& $b)
+  p b: {B -> f::B}&
+  returns {A -> f::A}&

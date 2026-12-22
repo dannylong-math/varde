@@ -1,0 +1,48 @@
+namespace f @2-17
+  = namespace @f
+struct f::Box @3-6
+  = template <class $T> struct @Box
+  t type T: class
+type-alias f::Box::type @4
+  = using @type = $T
+  type $T
+struct f::Box::In @5
+  = struct @In
+concept f::Any @7
+  = template <class $T> concept @Any = true
+  t type T: class
+type-alias f::Plain @8
+  = using @Plain = {Box -> f::Box}<int>
+  type {Box -> f::Box}<int>
+type-alias f::Member @9
+  = using @Member = {Box -> f::Box}<{Box -> f::Box}<int>>::{type -> f::Box::type}
+  type {Box -> f::Box}<{Box -> f::Box}<int>>::{type -> f::Box::type}
+type-alias f::Nested @10
+  = template <class $T, {Any -> f::Any} $U = int> using @Nested = typename {Box -> f::Box}<$T>::type
+  t type T: class
+  t type U: {Any -> f::Any} = int
+  type typename {Box -> f::Box}<$T>::type
+type-alias f::Limited @11
+  = template <class $T> requires {Any -> f::Any}<$T> using @Limited = {Box -> f::Box}<$T>*
+  t type T: class
+  requires {Any -> f::Any}<$T>
+  type {Box -> f::Box}<$T>*
+type-alias f::Callback @12
+  = using @Callback = {Box -> f::Box}<int>::{In -> f::Box::In} (*)(int, {Plain -> f::Plain})
+  type {Box -> f::Box}<int>::{In -> f::Box::In} (*)(int, {Plain -> f::Plain})
+type-alias f::Size @13
+  = typedef unsigned long @Size
+  type unsigned long
+type-alias f::SizePointer @13
+  = typedef unsigned long *@SizePointer
+  type unsigned long *
+type-alias f::Function @14
+  = typedef int @Function(int $count)
+  type int (int $count)
+type-alias f::Pointer @15
+  = typedef {Plain -> f::Plain} (*@Pointer)({Plain -> f::Plain} $p)
+  type {Plain -> f::Plain} (*)({Plain -> f::Plain} $p)
+function f::use @16 decl
+  = {Nested -> f::Nested}<{Plain -> f::Plain}> @use({Limited -> f::Limited}<int> $x)
+  p x: {Limited -> f::Limited}<int>
+  returns {Nested -> f::Nested}<{Plain -> f::Plain}>

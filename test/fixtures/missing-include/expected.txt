@@ -1,0 +1,6 @@
+error missing-include.hpp:2:10 'missing.hpp' file not found
+namespace f @3
+  = namespace @f
+function f::go @3 decl
+  = int @go()
+  returns int

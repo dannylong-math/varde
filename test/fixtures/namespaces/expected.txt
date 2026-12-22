@@ -1,0 +1,53 @@
+variable global @2
+  = int @global
+  type int
+namespace f @3-6
+  = namespace @f
+variable f::a @4
+  = int @a
+  type int
+namespace f::detail @5
+  = namespace @detail
+variable f::detail::hidden @5
+  = int @hidden
+  type int
+namespace f @7-9
+  = namespace @f
+namespace f::deep @7-9
+  = namespace {f}::@deep
+namespace f::deep::v1 @7-9
+  = namespace {f}::{deep -> f::deep}::inline @v1
+  attributes inline
+variable f::deep::v1::b @8
+  = int @b
+  type int
+namespace f @10
+  = namespace @f
+namespace f::old @10
+  = inline namespace [[deprecated]] @old
+  attributes inline | deprecated
+variable f::old::c @10
+  = int @c
+  type int
+namespace g @11
+  = namespace [[deprecated("x")]] @g
+  attributes deprecated("x")
+function c_function @13 decl
+  = int @c_function(int $x)
+  p x: int
+  returns int
+namespace f @14
+  = namespace @f
+variable f::d @14 decl
+  = extern int @d
+  type int
+  attributes extern
+function single @16 decl
+  = extern "C" int @single()
+  returns int
+  attributes extern "C"
+namespace f @17
+  = namespace @f
+function f::nested @17 decl
+  = void @nested()
+  returns void

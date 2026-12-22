@@ -1,0 +1,16 @@
+unhandled UnexposedDecl structured-bindings.hpp:4
+unhandled UnexposedDecl structured-bindings.hpp:4
+unhandled UnexposedDecl structured-bindings.hpp:4
+namespace f @2-6
+  = namespace @f
+struct f::P @3
+  = struct @P
+field f::P::a @3
+  = int @a
+  type int
+field f::P::b @3
+  = int @b
+  type int
+function f::after @5 decl
+  = int @after()
+  returns int

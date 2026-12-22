@@ -1,0 +1,65 @@
+namespace f @2-19
+  = namespace @f
+struct f::Base @3-7
+  = struct @Base
+method f::Base::pure @4 decl
+  = virtual void @pure() const = 0
+  returns void
+  attributes virtual | = 0
+  qualifiers const
+method f::Base::all @5 decl
+  = virtual int @all(int $x) volatile
+  p x: int
+  returns int
+  attributes virtual
+  qualifiers volatile
+method f::Base::last @6 decl
+  = virtual void @last()
+  returns void
+  attributes virtual
+struct f::A @8-18
+  = struct @A : {Base -> f::Base}
+  base public {Base -> f::Base} -> f::Base
+method f::A::pure @9 decl
+  = void @pure() const override
+  returns void
+  attributes override
+  qualifiers const
+method f::A::all @10
+  = int @all(int $x) volatile override
+  p x: int
+  returns int
+  attributes override
+  qualifiers volatile
+method f::A::last @11 decl
+  = void @last() final
+  returns void
+  attributes final
+method f::A::counted @12 decl
+  = static int @counted(int $x)
+  p x: int
+  returns int
+  attributes static
+method f::A::left @13 decl
+  = int @left() &
+  returns int
+  qualifiers &
+method f::A::right @14 decl
+  = int @right() const&&
+  returns int
+  qualifiers const &&
+method f::A::self @15 decl
+  = void @self(this const {A -> f::A}& $me, int $x)
+  p me: const {A -> f::A}&
+  p x: int
+  returns void
+method f::A::any @16
+  = template <class $Self> auto&& @any(this $Self&& $me)
+  t type Self: class
+  p me: $Self&&
+  returns auto&&
+method f::A::trailing @17 decl
+  = auto @trailing() const noexcept -> int
+  returns int
+  attributes noexcept
+  qualifiers const

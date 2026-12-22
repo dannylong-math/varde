@@ -1,0 +1,66 @@
+namespace lib @2-5
+  = namespace @lib
+concept lib::number @3
+  = template <class $T> concept @number = true
+  t type T: class
+variable lib::exact @4
+  = inline constexpr double @exact = 8.3
+  type double
+  attributes inline | constexpr
+namespace f @6-24
+  = namespace @f
+struct f::Item @7
+  = struct @Item
+struct f::Traits @8-10
+  = template <class $T> struct @Traits
+  t type T: class
+field f::Traits::value @9
+  = static constexpr bool @value = true
+  type bool
+  attributes static | constexpr
+variable f::gas @11
+  = template <{lib}::{number -> lib::number} $Number = double> inline constexpr $Number @gas{{lib}::{exact -> lib::exact}}
+  t type Number: {lib}::{number -> lib::number} = double
+  type $Number
+  attributes inline | constexpr
+variable f::later @12 decl
+  = template <class $T> requires {lib}::{number -> lib::number}<$T> extern const $T* @later
+  t type T: class
+  requires {lib}::{number -> lib::number}<$T>
+  type const $T*
+  attributes extern
+variable f::is_item @13
+  = template <class $T> constexpr bool @is_item = {Traits -> f::Traits}<$T>::value
+  t type T: class
+  type bool
+  attributes constexpr
+variable f::is_item<Item> @14
+  = template <> inline constexpr bool @is_item<{Item -> f::Item}> = {lib}::{exact -> lib::exact} > 1
+  type bool
+  attributes inline | constexpr
+  specializes f::is_item
+variable f::is_item<Traits<T>> @15
+  = template <class $T> constexpr bool @is_item<{Traits -> f::Traits}<$T>> = false
+  t type T: class
+  type bool
+  attributes constexpr
+  specializes f::is_item
+struct f::S @16-18
+  = struct @S
+field f::S::values @17
+  = template <{lib}::{number -> lib::number} $T, int $N> static constexpr $T @values[$N] = {{lib}::{exact -> lib::exact}}
+  t type T: {lib}::{number -> lib::number}
+  t value N: int
+  type $T [$N]
+  attributes static | constexpr
+struct f::Late @19
+  = struct @Late
+variable f::is_item<Late> @20
+  = template <> inline constexpr bool @is_item<{Late -> f::Late}> = true
+  type bool
+  attributes inline | constexpr
+  specializes f::is_item
+function f::used @22
+  = inline double @used()
+  returns double
+  attributes inline

@@ -1,0 +1,41 @@
+namespace f @2-16
+  = namespace @f
+type-alias f::Small @3
+  = using @Small = unsigned char
+  type unsigned char
+enum f::Plain @4
+  = enum @Plain
+enumerator f::Plain::first @4
+  = @first
+enumerator f::Plain::second @4
+  = @second = {first -> f::Plain::first} + 2
+enumerator f::Plain::third @4
+  = @third
+enum f::Scoped @5-8
+  = enum class @Scoped : {Small -> f::Small}
+  type {Small -> f::Small}
+enumerator f::Scoped::a @6
+  = @a = 1
+enumerator f::Scoped::b @7
+  = @b = {a -> f::Scoped::a}
+enum f::Opaque @9 decl
+  = enum struct @Opaque : short
+  type short
+enum f::(enum) @10 anonymous
+  = enum
+enumerator f::loose @10 in f::(enum)
+  = @loose
+enum f::(enum) @11 anonymous
+  = enum : int
+  type int
+enumerator f::typed @11 in f::(enum)
+  = @typed = {second -> f::Plain::second}
+struct f::S @12-14
+  = struct @S
+enum f::S::Kind @13
+  = enum @Kind
+field f::S::kind @13
+  = enum {Kind -> f::S::Kind} { {x -> f::S::Kind::x} } @kind
+  type enum {Kind -> f::S::Kind} { {x -> f::S::Kind::x} }
+enumerator f::S::Kind::x @13
+  = @x

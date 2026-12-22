@@ -1,0 +1,35 @@
+namespace f @2-11
+  = namespace @f
+struct f::Array @3
+  = template <typename $T, int $N> struct @Array
+  t type T: typename
+  t value N: int
+struct f::Many @4-5 decl
+  = template <class $T, class $U = {Array -> f::Array}<$T, 2>, int $N = sizeof($T), bool $Small = ($N < 3)> struct @Many
+  t type T: class
+  t type U: class = {Array -> f::Array}<$T, 2>
+  t value N: int = sizeof($T)
+  t value Small: bool = ($N < 3)
+class f::Outer @6-7 decl
+  = template <template <typename, int> class $Holder, typename = $Holder<int, 1>> class @Outer
+  t template Holder: template <typename, int> class
+  t type _: typename = $Holder<int, 1>
+function f::first @8 decl
+  = template <typename $T> $T @first(const {Array -> f::Array}<$T, 1>& $a, {Array -> f::Array}<{Array -> f::Array}<$T, 2>, 3> $b)
+  t type T: typename
+  p a: const {Array -> f::Array}<$T, 1>&
+  p b: {Array -> f::Array}<{Array -> f::Array}<$T, 2>, 3>
+  returns $T
+function f::values @9 decl
+  = template <auto $Value, typename $T, typename $T::type $Other> void @values()
+  t value Value: auto
+  t type T: typename
+  t value Other: typename $T::type
+  returns void
+function f::less @10 decl
+  = template <int $N, bool $Less = $N < 3, class $T = int> void @less({Array -> f::Array}<$T, $N> $a)
+  t value N: int
+  t value Less: bool = $N < 3
+  t type T: class = int
+  p a: {Array -> f::Array}<$T, $N>
+  returns void

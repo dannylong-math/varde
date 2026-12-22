@@ -1,0 +1,49 @@
+namespace f @2-25
+  = namespace @f
+variable f::two @3
+  = inline constexpr int @two = 2
+  type int
+  attributes inline | constexpr
+struct f::Item @4
+  = struct @Item
+concept f::Any @5
+  = template <class $T> concept @Any = true
+  t type T: class
+class f::Box @6-10
+  = template <class $T, int $N> class @Box
+  t type T: class
+  t value N: int
+field f::Box::value @8
+  = $T @value
+  type $T
+method f::Box::go @9 decl
+  = void @go()
+  returns void
+class f::Box<T*, two> @11
+  = template <class $T> class @Box<$T*, {two -> f::two}>
+  t type T: class
+  specializes f::Box
+class f::Box<Item, 1 + two> @12-15
+  = template <> class @Box<{Item -> f::Item}, 1 + {two -> f::two}>
+  specializes f::Box
+field f::Box::other @14 in f::Box<Item, 1 + two>
+  = {Item -> f::Item} @other
+  type {Item -> f::Item}
+class f::Box<T, 7> @16-18
+  = template <{Any -> f::Any} $T> class @Box<$T, 7>
+  t type T: {Any -> f::Any}
+  specializes f::Box
+field f::Box::limited @17 private in f::Box<T, 7>
+  = int @limited
+  type int
+class f::Box<T, 7> @19-21
+  = template <class $T> class @Box<$T, 7>
+  t type T: class
+  specializes f::Box
+field f::Box::free @20 private in f::Box<T, 7>
+  = int @free
+  type int
+method f::Box::go @22
+  = template <> void {Box -> f::Box}<int, 1>::@go()
+  returns void
+  specializes f::Box::go
