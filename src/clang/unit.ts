@@ -226,7 +226,8 @@ class UnitReader {
   }
 
   #addUnhandled(kind: string, { facts: { source }, index }: Pick<Entry, "facts" | "index">): void {
-    this.#unhandled.push({ kind, file: source.path, line: source.line(index) });
+    const { file, line, column } = source.range(index, index);
+    this.#unhandled.push({ kind, file, line, column });
   }
 
   #isInClass(cursor: Cursor): boolean {

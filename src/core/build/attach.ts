@@ -73,7 +73,8 @@ interface Block {
   scope: RawDecl | null;
   start: number;
   end: number;
-  hasBraces: boolean;
+  /** Where its `@{` is; null without one. */
+  brace: Position | null;
   /** From `@defgroup`. */
   group: string | null;
   /** From an `@ingroup` in the comment that opens the block. */
@@ -135,17 +136,17 @@ class FileAttacher {
           const opener = previous?.type === "docs" && isOnlyGroups(previous) ? previous.groups : [];
           const isNext = (end: number): boolean => source.nextCode(end) >= comment.range.start;
           const named = this.#open.at(-1);
-          if (named && !named.hasBraces && named.scope === scope && isNext(named.start)) named.hasBraces = true;
+          if (named && !named.brace && named.scope === scope && isNext(named.start)) named.brace = entry;
           else {
             const group = head && isNext(head.end) ? head.group : null;
-            this.#openBlock({ scope, start: entry.offset, hasBraces: true, group, groups: positioned(opener, source), section: null });
+            this.#openBlock({ scope, start: entry.offset, brace: entry, group, groups: positioned(opener, source), section: null });
           }
           head = null;
         }
       });
     }
     for (const block of this.#open) {
-      if (block.hasBraces) this.#problem("group-unbalanced", "@{ without @}", "Close the block with /// @}", source.position(block.start));
+      if (block.brace) this.#problem("group-unbalanced", "@{ without @}", "Close the block with /// @}", block.brace);
     }
     for (const decl of decls) this.#result.memberships.set(decl, this.#membership(decl));
   }
@@ -160,7 +161,7 @@ class FileAttacher {
 
   /** Ends the blocks of `@name` without braces whose scope ended before this place. */
   #leave(offset: number): void {
-    for (let last = this.#open.at(-1); last && !last.hasBraces && last.scope && last.scope.range.end <= offset; last = this.#open.at(-1)) {
+    for (let last = this.#open.at(-1); last && !last.brace && last.scope && last.scope.range.end <= offset; last = this.#open.at(-1)) {
       this.#open.pop();
     }
   }
@@ -168,7 +169,7 @@ class FileAttacher {
   /** Ends an `@name` without braces in this scope. */
   #endName(offset: number, scope: RawDecl | null): void {
     const last = this.#open.at(-1);
-    if (!last || last.hasBraces || last.scope !== scope) return;
+    if (!last || last.brace || last.scope !== scope) return;
     last.end = offset;
     this.#open.pop();
   }
@@ -183,7 +184,7 @@ class FileAttacher {
     }
     block.end = position.offset;
     if (block.scope === scope) return;
-    const { line } = this.#file.source.position(block.start);
+    const { line } = block.brace ?? this.#file.source.position(block.start);
     this.#problem("group-unbalanced", `@} closes the @{ of line ${line}, which is in another scope`, "Put both in the same scope", position);
   }
 
@@ -196,7 +197,7 @@ class FileAttacher {
     const id = count === 0 ? base : `${base}~${count + 1}`;
     sections.push({ id, title, part, scope, location: entry.range });
     this.#openBlock({
-      scope, start: part.comment.range.end, hasBraces: false, group: null, groups: positioned(entry.groups, this.#file.source), section: id,
+      scope, start: part.comment.range.end, brace: null, group: null, groups: positioned(entry.groups, this.#file.source), section: id,
     });
   }
 

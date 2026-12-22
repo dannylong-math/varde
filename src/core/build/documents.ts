@@ -121,7 +121,10 @@ export class Documents {
       const known = first[role].find(({ names }) => names.some((name) => param.names.includes(name)));
       if (known && !same([known.description, known.unit], [param.description, param.unit]) && this.#isShown(entity)) {
         const message = `${param.names.join(", ")} is also described in line ${known.line} of ${first.range.file}, and only that is shown`;
-        this.#problem("param-mismatch", message, "Keep one of the two descriptions", second.range.file, { ...second.range, line: param.line, column: 1 });
+        const source = this.#context.sources.get(second.range.file) as SourceText;
+        const { range } = second;
+        const position = source.find({ ...range, start: Math.max(range.start, source.startOfLine(param.line)) }, param.names[0] as string);
+        this.#problem("param-mismatch", message, "Keep one of the two descriptions", range.file, position);
       }
       return !known;
     })];

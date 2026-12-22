@@ -23,13 +23,13 @@ function collect(check: (report: Report) => void): Problem[] {
 export function checkReading({ diagnostics, unhandled }: RawProgram, sources: Iterable<SourceText>): Problem[] {
   const problems: Problem[] = diagnostics.map(({ severity, message, file, line, column }) => ({
     rule: "clang-error", severity: severity === "warning" ? "warning" : "error", message, file, line, column,
-    suggestion: severity === "warning" ? null : "Correct the code or the `compile` options, because types may be wrong until then",
+    suggestion: severity === "warning" ? "Correct the code, or turn off the warning in `compile.arguments`" : "Correct the code or the `compile` options, because types may be wrong until then",
   }));
-  for (const { kind, file, line } of unhandled) {
+  for (const { kind, file, line, column } of unhandled) {
     // Common in classes, and not a mistake in the header.
     const isUsing = kind === "UsingDeclaration";
     problems.push({
-      rule: "unhandled-declaration", severity: isUsing ? "warning" : "error", file, line, column: 1,
+      rule: "unhandled-declaration", severity: isUsing ? "warning" : "error", file, line, column,
       message: isUsing ? "The inherited member that this using declaration names is not listed in this class"
         : `This declaration is not documented, because varde does not know the kind ${kind}`,
       suggestion: isUsing ? "Mention it in the comment of the class, if readers need it" : "Report it to varde",
@@ -152,4 +152,11 @@ export function checkUndocumented(
       report("undocumented", `${main.qualifiedName} has no documentation`, "Add a comment with /// before it", location.file, location);
     }
   });
+}
+
+/** By place: first what has none, then the files in the given order, then files that are not configured. */
+export function sortProblems(problems: readonly Problem[], paths: readonly string[]): Problem[] {
+  const order = new Map(paths.map((path, i) => [path, i]));
+  const rank = ({ file }: Problem): number => (file === null ? -1 : (order.get(file) ?? order.size));
+  return problems.toSorted((a, b) => rank(a) - rank(b) || a.line - b.line || a.column - b.column);
 }

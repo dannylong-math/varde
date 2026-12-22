@@ -47,4 +47,15 @@ describe("fillSnippets", () => {
       ["missing-snippet", "There is no example file b.cpp", "Correct the name, or add its folder to `examples`"],
     ]);
   });
+
+  it("reports where the command stands, in the order of the headers", () => {
+    const header = "\n/// A. @snippet a.cpp z\n/// \\snippet  a.cpp  [y (1)]\n/// @snippet b.cpp\n/// @snippet b.cppx\n";
+    const readBoth = (file: string): string | null => (file === "a.hpp" ? header : read(file));
+    const range = { file: "a.hpp", start: 1, end: header.length, line: 2, column: 1, endLine: 5 };
+    const written = withDocs(docs({ range, body: [snippet("a.cpp", "[y (1)]"), snippet("b.cpp", null), snippet("copied.cpp")] }));
+    const { problems } = fillSnippets({ ...written, files: { "a.hpp": { path: "a.hpp", docs: null } } }, readBoth);
+    expect(problems.map(({ message, line, column }) => [message, line, column])).toEqual([
+      ["There is no example file copied.cpp", 2, 1], ["a.cpp has no region [[y (1)]]", 3, 5], ["There is no example file b.cpp", 4, 5],
+    ]);
+  });
 });

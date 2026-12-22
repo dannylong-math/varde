@@ -29,7 +29,7 @@ it("fills in snippets from the example folders", () => {
 it("reports a snippet that it can't find, once", () => {
   const model = load();
   expect(snippets(model)).toMatchObject([{ type: "snippet", text: null }]);
-  expect(model.problems).toMatchObject([{ rule: "missing-snippet", file: "../include/a.hpp", line: 2, message: "There is no example file use.cpp" }]);
+  expect(model.problems).toMatchObject([{ rule: "missing-snippet", file: "../include/a.hpp", line: 4, column: 5, message: "There is no example file use.cpp" }]);
 });
 
 it("does not take a folder for an example file", () => {

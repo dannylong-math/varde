@@ -1,6 +1,9 @@
 /** `@snippet`: takes a marked region out of an example file, as Doxygen does. Reading the file is up to the caller. */
 import type { Block, Documentation, Model, Problem } from "../model.ts";
+import type { SourceRange } from "../raw.ts";
 import { trimCode } from "../comments/commands.ts";
+import { type Position, positionIn } from "../comments/scan.ts";
+import { sortProblems } from "./checks.ts";
 import { changeDocs } from "./tree.ts";
 
 const MARK = /^[^\n]*(?:\/\/[!/]|\/\*[!*]|#|<!--)[ \t]*\[([^\]\n]+)\][^\n]*(?:\n|$(?![^]))/gm;
@@ -16,7 +19,18 @@ export function extractSnippet(text: string, tag: string | null): string | null 
   return trimCode(region.replace(MARK, ""));
 }
 
-/** Fills in the text of all `@snippet`s, and reports those that can't be found. `read` returns null for a missing file. */
+/** Where the command stands in the header. The start of the comment if it is not there, for example when it was copied. */
+function placeOf({ file, tag }: Extract<Block, { type: "snippet" }>, { start, end, line, column }: SourceRange, header: string | null): Omit<Position, "offset"> {
+  const words = [file, ...(tag === null ? [] : [tag])].map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
+  const match = new RegExp(`[@\\\\]snippet[ \\t]+${words.join("[ \\t]*")}(?!\\S)`).exec(header?.slice(start, end) ?? "");
+  return header !== null && match ? positionIn(header, start + match.index) : { line, column };
+}
+
+/**
+ * Fills in the text of all `@snippet`s, and reports those that can't be found.
+ *
+ * @param read Gives the text of an example file or header, or null if there is none.
+ */
 export function fillSnippets(model: Model, read: (file: string) => string | null): Model {
   const problems = new Map<string, Problem>();
   const fill = <T extends Documentation | null>(docs: T): T => {
@@ -26,10 +40,11 @@ export function fillSnippets(model: Model, read: (file: string) => string | null
       const content = read(node.file);
       const text = content === null ? null : extractSnippet(content, node.tag);
       if (text !== null) return { ...node, text };
-      const { file, line, column } = docs.range;
+      const { file } = docs.range;
+      const { line, column } = placeOf(node, docs.range, read(file));
       const message = content === null ? `There is no example file ${node.file}` : `${node.file} has no region [${String(node.tag)}]`;
       const suggestion = content === null ? "Correct the name, or add its folder to `examples`" : "Mark the region with two lines //! [tag]";
-      problems.set(`${file}:${line} ${message}`, { rule: "missing-snippet", severity: "warning", message, suggestion, file, line, column });
+      problems.set(`${file}:${line}:${column} ${message}`, { rule: "missing-snippet", severity: "warning", message, suggestion, file, line, column });
       return node;
     };
     return changeDocs(docs, { block }) as T;
@@ -41,5 +56,5 @@ export function fillSnippets(model: Model, read: (file: string) => string | null
   const filled = {
     ...model, symbols, files: each(model.files), groups: each(model.groups), namedSections: each(model.namedSections), pages: each(model.pages),
   };
-  return { ...filled, problems: [...model.problems, ...problems.values()] };
+  return { ...filled, problems: sortProblems([...model.problems, ...problems.values()], Object.keys(model.files)) };
 }

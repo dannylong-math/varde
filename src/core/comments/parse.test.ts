@@ -615,14 +615,17 @@ describe("commands after punctuation", () => {
 });
 
 describe("mistakes", () => {
+  /** When the parser has no better idea. */
+  const PLAIN = "Correct the name, or put it in backticks if it is only text";
+
   it("shows unknown commands as written, and reports them", () => {
     const { entries, problems } = parse(lines("A \\alpha{x} *b @foo*", "@returns c"));
     expect(entries).toMatchObject([
       { docs: { brief: [t("A "), unknown("\\alpha"), t("{x} "), { type: "emphasis", children: [t("b "), unknown("@foo")] }, t(" "), unknown("@returns"), t(" c")] } },
     ]);
     expect(problems).toEqual([
-      { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 1, column: 7, message: "Unknown command \\alpha", suggestion: null },
-      { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 1, column: 20, message: "Unknown command @foo", suggestion: null },
+      { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 1, column: 7, message: "Unknown command \\alpha", suggestion: PLAIN },
+      { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 1, column: 20, message: "Unknown command @foo", suggestion: PLAIN },
       { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 2, column: 5, message: "Unknown command @returns", suggestion: "Write @return" },
     ]);
   });
@@ -634,9 +637,9 @@ describe("mistakes", () => {
   });
 
   it.each([
-    ["@parm", "Write @param"], ["@paramm", "Write @param"], ["@pbram", "Write @param"], ["@raram", "Write @param"], ["@barm", null],
-    ["@bireft", null], ["@breif", "Write @brief"], ["@tpram", "Write @tparam"], ["@d", null], ["@sa", "Write @see"], ["@Note", "Write @note"],
-    ["@constructor", null],
+    ["@parm", "Write @param"], ["@paramm", "Write @param"], ["@pbram", "Write @param"], ["@raram", "Write @param"], ["@barm", PLAIN],
+    ["@bireft", PLAIN], ["@breif", "Write @brief"], ["@tpram", "Write @tparam"], ["@d", PLAIN], ["@sa", "Write @see"], ["@Note", "Write @note"],
+    ["@constructor", PLAIN],
   ])("suggests a command for %s", (command, suggestion) => {
     expect(parse(lines(command)).problems).toMatchObject([{ rule: "unknown-command", suggestion }]);
   });

@@ -176,7 +176,7 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
     /** Without the list marks before a fence. */
     const mark = fence === undefined ? start : pos - fence.length;
     const openFence = () =>
-      mistakes.push({ rule: "malformed-command", message: `${fence} needs a ${fence} at its end`, suggestion: null, at: mark });
+      mistakes.push({ rule: "malformed-command", message: `${fence} needs a ${fence} at its end`, suggestion: `Put ${fence} on a line of its own after the code`, at: mark });
 
     const inside = code[countWhere(code, (span) => span.start <= mark) - 1];
     if (inside && mark < inside.end) {
@@ -191,12 +191,12 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
     const section = (section: Section): TokenContent => ({ type: "section", section });
     const structure = (structure: Structure): TokenContent => ({ type: "structure", structure });
     /** Keeps the command as written and reports it. */
-    const reject = (rule: RuleName, message: string, suggestion: string | null): TokenContent => {
+    const reject = (rule: RuleName, message: string, suggestion: string): TokenContent => {
       pos = start + match[0].length;
       mistakes.push({ rule, message, suggestion, at: start });
       return inline({ type: "unknown-command", text: match[0] });
     };
-    const malformed = (expected: string, suggestion: string | null = null) =>
+    const malformed = (expected: string, suggestion = "Complete the command, or put it in backticks if it is only text") =>
       reject("malformed-command", `${match[0]} needs ${expected}`, suggestion);
 
     /**
@@ -208,7 +208,7 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
       const body = takeUntil(`[@\\\\]end${name}(?!\\w)`);
       if (body === null) pos = text.length;
       if (body === null || new RegExp(`^[ \\t]*[@\\\\]${name}(?!\\w)`, "m").test(body)) {
-        mistakes.push({ rule: "malformed-command", message: `@${name} needs an @end${name}`, suggestion: null, at: start });
+        mistakes.push({ rule: "malformed-command", message: `@${name} needs an @end${name}`, suggestion: `Put @end${name} on a line of its own after the code`, at: start });
       }
       return trimCode(body ?? text.slice(from));
     };
@@ -308,7 +308,7 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
       const note = NOTES.find((kind) => kind === name);
       if (note) return section({ type: "note", kind: note });
       const known = SYNONYMS.get(name) ?? COMMANDS.find((candidate) => isTypo(name, candidate));
-      return reject("unknown-command", `Unknown command ${match[0]}`, known === undefined ? null : `Write @${known}`);
+      return reject("unknown-command", `Unknown command ${match[0]}`, known === undefined ? "Correct the name, or put it in backticks if it is only text" : `Write @${known}`);
     };
 
     /** Null when it turns out to be plain text. */
