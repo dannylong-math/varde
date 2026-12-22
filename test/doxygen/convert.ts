@@ -2,7 +2,7 @@
  * Doxygen's XML in the form for comparing. This is the reference: it reports what Doxygen says, also where Doxygen
  * is wrong (SPEC.md section 4.2). Such cases belong in the list of accepted differences, not here.
  *
- * What it leaves out, because our model has no place for it: files and their comments, pages, `friend class`
+ * What it leaves out, because our model has no place for it: pages, `friend class`
  * declarations, functions and variables repeated for a using declaration, and the nameless member that Doxygen adds
  * for an anonymous union.
  */
@@ -550,5 +550,9 @@ export function convert(xml: Record<string, string>): Comparable {
       docs: docsOf(compound),
     });
   }
-  return { symbols: mergeFriends(entries), groups, sections };
+  const files = compounds.filter(({ attributes }) => attributes["kind"] === "file").flatMap((compound) => {
+    const docs = docsOf(compound);
+    return docs ? [{ path: locationOf(compound).file, docs }] : [];
+  });
+  return { symbols: mergeFriends(entries), groups, sections, files };
 }

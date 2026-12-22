@@ -8,7 +8,7 @@ import {
 
 /** One difference. Null means that a side has nothing there at all. */
 export interface Difference {
-  /** `fugacity::f(int)`, `group core`, or `@name Pressure`. */
+  /** `fugacity::f(int)`, `group core`, `@name Pressure` or `file a.hpp`. */
   subject: string;
   /** `exists`, or what differs: `access`, `params[0].name`, `docs.params[T]`, `docs.brief.formulas[0]`. */
   aspect: string;
@@ -193,8 +193,16 @@ function sectionItems({ sections }: Comparable): Item[] {
   });
 }
 
+function fileItems({ files }: Comparable): Item[] {
+  return files.map(({ path, docs }) => {
+    const facts: Facts = new Map();
+    addDocs(facts, "docs", docs);
+    return { subject: `file ${path}`, detail: "", summary: "documented file", facts };
+  });
+}
+
 export function compare(varde: Comparable, doxygen: Comparable): Difference[] {
-  return [symbolItems, groupItems, sectionItems].flatMap((items) => compareItems(items(varde), items(doxygen)));
+  return [symbolItems, groupItems, sectionItems, fileItems].flatMap((items) => compareItems(items(varde), items(doxygen)));
 }
 
 // ---------------------------------------------------------------- accepted differences

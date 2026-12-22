@@ -116,10 +116,17 @@ export interface ComparableSection {
   docs: ComparableDocs | null;
 }
 
+/** A file with documentation, from `@file`. */
+export interface ComparableFile {
+  path: string;
+  docs: ComparableDocs;
+}
+
 export interface Comparable {
   symbols: ComparableSymbol[];
   groups: ComparableGroup[];
   sections: ComparableSection[];
+  files: ComparableFile[];
 }
 
 // ---------------------------------------------------------------- shared normalisation
@@ -471,5 +478,9 @@ export function toComparable(model: Model): Comparable {
       docs: toDocs(docs),
     })),
     sections: Object.values(model.namedSections).map((section) => toSection(section, model)),
+    files: Object.values(model.files).flatMap((file) => {
+      const docs = toDocs(file.docs);
+      return docs ? [{ path: file.path, docs }] : [];
+    }),
   };
 }
