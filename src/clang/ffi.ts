@@ -15,17 +15,25 @@ import koffi from "koffi";
 
 type Pointer = bigint | null;
 
+/** The translation unit that a cursor or type belongs to. libclang crashes when it gets one from another unit. */
+const OWNER = Symbol("owner");
+/** On a type from `unwrapped`: the type that it was taken out of. */
+const WRAPPER = Symbol("wrapper");
+
 /** A place in the syntax tree. Only valid inside the `Libclang.parse` callback that produced it. */
 export interface Cursor {
   readonly kind: number;
   readonly xdata: number;
   readonly data: readonly Pointer[];
+  readonly [OWNER]?: object;
 }
 
 /** A C++ type. Only valid inside the `Libclang.parse` callback that produced it. */
 export interface Type {
   readonly kind: number;
   readonly data: readonly Pointer[];
+  readonly [OWNER]?: object;
+  readonly [WRAPPER]?: Type;
 }
 
 export interface Location {
@@ -188,6 +196,7 @@ const FUNCTIONS = {
   clang_Cursor_getArgument: [CXCursor, [CXCursor, "unsigned int"]],
   clang_getIncludedFile: ["void *", [CXCursor]],
   clang_getEnumConstantDeclValue: ["int64_t", [CXCursor]],
+  clang_getEnumConstantDeclUnsignedValue: ["uint64_t", [CXCursor]],
   clang_getCXXAccessSpecifier: ["int", [CXCursor]],
   clang_Cursor_getStorageClass: ["int", [CXCursor]],
   clang_getCursorExceptionSpecificationType: ["int", [CXCursor]],
@@ -289,6 +298,12 @@ const SKIP_FUNCTION_BODIES = 0x40;
 /** Go on after a fatal error, such as a missing include, so that all problems are reported together. */
 const KEEP_GOING = 0x200;
 
+/**
+ * Kinds of unsigned integer types. `wchar_t` is missing: whether it is signed depends on the processor, and
+ * libclang does not tell.
+ */
+const UNSIGNED_KINDS = new Set(["Bool", "Char_U", "UChar", "Char8", "Char16", "Char32", "UShort", "UInt", "ULong", "ULongLong"]);
+
 const VISIT_CONTINUE = 1;
 
 /** The kinds from `CXCursor_FirstInvalid` to `CXCursor_LastInvalid`, which mean "nothing"; a null cursor has the first. */
@@ -356,6 +371,8 @@ export class Libclang {
       Contents,
       Length: Buffer.byteLength(Contents),
     }));
+    // Clang gives up after 20 errors otherwise. This comes first, so that the caller's arguments win.
+    const args = ["-ferror-limit=0", ...request.args];
     const options =
       KEEP_GOING |
       ((request.preprocessing ?? true) ? PREPROCESSING_RECORD : 0) |
@@ -369,7 +386,7 @@ export class Libclang {
     api.clang_toggleCrashRecovery(1);
     try {
       code = api.clang_parseTranslationUnit2(
-        index, request.file, request.args, request.args.length, unsaved, unsaved.length, options, out,
+        index, request.file, args, args.length, unsaved, unsaved.length, options, out,
       ) as number;
     } finally {
       api.clang_toggleCrashRecovery(0);
@@ -443,13 +460,13 @@ export class TranslationUnit {
 
   /** The cursor for the whole file. */
   root(): Cursor {
-    return this.#api.clang_getTranslationUnitCursor(this.#handle.pointer) as Cursor;
+    return this.#mark(this.#api.clang_getTranslationUnitCursor(this.#handle.pointer) as Cursor);
   }
 
   /** Direct children, in source order. */
   children(cursor: Cursor): Cursor[] {
     this.#requireAlive();
-    return this.#visit(cursor);
+    return this.#visit(this.#own(cursor)).map((child) => this.#mark(child));
   }
 
   kind(cursor: Cursor): string {
@@ -457,116 +474,124 @@ export class TranslationUnit {
   }
 
   equal(a: Cursor, b: Cursor): boolean {
-    return this.#api.clang_equalCursors(a, b) !== 0;
+    return this.#api.clang_equalCursors(this.#own(a), this.#own(b)) !== 0;
   }
 
   // ---------------------------------------------------------------- cursors
 
   spelling(cursor: Cursor): string {
-    return this.#string(this.#api.clang_getCursorSpelling(cursor));
+    return this.#string(this.#api.clang_getCursorSpelling(this.#own(cursor)));
   }
 
   /** The spelling with parameter types or template arguments, such as `f(int)`. */
   displayName(cursor: Cursor): string {
-    return this.#string(this.#api.clang_getCursorDisplayName(cursor));
+    return this.#string(this.#api.clang_getCursorDisplayName(this.#own(cursor)));
   }
 
   /** Clang's stable identifier; empty for cursors that aren't declarations. */
   usr(cursor: Cursor): string {
-    return this.#string(this.#api.clang_getCursorUSR(cursor));
+    return this.#string(this.#api.clang_getCursorUSR(this.#own(cursor)));
   }
 
   is(cursor: Cursor, predicate: Predicate): boolean {
-    return this.#api[PREDICATES[predicate]](cursor) !== 0;
+    return this.#api[PREDICATES[predicate]](this.#own(cursor)) !== 0;
   }
 
   /** The namespace, class or file that it belongs to. */
   semanticParent(cursor: Cursor): Cursor | null {
-    return this.#cursor(this.#api.clang_getCursorSemanticParent(cursor));
+    return this.#cursor(this.#api.clang_getCursorSemanticParent(this.#own(cursor)));
   }
 
   /** Where it is written; differs from the semantic parent for friends and out-of-class definitions. */
   lexicalParent(cursor: Cursor): Cursor | null {
-    return this.#cursor(this.#api.clang_getCursorLexicalParent(cursor));
+    return this.#cursor(this.#api.clang_getCursorLexicalParent(this.#own(cursor)));
   }
 
   /** What a reference refers to. A declaration refers to itself. */
   referenced(cursor: Cursor): Cursor | null {
-    return this.#cursor(this.#api.clang_getCursorReferenced(cursor));
+    return this.#cursor(this.#api.clang_getCursorReferenced(this.#own(cursor)));
   }
 
   definition(cursor: Cursor): Cursor | null {
-    return this.#cursor(this.#api.clang_getCursorDefinition(cursor));
+    return this.#cursor(this.#api.clang_getCursorDefinition(this.#own(cursor)));
   }
 
   /** The same cursor for all redeclarations. */
   canonical(cursor: Cursor): Cursor | null {
-    return this.#cursor(this.#api.clang_getCanonicalCursor(cursor));
+    return this.#cursor(this.#api.clang_getCanonicalCursor(this.#own(cursor)));
   }
 
   /** The template that a specialisation or instantiation comes from. */
   specializedTemplate(cursor: Cursor): Cursor | null {
-    return this.#cursor(this.#api.clang_getSpecializedCursorTemplate(cursor));
+    return this.#cursor(this.#api.clang_getSpecializedCursorTemplate(this.#own(cursor)));
   }
 
   /** What a template would be without its header, such as `CXXMethod` or `StructDecl`; null if not a template. */
   templateKind(cursor: Cursor): string | null {
-    const kind = this.#api.clang_getTemplateCursorKind(cursor) as number;
+    const kind = this.#api.clang_getTemplateCursorKind(this.#own(cursor)) as number;
     return isInvalid(kind) ? null : this.#kindName(this.#cursorKinds, "clang_getCursorKindSpelling", kind);
   }
 
   /** The candidates of an `OverloadedDeclRef`. */
   overloads(cursor: Cursor): Cursor[] {
-    const count = this.#api.clang_getNumOverloadedDecls(cursor) as number;
-    return Array.from({ length: count }, (_, i) => this.#api.clang_getOverloadedDecl(cursor, i) as Cursor);
+    const count = this.#api.clang_getNumOverloadedDecls(this.#own(cursor)) as number;
+    return Array.from({ length: count }, (_, i) =>
+      this.#mark(this.#api.clang_getOverloadedDecl(this.#own(cursor), i) as Cursor),
+    );
   }
 
   /** Parameters of a function or method. Empty for function templates: use the `ParmDecl` children there. */
   parameters(cursor: Cursor): Cursor[] {
-    const count = this.#api.clang_Cursor_getNumArguments(cursor) as number;
-    return Array.from({ length: Math.max(count, 0) }, (_, i) => this.#api.clang_Cursor_getArgument(cursor, i) as Cursor);
+    const count = this.#api.clang_Cursor_getNumArguments(this.#own(cursor)) as number;
+    return Array.from({ length: Math.max(count, 0) }, (_, i) =>
+      this.#mark(this.#api.clang_Cursor_getArgument(this.#own(cursor), i) as Cursor),
+    );
   }
 
   access(cursor: Cursor): "public" | "protected" | "private" | null {
-    return ACCESS[this.#api.clang_getCXXAccessSpecifier(cursor) as number] ?? null;
+    return ACCESS[this.#api.clang_getCXXAccessSpecifier(this.#own(cursor)) as number] ?? null;
   }
 
   storageClass(cursor: Cursor): "extern" | "static" | "register" | null {
-    return STORAGE[this.#api.clang_Cursor_getStorageClass(cursor) as number] ?? null;
+    return STORAGE[this.#api.clang_Cursor_getStorageClass(this.#own(cursor)) as number] ?? null;
   }
 
   /** Null for cursors that aren't functions. */
   exceptionSpec(cursor: Cursor): ExceptionSpec | null {
-    return EXCEPTION_SPECS[this.#api.clang_getCursorExceptionSpecificationType(cursor) as number] ?? null;
+    return EXCEPTION_SPECS[this.#api.clang_getCursorExceptionSpecificationType(this.#own(cursor)) as number] ?? null;
   }
 
   enumValue(cursor: Cursor): bigint {
-    return BigInt(this.#api.clang_getEnumConstantDeclValue(cursor) as number | bigint);
+    const parent = this.semanticParent(cursor);
+    const type = parent && this.enumIntegerType(parent);
+    const unsigned = type !== null && UNSIGNED_KINDS.has(this.typeKind(this.canonicalType(type)));
+    const name = unsigned ? "clang_getEnumConstantDeclUnsignedValue" : "clang_getEnumConstantDeclValue";
+    return BigInt(this.#api[name](this.#own(cursor)) as number | bigint);
   }
 
   /** The path that an `InclusionDirective` leads to; null when it was not found. */
   includedFile(cursor: Cursor): string | null {
-    return this.#fileName(this.#api.clang_getIncludedFile(cursor) as Pointer);
+    return this.#fileName(this.#api.clang_getIncludedFile(this.#own(cursor)) as Pointer);
   }
 
   // ---------------------------------------------------------------- types
 
   type(cursor: Cursor): Type | null {
-    return this.#type(this.#api.clang_getCursorType(cursor));
+    return this.#type(this.#api.clang_getCursorType(this.#own(cursor)));
   }
 
   /** Return type of a function cursor. */
   resultType(cursor: Cursor): Type | null {
-    return this.#type(this.#api.clang_getCursorResultType(cursor));
+    return this.#type(this.#api.clang_getCursorResultType(this.#own(cursor)));
   }
 
   /** What a `typedef` or alias stands for. */
   aliasedType(cursor: Cursor): Type | null {
-    return this.#type(this.#api.clang_getTypedefDeclUnderlyingType(cursor));
+    return this.#type(this.#api.clang_getTypedefDeclUnderlyingType(this.#own(cursor)));
   }
 
   enumIntegerType(cursor: Cursor): Type | null {
-    return this.#type(this.#api.clang_getEnumDeclIntegerType(cursor));
+    return this.#type(this.#api.clang_getEnumDeclIntegerType(this.#own(cursor)));
   }
 
   typeKind(type: Type): string {
@@ -574,79 +599,83 @@ export class TranslationUnit {
   }
 
   typeSpelling(type: Type): string {
-    return this.#string(this.#api.clang_getTypeSpelling(type));
+    return this.#string(this.#api.clang_getTypeSpelling(this.#own(type[WRAPPER] ?? type)));
   }
 
   typeDeclaration(type: Type): Cursor | null {
-    return this.#cursor(this.#api.clang_getTypeDeclaration(type));
+    return this.#cursor(this.#api.clang_getTypeDeclaration(this.#own(type)));
   }
 
   /** Without aliases. */
   canonicalType(type: Type): Type {
-    return this.#api.clang_getCanonicalType(type) as Type;
+    return this.#mark(this.#api.clang_getCanonicalType(this.#own(type[WRAPPER] ?? type)) as Type);
   }
 
   /** What a pointer or reference points to. */
   pointee(type: Type): Type | null {
-    return this.#type(this.#api.clang_getPointeeType(type));
+    return this.#type(this.#api.clang_getPointeeType(this.#own(type)));
   }
 
   elementType(type: Type): Type | null {
-    return this.#type(this.#api.clang_getElementType(type));
+    return this.#type(this.#api.clang_getElementType(this.#own(type)));
   }
 
   /**
    * Older versions wrap a type that is written as `n::A` or `struct A` in one of kind `Elaborated`; LLVM 22 does
-   * not. This removes the wrapper, so that `typeKind` gives the same for all versions.
+   * not. This removes the wrapper, so that all methods give the same for all versions.
    */
   unwrapped(type: Type): Type {
-    return this.#type(this.#api.clang_Type_getNamedType(type)) ?? type;
+    const inner = this.#type(this.#api.clang_Type_getNamedType(this.#own(type)));
+    // The wrapper holds the `const`, so questions about that still go to the wrapper.
+    return inner ? Object.assign(inner, { [WRAPPER]: type }) : type;
   }
 
   functionResult(type: Type): Type | null {
-    return this.#type(this.#api.clang_getResultType(type));
+    return this.#type(this.#api.clang_getResultType(this.#own(type)));
   }
 
   functionArguments(type: Type): Type[] {
-    const count = this.#api.clang_getNumArgTypes(type) as number;
-    return Array.from({ length: Math.max(count, 0) }, (_, i) => this.#api.clang_getArgType(type, i) as Type);
+    const count = this.#api.clang_getNumArgTypes(this.#own(type)) as number;
+    return Array.from({ length: Math.max(count, 0) }, (_, i) =>
+      this.#mark(this.#api.clang_getArgType(this.#own(type), i) as Type),
+    );
   }
 
   /** An entry is null when the argument is a value or a template instead of a type. */
   templateArguments(type: Type): (Type | null)[] {
-    const count = this.#api.clang_Type_getNumTemplateArguments(type) as number;
+    const count = this.#api.clang_Type_getNumTemplateArguments(this.#own(type)) as number;
     return Array.from({ length: Math.max(count, 0) }, (_, i) =>
-      this.#type(this.#api.clang_Type_getTemplateArgumentAsType(type, i)),
+      this.#type(this.#api.clang_Type_getTemplateArgumentAsType(this.#own(type), i)),
     );
   }
 
   isConst(type: Type): boolean {
-    return this.#api.clang_isConstQualifiedType(type) !== 0;
+    return this.#api.clang_isConstQualifiedType(this.#own(type[WRAPPER] ?? type)) !== 0;
   }
 
   /** The `&` or `&&` after a method's parameters, from the method's type. */
   refQualifier(type: Type): "&" | "&&" | null {
-    return REF_QUALIFIERS[this.#api.clang_Type_getCXXRefQualifier(type) as number] ?? null;
+    return REF_QUALIFIERS[this.#api.clang_Type_getCXXRefQualifier(this.#own(type)) as number] ?? null;
   }
 
   // ---------------------------------------------------------------- locations
 
   location(cursor: Cursor, mode: LocationMode = "file"): Location {
-    return this.#location(this.#api.clang_getCursorLocation(cursor), mode);
+    return this.#location(this.#api.clang_getCursorLocation(this.#own(cursor)), mode);
   }
 
   /** Attributes, and for some kinds the template header, can lie outside it. */
   extent(cursor: Cursor, mode: LocationMode = "file"): Extent {
-    return this.#extent(this.#api.clang_getCursorExtent(cursor), mode);
+    return this.#extent(this.#api.clang_getCursorExtent(this.#own(cursor)), mode);
   }
 
   /** The first piece of the name. */
   nameExtent(cursor: Cursor, mode: LocationMode = "file"): Extent {
-    return this.#extent(this.#api.clang_Cursor_getSpellingNameRange(cursor, 0, 0), mode);
+    return this.#extent(this.#api.clang_Cursor_getSpellingNameRange(this.#own(cursor), 0, 0), mode);
   }
 
   isInSystemHeader(cursor: Cursor): boolean {
-    return this.#api.clang_Location_isInSystemHeader(this.#api.clang_getCursorLocation(cursor)) !== 0;
+    return this.#api.clang_Location_isInSystemHeader(this.#api.clang_getCursorLocation(this.#own(cursor))) !== 0;
   }
 
   /** Parts of a file that `#if` left out. Needs `preprocessing`. */
@@ -700,7 +729,7 @@ export class TranslationUnit {
     const buffer = koffi.alloc(CXCursor, count) as unknown;
     try {
       this.#api.clang_annotateTokens(this.#handle.pointer, tokens, count, buffer);
-      return koffi.decode(buffer, CXCursor, count) as Cursor[];
+      return (koffi.decode(buffer, CXCursor, count) as Cursor[]).map((cursor) => this.#mark(cursor));
     } finally {
       koffi.free(buffer);
     }
@@ -738,6 +767,17 @@ export class TranslationUnit {
 
   // ---------------------------------------------------------------- helpers
 
+  /** Marks a new cursor or type as belonging to this unit. koffi ignores the extra property. */
+  #mark<T extends Cursor | Type>(value: T): T {
+    return Object.assign(value, { [OWNER]: this.#handle });
+  }
+
+  /** Lets a cursor or type through only if it belongs to this unit. */
+  #own<T extends Cursor | Type>(value: T): T {
+    if (value[OWNER] !== this.#handle) throw new LibclangError("This cursor or type belongs to another translation unit");
+    return value;
+  }
+
   #kindName(cache: Map<number, string>, name: keyof Api, kind: number): string {
     let text = cache.get(kind);
     if (text === undefined) {
@@ -749,12 +789,12 @@ export class TranslationUnit {
 
   #cursor(value: unknown): Cursor | null {
     const cursor = value as Cursor;
-    return isInvalid(cursor.kind) ? null : cursor;
+    return isInvalid(cursor.kind) ? null : this.#mark(cursor);
   }
 
   #type(value: unknown): Type | null {
     const type = value as Type;
-    return type.kind === 0 ? null : type;
+    return type.kind === 0 ? null : this.#mark(type);
   }
 
   #file(path: string): Pointer {
