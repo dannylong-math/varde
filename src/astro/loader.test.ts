@@ -16,7 +16,7 @@ const runWith = (command: Run["command"], strict: "ci" | "always" | "never" = "c
   settings: { base: "/", route: "/api", ending: "/" }, loaded: null, load: vi.fn(),
   guides: [], guideSettings: null, flexible: [], readGuide: vi.fn(), readExample: vi.fn(),
 });
-const read = () => ({ model: { ...demoModel, problems: [problem("param-missing")] }, sources: {} });
+const read = () => ({ model: { ...demoModel, suppressed: [{ id: "s", qualifiedName: "a::secret_", kind: "field" as const, rule: "private" as const }], problems: [problem("param-missing")] }, sources: {} });
 const fail = () => {
   throw new Error("a.hpp:3: expected ';'");
 };
@@ -24,11 +24,14 @@ beforeEach(() => void vi.stubEnv("CI", ""));
 afterEach(() => void vi.unstubAllEnvs());
 
 describe("the loader", () => {
-  it("stores the whole model as text, and hands on its problems", () => {
+  it("stores what the pages need as text, and hands on the problems", () => {
     const context = fakeContext();
     const run = runWith("dev");
     loadPages(context, run, read);
-    expect(JSON.parse(String(context.entries.get(ENTRY)?.data["json"]))).toEqual(JSON.parse(JSON.stringify(read())));
+    const { model, sources } = read();
+    // Astro puts the store into the files of a server. Names that are hidden have no business there.
+    expect(JSON.parse(String(context.entries.get(ENTRY)?.data["json"]))).toEqual(JSON.parse(JSON.stringify({ model: { ...model, suppressed: [], problems: [] }, sources })));
+    expect(run.loaded?.model.suppressed).toHaveLength(1);
     expect(run.loaded?.model.pages).toBe(demoModel.pages);
     expect(run.problems.all()).toEqual([problem("param-missing")]);
     expect(context.logger.lines).toEqual(["warn a.hpp:3: About param-missing (param-missing)", expect.stringMatching(/^info Read \d+ pages/)]);

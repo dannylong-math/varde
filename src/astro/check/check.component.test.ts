@@ -1,5 +1,6 @@
 // The check of finished pages, run on pages that the components really make.
 import { beforeAll, describe, expect, it } from "vitest";
+import { model as makeModel, page, symbol } from "../../../test/model/build.ts";
 import { demoModel } from "../../../test/model/index.ts";
 import { renderAll } from "../../../test/support/render.ts";
 import type { Model } from "../../core/model.ts";
@@ -36,9 +37,8 @@ it("works below a base, and with addresses that end in .html", async () => {
   const site = await renderAll(demoModel, "/docs", ".html");
   const run = (base: string, start: string) =>
     checkOutput({ model: demoModel, base, urls: createUrls(start, "/api", ".html"), html: site, files: [...site.keys(), ...OTHERS], fragments: null });
-  // The sidebar's link in `frame` has no base; all others do.
-  expect(new Set(run("/docs", "/docs").map(({ rule }) => rule))).toEqual(new Set(["invariant"]));
-  expect(run("/docs", "/docs").every(({ message }) => message.includes("links to /api/"))).toBe(true);
+  // The menu's link in `frame` has no base; all others do. It belongs to the site, and is reported once.
+  expect(run("/docs", "/docs").map(({ rule, message }) => `${rule} ${message}`)).toEqual(["unresolved-link The page /docs/api.html links to /api/, but there is no such page"]);
   expect(run("/", "/").length).toBeGreaterThan(50);
 });
 
@@ -56,6 +56,57 @@ it.each<[string, string, (html: string) => string, RegExp]>([
   const found = check(changed(path, change));
   expect(found.some((line) => message.test(line))).toBe(true);
   expect(found.every((line) => line.startsWith("invariant"))).toBe(true);
+});
+
+describe("a small library", () => {
+  const at: [string, number] = ["a.hpp", 1];
+  const lib = symbol({ id: "lib", kind: "namespace", name: "lib", signature: "namespace {lib|lib}", at });
+  const method = (id: string, name: string, signature: string) => symbol({ id, kind: "method", name, parent: "tree", signature, at });
+  const tree = symbol({ id: "tree", kind: "class", name: "Tree", qualifiedName: "lib::Tree", parent: "lib", signature: "class {Tree|tree}", at });
+  const members = [
+    method("a", "cut", "void {cut|a}()"), method("b", "cut", "void {cut|b}() const"),
+    method("c", "operator[]", "int {operator[]|c}(int <<i>>)"), method("d", "(enum)", "enum"),
+  ].map((one) => ({ ...one, qualifiedName: `lib::Tree::${one.name}` }));
+  const anchors: Record<string, [string, string]> = { a: ["cut-1e2", "cut"], b: ["cut-93e", "cut"], c: ["operator-index", "operator-index"], d: ["enum", "enum"] };
+  const small = makeModel({
+    symbols: [lib, tree, ...members],
+    pages: [
+      page({ kind: "namespace", path: "lib", title: "lib", symbol: "lib", children: ["lib/Tree"] }),
+      page({ kind: "class", path: "lib/Tree", title: "lib::Tree", symbol: "tree", sections: [
+        { anchor: "cut", title: "cut", symbols: ["a", "b"] }, { anchor: "operator-index", title: "operator[]", symbols: ["c"] }, { anchor: "enum", title: "(enum)", symbols: ["d"] },
+      ] }),
+    ],
+  });
+  for (const [id, [anchor, section]] of Object.entries(anchors)) small.placements[id] = { page: "lib/Tree", anchor, section };
+  const PAGE = "api/lib/Tree/index.html";
+
+  it("has every overload, also one whose declaration is the start of another", async () => {
+    const html = await renderAll(small);
+    expect(check(html, { model: small })).toEqual([]);
+    const text = html.get(PAGE) ?? "";
+    // The first declaration, but not the place for it.
+    const without = text.replace(/(id="cut-1e2".*?<code>).*?(<\/code>)/s, "$1$2");
+    expect(without).not.toBe(text);
+    expect(check(new Map(html).set(PAGE, without), { model: small })).toEqual([expect.stringContaining("does not show the declaration of lib::Tree::cut")]);
+  });
+
+  it("may have places, operators and unnamed enums that look like hidden names", async () => {
+    const hide = (...names: string[]) => names.map((qualifiedName, id) => ({ id: String(id), qualifiedName, kind: "method" as const, rule: "private" as const }));
+    const model: Model = { ...small, suppressed: hide("lib::detail::A::e", "lib::detail::A::e2", "lib::detail::A::index", "lib::detail::A::(enum)", "lib::detail::A::operator delete") };
+    const html = await renderAll(model);
+    expect(check(html, { model })).toEqual([]);
+    const named = new Map([...html].map(([path, one]) => [path, one.replace('<nav><a href="/api/">Overview', '<nav><a href="/api/">index')]));
+    // A site can call the API as it wants.
+    expect(check(named, { model })).toEqual([]);
+    const label = html.get(PAGE)?.replace(/<section /, '<section title="see big_secret" ') ?? "";
+    expect(check(new Map(html).set(PAGE, label), { model: { ...model, suppressed: hide("lib::detail::big_secret") } })).toEqual([expect.stringContaining("shows lib::detail::big_secret")]);
+  });
+
+  it("has its links in the one form that the server knows", async () => {
+    const html = await renderAll(small);
+    const short = html.get("api/index.html")?.replaceAll('href="/api/lib/Tree/"', 'href="/api/lib/Tree"') ?? "";
+    expect(check(new Map(html).set("api/index.html", short), { model: small })).toEqual([expect.stringContaining("links to /api/lib/Tree, but the address of that page is /api/lib/Tree/")]);
+  });
 });
 
 it("finds a page that is missing, and one that nothing links to", () => {
@@ -94,8 +145,12 @@ describe("names that are hidden", () => {
     // An ordinary word, unless it is somewhere that only names are.
     expect(add("<p>Hidden</p>")).toEqual([]);
     expect(add('<h2 class="varde-symbol__heading">Hidden</h2>')).toHaveLength(1);
-    const sidebar = check(changed(PR, (html) => html.replace("<nav>", '<nav><a href="/api/fugacity/">Hidden</a>')), { model });
-    expect(sidebar).toEqual([expect.stringContaining("shows fugacity::Hidden")]);
+    const menu = (link: string) => check(changed(PR, (html) => html.replace("<nav>", `<nav>${link}`)), { model });
+    expect(menu('<a href="/api/fugacity/">critical_</a>')).toEqual([expect.stringContaining("shows fugacity::PengRobinson::critical_")]);
+    expect(menu('<a href="#PengRobinson">Hidden</a>')).toContainEqual(expect.stringContaining("shows fugacity::Hidden"));
+    expect(menu('<a href="/api/fugacity/Hidden/">x</a>')).toContainEqual(expect.stringContaining("shows fugacity::Hidden"));
+    // The site may use the word for something else.
+    expect(menu('<a href="/api/fugacity/">Hidden</a>')).toEqual([]);
   });
 
   it("are found in the search index, which has all pages", () => {

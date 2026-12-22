@@ -304,6 +304,11 @@
     border-block-start: 1px solid var(--varde-color-line);
   }
 
+  /* A formula and the punctuation after it. The formula itself may go on on a new line: it has `<wbr>` for that. */
+  .varde-formula {
+    white-space: nowrap;
+  }
+
   .varde-code {
     background: var(--varde-color-code);
     padding: 0.85rem 1rem;

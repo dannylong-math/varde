@@ -136,12 +136,15 @@ function checkSymbols(address: string, scan: Scan, model: Model, key: string, id
   const text = compact(scan.content);
   const anchors = new Set(scan.ids);
   const visible = ids.flatMap((id) => model.symbols[id] ?? []);
-  // Overloads can have the same declaration but for what comes after it.
-  const signatures = visible.map((symbol) => compact(symbol.signature.map((token) => token.text).join("")));
   const isNamespace = model.pages[key]?.kind === "namespace";
-  return visible.flatMap((symbol, at) => {
-    const signature = signatures[at] ?? "";
-    const isLost = !(isNamespace && symbol.kind === "namespace") && text.split(signature).length - 1 < signatures.filter((one) => one === signature).length;
+  const isDeclared = ({ kind }: { kind: string }): boolean => !(isNamespace && kind === "namespace");
+  const signatureOf = (symbol: Model["symbols"][string]): string => compact(symbol.signature.map((token) => token.text).join(""));
+  const countIn = (all: string, part: string): number => (part === "" ? 0 : all.split(part).length - 1);
+  // Declarations can be the same, and `void f()` is also the start of `void f() const`: each counts.
+  const declared = visible.filter(isDeclared).map(signatureOf);
+  return visible.flatMap((symbol) => {
+    const signature = signatureOf(symbol);
+    const isLost = isDeclared(symbol) && countIn(text, signature) < declared.reduce((sum, one) => sum + countIn(one, signature), 0);
     const { anchor = null, section = null } = model.placements[symbol.id] ?? {};
     const lost = [anchor, section].filter((id) => id !== null && !anchors.has(id));
     return [
@@ -172,7 +175,9 @@ function checkLinks({ byAddress, known, scans, own, index, start, urls, guides, 
   const problems: Problem[] = [];
   const linked = new Set<string>();
   const api = index.replace(/(\/|\.html)$/, "");
-  const isApi = (path: string): boolean => path === index || path === api || path.startsWith(`${api}/`);
+  // Also without `base`, which is easy to forget in a page that is written by hand.
+  const roots = [...new Set([api, api.slice(start.length)])];
+  const isApi = (path: string): boolean => path === index || roots.some((root) => path === root || path.startsWith(`${root}/`));
   // Addresses in comments by where they lead, to tell mistakes of authors from our own. Summaries are on several pages.
   const written = new Map<string, { url: string; docs: Documentation }>();
   for (const [address, { docs: comments }] of own) {
@@ -185,6 +190,7 @@ function checkLinks({ byAddress, known, scans, own, index, start, urls, guides, 
   }
   const blamed = new Set<string>();
   const guidesByAddress = new Map(guides.map((guide) => [normal(urls.written(guide.address) as string), guide]));
+  const canonicals = new Map([...own].map(([address, { scan }]) => [scan, address]));
   for (const [file, scan] of scans) {
     const addresses = addressesOf(file, start).map(normal);
     const ownAddress = addresses.find((one) => own.has(one));
@@ -205,27 +211,39 @@ function checkLinks({ byAddress, known, scans, own, index, start, urls, guides, 
       const mention = inGuide.get(target.href);
       // Someone who forgets `base` leaves the site, but there is a page if it is added.
       const lacksBase = mention !== undefined && start !== "" && !path.startsWith(`${start}/`) && known.has(start + path);
-      const isChecked = mine !== undefined || isApi(path) || (mention !== undefined && (path.startsWith(`${start}/`) || path === start || lacksBase));
+      const isChecked = (mine && isOwn) || isApi(path) || (mention !== undefined && (path.startsWith(`${start}/`) || path === start || lacksBase));
       if (!isChecked || reported.has(target.href)) continue;
       if (!isApi(path) && (!mine || written.has(target.href)) && flexible.some((pattern) => pattern.test(path.slice(start.length) || "/"))) continue;
       // `#:~:text=` marks words on a page.
       const id = normal(target.hash.slice(1).replace(/:~:.*$/, ""));
       const page = byAddress.get(path);
       const isFound = known.has(path) && (id === "" || id === "top" || !page || page.ids.includes(id));
-      if (isFound) continue;
-      reported.add(target.href);
       const author = written.get(target.href);
+      const canonical = page && canonicals.get(page);
+      if (isFound) {
+        // Most servers forgive a slash too many or too few, but not all.
+        if (isOwn && !author && canonical !== undefined && path !== canonical) {
+          reported.add(target.href);
+          problems.push(mistake(`${address} links to ${url}, but the address of that page is ${canonical}`));
+        }
+        continue;
+      }
+      reported.add(target.href);
       const why = known.has(path) ? `there is no #${id} on that page` : "there is no such page";
       if (author) {
         if (blamed.has(target.href)) continue;
         blamed.add(target.href);
         const { file: header, line, column } = author.docs.range;
         problems.push({ rule: "unresolved-link", severity: "warning", message: `The link to ${author.url} leads nowhere: ${why}`, suggestion: "Addresses that start with / mean the root of the site, without `base`", file: header, line, column });
-      } else if (mine) problems.push(mistake(`${address} links to ${url}, but ${why}`));
+      } else if (mine && isOwn) problems.push(mistake(`${address} links to ${url}, but ${why}`));
       else if (mention) {
         const suggestion = lacksBase ? `Write ${start}${path}: the site is served from ${start}` : null;
         problems.push({ rule: "unresolved-link", severity: "warning", message: `The link to ${mention.url} leads nowhere: ${why}`, suggestion, file: guide?.file ?? null, line: mention.line, column: mention.column });
-      } else problems.push({ rule: "unresolved-link", severity: "warning", message: `The page ${address} links to ${url}, but ${why}`, suggestion: null, file: null, line: 0, column: 0 });
+      } else if (!blamed.has(target.href)) {
+        // The same menu can be on every page.
+        blamed.add(target.href);
+        problems.push({ rule: "unresolved-link", severity: "warning", message: `The page ${address} links to ${url}, but ${why}`, suggestion: path.startsWith(`${start}/`) ? null : `Links need the base of the site, as in ${start}${url}`, file: null, line: 0, column: 0 });
+      }
     }
   }
   for (const address of own.keys()) {
@@ -254,6 +272,8 @@ function checkHidden(model: Model, own: Pages["own"], fragments: Fragment[] | nu
   for (const { docs } of [...own.values()]) for (const one of docs) mention(said(one).text);
   const hidden = new Map<string, string>();
   for (const { qualifiedName } of model.suppressed) {
+    // Operators, and what has no name, such as `(enum)`, can't be told from others.
+    if (/(^|::)(operator(?!\w).*|\([^()]*\))$/.test(qualifiedName)) continue;
     const name = identifiersOf(qualifiedName).at(-1);
     if (name !== undefined && !names.has(name)) hidden.set(name, qualifiedName);
   }
@@ -266,14 +286,26 @@ function checkHidden(model: Model, own: Pages["own"], fragments: Fragment[] | nu
   };
   // In running text, only what can't be an ordinary word.
   const isCode = (text: string): string => identifiersOf(text).filter((name) => !/^\p{L}\p{Ll}*$/u.test(name)).join(" ");
-  const api = urls.page("").replace(/(\/|\.html)$/, "");
+  const index = urls.page("");
+  const api = index.replace(/(\/|\.html)$/, "");
   const isPart = (id: string): boolean => id.startsWith(partId(""));
+  // Anchors have other words than names: `operator-index`, and hashes. Those of visible symbols are known.
+  const anchors = new Set([
+    ...visible.flatMap(({ id }) => [model.placements[id]?.anchor, model.placements[id]?.section]),
+    ...[...own.values()].flatMap(({ docs }) => docs.flatMap((one) => said(one).anchors)),
+  ]);
+  const isKnown = (id: string): boolean => isPart(id) || anchors.has(id) || id === "_top";
   for (const [address, { scan }] of own) {
-    // The sidebar, the contents list and the lists of other pages, but not links to parts of a page.
-    const links = scan.links.filter(({ url, isOwn }) => !isOwn && (url.startsWith(`${api}/`) || (url.startsWith("#") && !isPart(url.slice(1)) && url !== "#_top")));
-    const paths = scan.links.filter(({ url }) => url.startsWith(`${api}/`)).map(({ url }) => normal(url.slice(api.length))).filter((url) => !url.includes(`#${partId("")}`));
-    find(address, [...scan.headings, ...links.map(({ text }) => text), ...paths, ...(scan.contentIds.filter((id) => !isPart(id)))], names);
-    find(address, [isCode(scan.content)], mentioned);
+    // The contents list, but not links to parts of a page. In the sidebar, labels can be those of the site: words.
+    const around = scan.links.filter(({ isOwn }) => !isOwn);
+    const contents = around.filter(({ url }) => url.startsWith("#") && !isPart(url.slice(1)) && url !== "#_top").map(({ text }) => text);
+    const menu = around.filter(({ url }) => url.startsWith(`${api}/`) && url !== index).map(({ text }) => isCode(text));
+    const paths = scan.links.filter(({ url }) => url.startsWith(`${api}/`)).flatMap(({ url }) => {
+      const [path = "", id = ""] = url.slice(api.length).split("#").map(normal);
+      return isKnown(id) ? [path] : [path, id];
+    });
+    find(address, [...scan.headings, ...contents, ...menu, ...paths, ...scan.contentIds.filter((id) => !isKnown(id))], names);
+    find(address, [isCode(scan.content), ...scan.labels.map(isCode)], mentioned);
   }
   const searchable = new Map(fragments?.map((fragment) => [normal(start + fragment.url).replace(/(index)?\.html$/, "").replace(/\/$/, ""), fragment]));
   for (const address of fragments ? own.keys() : []) {
@@ -282,7 +314,7 @@ function checkHidden(model: Model, own: Pages["own"], fragments: Fragment[] | nu
       problems.push(mistake(`The search index does not have ${address}`));
       continue;
     }
-    find(`The search index of ${address}`, [...fragment.anchors.map(({ id }) => id).filter((id) => !isPart(id) && id !== "_top"), fragment.meta["title"] ?? ""], names);
+    find(`The search index of ${address}`, [...fragment.anchors.map(({ id }) => id).filter((id) => !isKnown(id)), fragment.meta["title"] ?? ""], names);
     find(`The search index of ${address}`, [isCode(fragment.content)], mentioned);
   }
   return problems;

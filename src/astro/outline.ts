@@ -110,11 +110,17 @@ export function outline(model: Model, page: Page): PageGroup[] {
   if (page.kind !== "class") {
     const isIndex = page.kind === "topic" || page.kind === "namespace";
     if (!isIndex) return filled([group("defined-here", null, sections)]);
-    // A block of only variables, for example, is not a family.
-    const blocks = [...new Set(sections.flatMap(blocksOf))];
+    // A block of only variables, for example, is not a family. Of those with classes, only the description is missing.
+    const elsewhere = Object.values(model.symbols).flatMap((symbol) => {
+      const block = blockOf(model, symbol);
+      const own = model.pages[model.placements[symbol.id]?.page ?? ""];
+      return block && !block.isFamily && own && own !== page && blockPageOf(model, symbol) === page ? [{ block, own }] : [];
+    });
+    const blocks = [...new Set([...sections.flatMap(blocksOf), ...elsewhere.map(({ block }) => block)])];
+    const pagesIn = (block: NamedSection) => [...new Set(elsewhere.filter((one) => one.block === block).map(({ own }) => own))];
     return filled([
       group("defined-here", "Defined here", sections.filter((section) => blocksOf(section).length === 0)),
-      ...blocks.map((block) => group(`named-${slug(block.title)}`, block.title, sections.filter((section) => blocksOf(section)[0] === block), { named: block })),
+      ...blocks.map((block) => group(`named-${slug(block.title)}`, block.title, sections.filter((section) => blocksOf(section)[0] === block), { named: block, pages: pagesIn(block) })),
     ]);
   }
 
@@ -158,6 +164,19 @@ export function outline(model: Model, page: Page): PageGroup[] {
     });
     return [...plain, ...named];
   }));
+}
+
+const blockOf = (model: Model, { section }: Symbol): NamedSection | undefined => (section === null ? undefined : model.namedSections[section]);
+
+/**
+ * The page that describes the `@name` block of a symbol, if that is no family. A symbol with a page of its own has the
+ * block on the page of the class or namespace around it, and so do functions, whose pages show nothing else.
+ */
+export function blockPageOf(model: Model, symbol: Symbol): Page | undefined {
+  const page = model.pages[model.placements[symbol.id]?.page ?? ""];
+  if (!page || (page.symbol !== symbol.id && page.kind !== "function" && page.kind !== "family")) return page;
+  const outer = model.placements[symbol.parent ?? ""];
+  return outer ? model.pages[outer.page] : Object.values(model.pages).find(isGlobal);
 }
 
 /** The pages of the classes inside a class. */
@@ -228,11 +247,31 @@ const INDEX_LIMIT = 500;
 
 export const isGlobal = ({ kind, symbol }: Page) => kind === "namespace" && symbol === null;
 
+/** The topics that are in no other, and one of those that are only in each other, so that each can be found. */
+export function firstTopics(model: Model): Page[] {
+  const topics = Object.values(model.pages).filter(({ kind }) => kind === "topic");
+  const nested = new Set(topics.flatMap(({ children }) => children));
+  const reached = new Set<Page>();
+  const reach = (page: Page): void => {
+    if (page.kind !== "topic" || reached.has(page)) return;
+    reached.add(page);
+    childrenOf(model, page).forEach(reach);
+  };
+  const first = topics.filter(({ key }) => !nested.has(key));
+  first.forEach(reach);
+  for (const page of topics) {
+    if (reached.has(page)) continue;
+    first.push(page);
+    reach(page);
+  }
+  return first;
+}
+
 /** What is on the page that lists everything. Topics and namespaces inside others are on their pages. */
 export function fullIndex(model: Model): IndexPart[] {
   const pages = Object.values(model.pages);
-  const nested = new Set(pages.filter(({ kind }) => kind === "topic").flatMap(({ children }) => children));
-  const top = pages.filter(({ key, kind }) => kind !== "topic" || !nested.has(key));
+  const first = firstTopics(model);
+  const top = pages.filter((page) => page.kind !== "topic" || first.includes(page));
   // The global scope has only what is in no namespace, such as macros.
   top.sort((a, b) => Number(isGlobal(a)) - Number(isGlobal(b)));
   return byKind(top.length > INDEX_LIMIT ? top.filter(({ kind }) => kind === "topic" || kind === "namespace") : top);

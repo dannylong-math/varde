@@ -143,6 +143,11 @@ describe("links", () => {
   });
 });
 
+it("separates the direction of a parameter from its name, for the search and for screen readers", async () => {
+  const html = await render(Documentation, { docs: docs({ brief: "A.", params: [["quad", "The input.", undefined, "in"]] }, place("a.hpp", 1)), level: 2 });
+  expect(visible(html)).toMatch(/quad in\s/);
+});
+
 describe("formulas", () => {
   const wrong = docs({ brief: String.raw`Bad $\frac{1$.`, body: [equation(String.raw`\nope`)] }, place("a.hpp", 12));
 
@@ -150,6 +155,12 @@ describe("formulas", () => {
     const html = await render(Blocks, { blocks: [equation("x^2"), p("and $y$")], level: 2 });
     expect(count(html, /class="katex-display"/g)).toBe(1);
     expect(count(html, /<math /g)).toBe(2);
+  });
+
+  it("keeps punctuation after a formula with it, and the text as it was", async () => {
+    const html = await render(Inlines, { inlines: text("If $x$, $y$ (or $z$), then $\\frac{1$; no $v$ more") });
+    expect(visible(html.replace(/<math .*?<\/math>/gs, ""))).toBe(String.raw`If x, y (or z), then \frac{1; no v more`);
+    expect([...html.matchAll(/<span class="varde-formula">.*?<\/span>([^<>]+)<\/span>/gs)].map((match) => match[1])).toEqual([",", "),"]);
   });
 
   it("shows the source of a wrong formula and reports it with its place", async () => {

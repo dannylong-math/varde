@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { model as makeModel, page, symbol } from "../../test/model/build.ts";
+import { fullIndex } from "../astro/outline.ts";
 import { createUrls } from "../astro/urls.ts";
 import type { Page } from "../core/model.ts";
 import { placeSidebar } from "./place-sidebar.ts";
@@ -42,6 +43,19 @@ describe("the sidebar", () => {
     ]);
   });
 
+  it("lets the arguments of a specialisation go to a new line, but not a lone >", () => {
+    const special = { ...build([classPage("lib::Tree")], [], [cls("lib::Tree")]) };
+    const page = special.pages["lib/Tree"];
+    if (page) page.title = "lib::Tree<std::dynamic_extent, int>";
+    expect(show(apiSidebar(special))).toContain("    Tree<\u200bstd::\u200bdynamic_extent,\u200b int> > lib/Tree");
+  });
+
+  it("has topics that are in each other, although none is the first", () => {
+    const circle = build([topic("A", ["topics/B", "lib/Tree"]), topic("B", ["topics/A"]), classPage("lib::Tree")], [], [cls("lib::Tree")]);
+    expect(show(apiSidebar(circle)).slice(0, 7)).toEqual(["- API reference", "  Overview > ", "  + A", "    Overview > topics/A", "    B > topics/B", "    Tree > lib/Tree", "  lib > lib"]);
+    expect(fullIndex(circle)[0]?.pages.map(({ title }) => title)).toEqual(["A"]);
+  });
+
   it("leaves out functions, and then everything but topics and namespaces, when it gets too long", () => {
     expect(show(apiSidebar(model, 12)).filter((line) => line.includes("f1"))).toEqual([]);
     expect(show(apiSidebar(model, 12))).toContain("    Tree > lib/Tree");
@@ -61,8 +75,12 @@ describe("its place", () => {
     expect(nested[0]).toMatchObject({ entries: [{ type: "group", label: "C++" }] });
   });
 
+  it("does not mind addresses that can't be decoded, as in a link to another site", () => {
+    expect(place([link("Other", "https://example.org/100%")], "/docs/").map(({ label }) => label)).toEqual(["Other", "API reference"]);
+  });
+
   it("marks the page that is open, however its address is written", () => {
-    for (const path of ["/docs/api/lib/Tree/", "/docs/api/lib/Tree", "/docs/api/lib/Tree.html", "/docs/api/lib/Tree/index.html"]) {
+    for (const path of ["/docs/api/lib/Tree/", "/docs/api/lib/Tree", "/docs/api/lib/Tree.html", "/docs/api/lib/Tree.html/", "/docs/api/lib/Tree/index.html"]) {
       const marked = JSON.stringify(place([], path)).match(/"label":"[^"]*","href":"[^"]*","isCurrent":true/g);
       expect(marked).toEqual(['"label":"Tree","href":"/docs/api/lib/Tree/","isCurrent":true']);
     }
