@@ -29,7 +29,7 @@ page class f/A "f::A"
   #out out
     = method f::A::out(int) @35
       : Outside.
-      param m: A number.
+      param n: A number.
   #get get
     = method f::A::get() const @30
       : In the class.

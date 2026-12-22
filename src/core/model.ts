@@ -122,11 +122,11 @@ export interface Symbol {
   docs: Documentation | null;
   /** The declaration that carries the documentation, or else the definition. */
   location: SourceRange;
-  /** For classes and enums, of the header with the definition. */
+  /** For classes and enums, of the header with the definition. For others, of the one with the declaration. */
   include: string | null;
   /** Ids of Doxygen groups that contain it. */
   groups: string[];
-  /** Id of the `@name` section that contains it. */
+  /** Id of the `@name` section that contains it. Null for a block in a hidden class. */
   section: string | null;
   isFriend: boolean;
   isAnonymous: boolean;
@@ -142,7 +142,7 @@ export interface Group {
   location: SourceRange;
 }
 
-/** An `@name` block. */
+/** An `@name` block. Those in hidden classes and namespaces are left out. */
 export interface NamedSection {
   id: string;
   title: string;

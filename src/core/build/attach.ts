@@ -8,8 +8,9 @@
 import type { Problem, RuleName } from "../model.ts";
 import type { Param, RawDecl, Requirement, SourceRange, SymbolKind, TemplateParam } from "../raw.ts";
 import type { DocsEntry, ParsedComment } from "../comments/parse.ts";
-import type { DocComment, Position } from "../comments/scan.ts";
+import { countWhere, type DocComment, type Position } from "../comments/scan.ts";
 import { hasDocs } from "./entities.ts";
+import { push } from "./tree.ts";
 import type { SourceText } from "./source.ts";
 
 /** One comment, or a part of it, about something. */
@@ -20,6 +21,8 @@ export interface Part {
   scope: RawDecl | null;
   /** Set when it documents a parameter, by standing next to it. */
   param?: { name: string; isTemplate: boolean };
+  /** Other ways to write the names of parameters, for comments of another declaration than the one that is shown. */
+  names?: { params: ReadonlyMap<string, string>; tparams: ReadonlyMap<string, string> };
 }
 
 export interface GroupDraft {
@@ -97,11 +100,43 @@ export function attachComments(files: readonly AnnotatedFile[]): Attachments {
   return result;
 }
 
+/** Finds the innermost of some ranges that are in the order of their starts, without looking at all of them. */
+class Nesting<T extends { range: SourceRange }> {
+  readonly #items: readonly T[];
+  /** For each item, the last one before it that ends at the same place or later; -1 if there is none. */
+  readonly #outer: number[] = [];
+
+  constructor(items: readonly T[]) {
+    this.#items = items;
+    for (const [i, { range }] of items.entries()) {
+      let outer = i - 1;
+      while (outer >= 0 && (items[outer] as T).range.end < range.end) outer = this.#outer[outer] as number;
+      this.#outer.push(outer);
+    }
+  }
+
+  around(offset: number, except?: SourceRange): T | undefined {
+    let i = countWhere(this.#items, ({ range }) => range.start < offset) - 1;
+    while (i >= 0) {
+      const item = this.#items[i] as T;
+      if (offset < item.range.end && item.range !== except) return item;
+      i = this.#outer[i] as number;
+    }
+    return undefined;
+  }
+}
+
 class FileAttacher {
   readonly #file: AnnotatedFile;
   readonly #all: readonly AnnotatedFile[];
   readonly #result: Attachments;
-  readonly #scopes: RawDecl[];
+  readonly #scopes: Nesting<RawDecl>;
+  readonly #decls: Nesting<RawDecl>;
+  /** In the order of the file. */
+  readonly #macros: RawDecl[];
+  /** All others, by where they start, and in the order of their ends. */
+  readonly #byStart = new Map<number, RawDecl[]>();
+  readonly #byEnd: RawDecl[];
   readonly #blocks: Block[] = [];
   /** The blocks that are still open. */
   #open: Block[] = [];
@@ -110,7 +145,12 @@ class FileAttacher {
     this.#file = file;
     this.#all = all;
     this.#result = result;
-    this.#scopes = file.decls.filter(({ kind }) => SCOPES.has(kind));
+    this.#scopes = new Nesting(file.decls.filter(({ kind }) => SCOPES.has(kind)));
+    this.#decls = new Nesting(file.decls);
+    this.#macros = file.decls.filter(({ kind }) => kind === "macro");
+    const others = file.decls.filter(({ kind }) => kind !== "macro");
+    for (const decl of others) push(this.#byStart, decl.range.start, decl);
+    this.#byEnd = others.toSorted((a, b) => a.range.end - b.range.end);
   }
 
   attach(): void {
@@ -242,7 +282,7 @@ class FileAttacher {
   }
 
   #scopeAt(offset: number, except?: RawDecl): RawDecl | null {
-    return this.#scopes.findLast(({ range }) => range.start < offset && offset < range.end && range !== except?.range) ?? null;
+    return this.#scopes.around(offset, except?.range) ?? null;
   }
 
   // -------------------------------------------------------------- targets
@@ -270,10 +310,9 @@ class FileAttacher {
    */
   #isAboutFile(part: Part): boolean {
     const { trailing, range } = part.comment;
-    const { source, decls } = this.#file;
+    const { source } = this.#file;
     if (part.comment !== source.comments[0] || trailing || !hasDocs(part) || source.previousCode(range.start) > 0) return false;
-    const macro = decls.find((decl) => decl.kind === "macro" && decl.range.start >= range.end);
-    const next = Math.min(source.nextCode(range.end), macro?.range.start ?? Infinity);
+    const next = Math.min(source.nextCode(range.end), this.#macroAfter(range.end)?.range.start ?? Infinity);
     if (source.comments.some((other) => other.range.start >= range.end && other.range.start < next)) return true;
     return /^[ \t]*#[ \t]*include\b/m.test(source.uncommented.slice(range.end, next));
   }
@@ -286,18 +325,26 @@ class FileAttacher {
     else this.#problem("orphan-comment", target.orphan, target.suggestion, startOfEntry(entry));
   }
 
+  /** The next macro. The comment that opens a file stands before its include guard, and is not about that. */
+  #macroAfter(offset: number): RawDecl | undefined {
+    const { guard } = this.#file.source;
+    const isGuard = ({ range }: RawDecl): boolean => guard !== null && guard.start <= range.start && range.start < guard.end;
+    const index = countWhere(this.#macros, ({ range }) => range.start < offset);
+    return this.#macros[index] && isGuard(this.#macros[index]) ? this.#macros[index + 1] : this.#macros[index];
+  }
+
   /** What starts after a comment. */
   #after({ start, end }: SourceRange): Target {
-    const { source, decls } = this.#file;
+    const { source } = this.#file;
     let next = source.nextCode(end);
     const access = /(?:(?:public|protected|private)\s*:(?!:)\s*)+/y;
     access.lastIndex = next;
     if (access.test(source.code)) next = source.nextCode(access.lastIndex);
-    const around = this.#around(start);
+    const around = this.#decls.around(start);
 
-    const macro = decls.find((decl) => decl.kind === "macro" && decl.range.start >= end);
+    const macro = this.#macroAfter(end);
     if (macro && macro.range.start < next) return { decl: macro };
-    const decl = choose(decls.filter((candidate) => candidate.range.start === next && candidate.kind !== "macro"));
+    const decl = choose(this.#byStart.get(next) ?? []);
     if (decl) return { decl };
     const nearby = around && this.#inside(around, start, ({ range }) => range.start === next);
     return nearby ?? {
@@ -308,26 +355,22 @@ class FileAttacher {
 
   /** What ends before a comment. */
   #before({ start }: SourceRange): Target {
-    const { source, decls } = this.#file;
+    const { source } = this.#file;
     const previous = source.previousCode(start);
     const isBetween = (from: number, pattern: RegExp): boolean => from <= start && pattern.test(source.code.slice(from, start));
-    const ended = decls.filter(({ kind, range }) => kind !== "macro" && range.end <= previous && isBetween(range.end, /^[\s;,]*$/));
-    // Of several, the last one: in `struct { int x; } point;`, that is not the class.
-    const decl = ended.at(-1);
-    const macro = decls.findLast((candidate) => candidate.kind === "macro" && candidate.range.end <= start);
+    const first = source.previousCode(start, /[\s;,]/);
+    const ended = this.#byEnd.slice(countWhere(this.#byEnd, ({ range }) => range.end < first), countWhere(this.#byEnd, ({ range }) => range.end <= previous));
+    // Of several, the one that starts last: in `struct { int x; } point;`, that is not the class.
+    const decl = ended.toSorted((a, b) => a.range.start - b.range.start).at(-1);
+    const macro = this.#macros[countWhere(this.#macros, ({ range }) => range.end <= start) - 1];
     if (macro && macro.range.end > previous && macro.range.endLine === source.position(start).line) return { decl: macro };
     if (decl) return { decl };
-    const around = this.#around(start);
+    const around = this.#decls.around(start);
     const nearby = around && this.#inside(around, start, ({ range }) => isBetween(range.end, /^[\s,;]*$/));
     return nearby ?? {
       orphan: "There is no declaration before this comment that it can document",
       suggestion: "Remove the < to document what follows, or write an ordinary comment with //",
     };
-  }
-
-  /** The innermost declaration around a place. */
-  #around(offset: number): RawDecl | undefined {
-    return this.#file.decls.findLast(({ range }) => range.start < offset && offset < range.end);
   }
 
   /** For a comment within a declaration: a parameter or a requirement, or else the declaration itself. */
@@ -358,9 +401,7 @@ class FileAttacher {
 
 const startOfEntry = ({ range }: DocsEntry): { line: number; column: number } => range;
 
-function add<K>(map: Map<K, Part[]>, key: K, part: Part): void {
-  map.set(key, [...(map.get(key) ?? []), part]);
-}
+const add = <K>(map: Map<K, Part[]>, key: K, part: Part): void => push(map, key, part);
 
 const sortBy = <T>(items: readonly T[], rank: (item: T) => number): T[] => items.toSorted((a, b) => rank(a) - rank(b));
 
@@ -393,10 +434,11 @@ function isInBrackets(code: string): boolean {
 
 /** For `typedef struct { ... } A;`: the class, which has the same name as the alias. */
 export function redirectTypedefs(decls: readonly RawDecl[], attached: Map<RawDecl, Part[]>): void {
+  const tags = new Map<string, RawDecl[]>();
+  for (const decl of decls) if (TAGS.has(decl.kind)) push(tags, decl.qualifiedName, decl);
   for (const [alias, parts] of [...attached]) {
     if (alias.kind !== "type-alias") continue;
-    const own = decls.find(({ kind, qualifiedName, range }) =>
-      TAGS.has(kind) && qualifiedName === alias.qualifiedName && range.file === alias.range.file &&
+    const own = tags.get(alias.qualifiedName)?.find(({ range }) => range.file === alias.range.file &&
       alias.range.start < range.start && range.end <= alias.range.end);
     if (!own) continue;
     attached.delete(alias);

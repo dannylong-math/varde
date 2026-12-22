@@ -6,6 +6,7 @@
  */
 import type { Placement, SymbolRef } from "../model.ts";
 import { type Entity, isCallable, isClass, squeeze, textOf } from "./entities.ts";
+import { push } from "./tree.ts";
 
 /** One part of a name such as `a::Box<int>::get`. */
 interface Part {
@@ -94,6 +95,8 @@ export class Lookup {
   readonly #placements: ReadonlyMap<string, Placement>;
   /** Those in the global scope. */
   readonly #top: Entity[];
+  /** What is in each scope, by name. Made when it is first needed. */
+  readonly #names = new Map<Entity | null, Map<string, Entity[]>>();
 
   constructor(entities: ReadonlyMap<string, Entity>, placements: ReadonlyMap<string, Placement>) {
     this.#entities = entities;
@@ -159,7 +162,7 @@ export class Lookup {
   /** Members with this name, in the class itself or else in its base classes. The name of a class is a member of it. */
   #members(scope: Entity | null, name: string, seen = new Set<Entity>()): Entity[] {
     if (scope) seen.add(scope);
-    const own = this.#direct(scope).filter(({ main }) => squeeze(main.name) === name);
+    const own = this.#namesIn(scope).get(name) ?? [];
     if (own.length > 0 || !scope) return own;
     if (isClass(scope.main.kind) && scope.main.name === name) return [scope];
     return scope.main.bases.flatMap(({ target }) => {
@@ -168,9 +171,22 @@ export class Lookup {
     });
   }
 
+  #namesIn(scope: Entity | null): ReadonlyMap<string, Entity[]> {
+    const known = this.#names.get(scope);
+    if (known) return known;
+    const names = new Map<string, Entity[]>();
+    for (const entity of this.#direct(scope)) push(names, squeeze(entity.main.name), entity);
+    this.#names.set(scope, names);
+    return names;
+  }
+
   /** What is in a scope, also through anonymous classes, unscoped enums and inline namespaces. */
   #direct(scope: Entity | null): Entity[] {
-    return (scope ? scope.children : this.#top).flatMap((child) => (isTransparent(child) ? [child, ...this.#direct(child)] : [child]));
+    const all = scope ? scope.children : this.#top;
+    // In `struct { int x; } point;`, only `point.x` means something.
+    const isType = ({ main: { kind, isAnonymous, range } }: Entity): boolean => isAnonymous && isClass(kind) && all.some(({ main }) =>
+      !main.isAnonymous && main.range.file === range.file && main.range.start <= range.start && range.end <= main.range.end);
+    return all.flatMap((child) => (isTransparent(child) && !isType(child) ? [child, ...this.#direct(child)] : [child]));
   }
 }
 

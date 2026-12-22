@@ -39,8 +39,8 @@ The names in the last column are folders in `test/fixtures`.
 | Doxygen leaves out classes, enums and functions that are only declared, or for which it can't read the declaration. Clang can | 4 | `attach-orphans`, `classes`, `enums`, `friends` |
 | Doxygen makes this up. It is not in the header, or is a second mention of something else | 14 | `declarators`, `enums`, `file-comments`, `friends`, `ignored`, `inheritance`, `namespaces`, `out-of-class`, `redeclared`, `structured-bindings` |
 | Doxygen copies the members of a class template into its specialisations | 7 | `class-specializations`, `link-clashes` |
-| Doxygen misreads the code, where Clang does not | 40 | `aliases`, `attributes`, `class-specializations`, `conditional`, `constraints`, `functions`, `special-members`, `templates`, `unusual`, `unusual-parts`, `variable-templates` |
-| Doxygen reads a macro as code without knowing what it stands for. Clang expands it | 67 | `generated`, `generated-members`, `macro-parts` |
+| Doxygen misreads the code, where Clang does not | 45 | `aliases`, `attributes`, `class-specializations`, `constraints`, `functions`, `macro-parts`, `special-members`, `templates`, `unusual`, `unusual-parts`, `variable-templates` |
+| Doxygen reads a macro as code without knowing what it stands for. Clang expands it | 59 | `generated`, `generated-members`, `macro-parts` |
 | Both say the same in another form | 22 | `inheritance`, `macro-parts`, `macros`, `members`, `packs`, `unusual-parts` |
 | Doxygen gives a comment in a concept to the code after it, also with `///<`, and also when only `}` follows. We follow the usual rules | 3 | `concept-docs`, `concepts` |
 | Defined outside its class, where Doxygen forgets that it is private | 1 | `classes` |
@@ -48,7 +48,7 @@ The names in the last column are folders in `test/fixtures`.
 | Doxygen drops the leading `::` of a name, and a paragraph's end after `\anchor` | 3 | `link-explicit`, `link-scopes` |
 | Two comments are about one file. We put the one in the file itself first; Doxygen takes them in the order of reading | 2 | `file-comments` |
 | The comment opens the file, and an `#include` or another comment stands between it and the first declaration. We take it to be about the file, even without `@file`; Doxygen takes it for the declaration | 5 | `file-openings` |
-| The declaration and the definition name the parameter differently. We take the names from the one with the documentation | 1 | `redeclared-docs` |
+| The declaration and the definition name the parameter differently. We use the names of the declaration that is shown, also in the documentation | 3 | `redeclared-docs` |
 
 ## What varde reports about Fugacity
 

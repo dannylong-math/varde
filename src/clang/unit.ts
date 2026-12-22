@@ -28,8 +28,8 @@ export interface UnitResult {
   unhandled: UnhandledKind[];
   /** By path. */
   skipped: Map<string, Span[]>;
-  /** Whether a header was read more than once, because it has no include guard. */
-  isRepeated: boolean;
+  /** Paths of the headers that were read more than once, because they have no include guard. */
+  repeated: Set<string>;
 }
 
 /** A declaration that libclang listed. */
@@ -90,7 +90,7 @@ class UnitReader {
   /** How often each USR was used for a macro, and the ids by place. */
   readonly #macroCounts = new Map<string, number>();
   readonly #macroIds = new Map<string, string>();
-  #isRepeated = false;
+  readonly #repeated = new Set<string>();
 
   constructor(unit: TranslationUnit, request: UnitRequest) {
     this.#unit = unit;
@@ -125,7 +125,7 @@ class UnitReader {
       decls: [...found.map((entry) => this.#declaration(entry)), ...macroDecls],
       unhandled: this.#unhandled,
       skipped,
-      isRepeated: this.#isRepeated,
+      repeated: this.#repeated,
     };
   }
 
@@ -214,7 +214,7 @@ class UnitReader {
     }
     // Without the USR, because Clang takes the name away from something that it has seen before and can't have twice.
     const spot = `${place} ${kind}`;
-    if (index === expansion && kind !== "UnexposedDecl" && this.#spots.has(spot)) this.#isRepeated = true;
+    if (index === expansion && kind !== "UnexposedDecl" && this.#spots.has(spot)) this.#repeated.add(facts.source.path);
     this.#spots.add(spot);
     // With it, because a header can be included in two namespaces.
     const key = `${spot} ${unit.usr(cursor)}`;

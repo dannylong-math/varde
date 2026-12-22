@@ -3,7 +3,7 @@
  *
  * - **Which one counts:** for classes and enums, the definition. For anything else, one that stands in its own class
  *   or namespace, rather than a friend or an out-of-class definition; among those, the first with documentation.
- *   Default values that only another declaration has are added.
+ *   Default values and names of parameters that only another declaration has are added.
  * - **Documentation:** the comments of all declarations are joined, those in the own class or namespace first. See
  *   `Documents` in `documents.ts`.
  */
@@ -11,6 +11,7 @@ import type { Suppressed, SuppressionRule } from "../model.ts";
 import type { ResolvedOptions } from "../options.ts";
 import type { RawDecl, RawProgram, SourceRange, SymbolKind, Token } from "../raw.ts";
 import type { Attachments, Membership, Part } from "./attach.ts";
+import { push } from "./tree.ts";
 
 export interface Entity {
   id: string;
@@ -23,6 +24,8 @@ export interface Entity {
   /** `@internal`, without anything before it. */
   isInternal: boolean;
   location: SourceRange;
+  /** The declaration whose header people should include. */
+  included: RawDecl;
   groups: Membership["groups"];
   section: string | null;
   children: Entity[];
@@ -30,7 +33,11 @@ export interface Entity {
   params: Set<string>;
   /** Names of its template parameters. */
   tparams: Set<string>;
+  /** From all those names to the ones that are shown. */
+  names: Names;
 }
+
+export type Names = NonNullable<Part["names"]>;
 
 const TAGS: ReadonlySet<SymbolKind> = new Set(["class", "struct", "union", "enum"]);
 const CLASSES: ReadonlySet<SymbolKind> = new Set(["class", "struct", "union"]);
@@ -54,7 +61,7 @@ export const squeeze = (code: string): string => code.replace(/\s+/g, " ").trim(
 /** In the order of the program. */
 export function mergeDeclarations(program: RawProgram, attached: Attachments): Map<string, Entity> {
   const byId = new Map<string, RawDecl[]>();
-  for (const decl of program.decls) byId.set(decl.id, [...(byId.get(decl.id) ?? []), decl]);
+  for (const decl of program.decls) push(byId, decl.id, decl);
   const entities = new Map<string, Entity>();
   for (const [id, decls] of byId) entities.set(id, merge(id, decls, attached));
   for (const entity of entities.values()) entities.get(entity.main.parent ?? "")?.children.push(entity);
@@ -73,26 +80,55 @@ function merge(id: string, written: readonly RawDecl[], attached: Attachments): 
   const main = withDefaults(shown ?? first, decls);
 
   const named = first.kind === "namespace" ? (attached.namespaces.get(first.qualifiedName) ?? []) : [];
-  const parts = [...decls.flatMap(partsOf), ...named];
+  const parts = [...decls.flatMap((decl) => partsOf(decl).map((part) => ({ ...part, names: namesIn([decl], main) }))), ...named];
   const own = parts.flatMap(({ entry }) => entry.groups.map(({ id: group, ...position }) => ({ id: group, position, file: entry.range.file })));
   const isDocumented = parts.some(hasDocs);
+  // One comment is enough to hide something, whatever others say. But a namespace is not hidden by a comment about
+  // the part of it that is in one header.
+  const hides = (part: Part): boolean => part.entry.internal !== null && !part.param && !hasDocs(part);
   return {
     id, decls, main, parts, isDocumented,
-    isInternal: !isDocumented && parts.some(({ entry }) => entry.internal !== null),
+    isInternal: parts.some(hides) && !(first.kind === "namespace" && isDocumented),
     location: (documented ?? definition ?? main).range,
+    // A definition with `inline` may be in a header of its own, which the one with the declaration includes.
+    included: (isTag(first.kind) ? definition : decls.find((decl) => rank(decl) === rank(first) && !decl.isDefinition)) ?? first,
     groups: own.length > 0 ? own : decls.flatMap((decl) => membershipOf(decl).groups),
     section: decls.map((decl) => membershipOf(decl).section).find((section) => section !== null) ?? null,
     children: [],
     params: new Set(decls.flatMap(({ params }) => params.flatMap(({ name }) => name ?? []))),
     tparams: new Set(decls.flatMap(({ templateParams }) => templateParams.flatMap(({ name }) => name ?? []))),
+    names: namesIn([main, ...decls], main),
   };
 }
 
-/** A default value may be written in only one of the declarations. */
+/** From the names in some declarations to those in the one that is shown. A pack can also be written with its dots. */
+function namesIn(decls: readonly RawDecl[], main: RawDecl): Names {
+  const collect = (get: (decl: RawDecl) => { name: string | null; isPack: boolean }[]): Map<string, string> => {
+    const names = new Map<string, string>();
+    const shown = get(main);
+    for (const decl of decls) {
+      for (const [i, { name, isPack }] of get(decl).entries()) {
+        if (name === null) continue;
+        const own = shown[i]?.name ?? name;
+        for (const written of isPack ? [name, `${name}...`] : [name]) if (!names.has(written)) names.set(written, own);
+      }
+    }
+    return names;
+  };
+  return {
+    params: collect(({ params }) => params.map(({ name, type }) => ({ name, isPack: textOf(type).endsWith("...") }))),
+    tparams: collect(({ templateParams }) => templateParams),
+  };
+}
+
+/** A default value or a name may be written in only one of the declarations. */
 function withDefaults(main: RawDecl, decls: readonly RawDecl[]): RawDecl {
-  const params = main.params.map((param, i) => ({ ...param, default: param.default ?? find(decls, (decl) => decl.params[i]?.default) }));
+  const params = main.params.map((param, i) => ({
+    ...param, name: param.name ?? find(decls, (decl) => decl.params[i]?.name), default: param.default ?? find(decls, (decl) => decl.params[i]?.default),
+  }));
   const templateParams = main.templateParams.map((param, i) => ({
-    ...param, default: param.default ?? find(decls, (decl) => decl.templateParams[i]?.default),
+    ...param, name: param.name ?? find(decls, (decl) => decl.templateParams[i]?.name),
+    default: param.default ?? find(decls, (decl) => decl.templateParams[i]?.default),
   }));
   return { ...main, params, templateParams };
 }
@@ -138,6 +174,7 @@ export function suppress(entities: ReadonlyMap<string, Entity>, { namespaces, in
     entity.children.forEach(decide);
   };
   for (const entity of entities.values()) if (!entities.has(entity.main.parent ?? "")) decide(entity);
+  hideVersions(entities, rules);
 
   if (!include.undocumented) {
     // Children first: a class stays when something in it is documented, and an enum keeps all its enumerators.
@@ -164,6 +201,28 @@ export function suppress(entities: ReadonlyMap<string, Entity>, { namespaces, in
     top.forEach(hideRest);
   }
   return rules;
+}
+
+/** Hides the specialisations and guides of hidden templates, which have the same name but another parent. */
+function hideVersions(entities: ReadonlyMap<string, Entity>, rules: Map<string, SuppressionRule>): void {
+  const templates = new Map([...entities.values()].flatMap(({ id, main }) => (isClass(main.kind) && main.specializationArgs === null ? [[main.qualifiedName, id]] : [])));
+  const versions = [...entities.values()].flatMap((entity) => {
+    const { kind, specializationOf, qualifiedName } = entity.main;
+    const template = kind === "deduction-guide" ? templates.get(qualifiedName) : specializationOf;
+    return template ? [{ entity, template }] : [];
+  });
+  const hide = ({ id, children }: Entity): void => {
+    if (!rules.has(id)) rules.set(id, "hidden-parent");
+    children.forEach(hide);
+  };
+  // Hiding one can hide the template of another, so go on until nothing changes.
+  for (let count = -1; count !== rules.size;) {
+    count = rules.size;
+    for (const { entity, template } of versions) {
+      const rule = rules.get(template);
+      if (rule !== undefined && rule !== "outside-namespaces" && !rules.has(entity.id)) hide(entity);
+    }
+  }
 }
 
 export function listSuppressed(entities: ReadonlyMap<string, Entity>, rules: ReadonlyMap<string, SuppressionRule>): Suppressed[] {

@@ -82,7 +82,7 @@ export function checkParams(entity: Entity, docs: Documentation | null, sources:
   });
 }
 
-function checkNames(entity: Entity, { entry }: Part, sources: ReadonlyMap<string, SourceText>, report: Report): void {
+function checkNames(entity: Entity, { entry, names: own }: Part, sources: ReadonlyMap<string, SourceText>, report: Report): void {
   if (!entry.docs) return;
   const { docs } = entry;
   const { kind, qualifiedName, params } = entity.main;
@@ -90,15 +90,15 @@ function checkNames(entity: Entity, { entry }: Part, sources: ReadonlyMap<string
   // A variable or an alias may stand for a function, whose parameters are only in its type.
   const hasParams = isCallable(kind) || isTag(kind) || kind === "concept" || kind === "namespace";
   const roles = [
-    { list: hasParams ? docs.params : [], names: entity.params, what: "parameter" },
-    { list: docs.tparams, names: entity.tparams, what: "template parameter" },
+    { list: hasParams ? docs.params : [], names: entity.params, shown: own?.params, what: "parameter" },
+    { list: docs.tparams, names: entity.tparams, shown: own?.tparams, what: "template parameter" },
   ];
-  for (const { list, names, what } of roles) {
+  for (const { list, names, shown, what } of roles) {
     const described = list.flatMap((param) => param.names);
     const left = [...names].filter((name) => !described.includes(name));
     for (const { names: written, line } of list) {
       for (const name of written) {
-        if (names.has(name) || (name === "..." && isVariadic)) continue;
+        if (names.has(name) || shown?.has(name) || (name === "..." && isVariadic)) continue;
         const { file } = docs.range;
         const source = sources.get(file) as SourceText;
         const position = source.find({ ...docs.range, start: source.startOfLine(line) }, name);

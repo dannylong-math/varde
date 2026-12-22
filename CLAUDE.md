@@ -28,6 +28,8 @@ Node can strip, and import with `.ts` extensions.
 - `src/core` is pure: no Astro, no libclang, no files, clock, network or environment. Its Markdown parser, Sätteri, is
   native code: only `src/core/comments/markdown.ts` imports it, and `src/index.ts` must not load that file. Keep its
   version equal to the one Astro uses (`test/repo/satteri.test.ts`).
+- `src/load` reads a project from disk and joins the two: it calls `src/clang`, then `src/core`, and reads the files for
+  `@snippet`. The command line and Astro start there. It imports no Astro.
 - Nothing in `src` imports from `test`.
 - All Starlight code is in `src/starlight`.
 - The product must run on Node: no Bun-only APIs such as `Bun.file`.
