@@ -1,5 +1,9 @@
+import { getViteConfig } from "astro/config";
 import { configDefaults, defineConfig } from "vitest/config";
+import { themePlugin } from "./src/astro/index.ts";
 
+// Tests that render components to HTML, which only Astro's Vite plugins can read.
+const components = ["src/**/*.component.test.ts"];
 const real = ["src/**/*.real.test.ts", "test/**/*.real.test.ts"];
 
 export default defineConfig({
@@ -12,9 +16,13 @@ export default defineConfig({
         test: {
           name: "unit",
           include: ["src/**/*.test.ts", "test/**/*.test.ts"],
-          exclude: [...configDefaults.exclude, ...real, "test/browser/**"],
+          exclude: [...configDefaults.exclude, ...real, ...components, "test/browser/**"],
         },
       },
+      getViteConfig(
+        { test: { name: "components", include: components, pool: "forks" }, plugins: [themePlugin([])] },
+        { configFile: false, logLevel: "error" },
+      ),
       // Tests that need libclang, Doxygen or Fugacity.
       { extends: true, test: { name: "real", include: real, testTimeout: 60_000 } },
     ],
