@@ -91,6 +91,12 @@ it("says why git fails, and then has no links, which could be wrong", () => {
     expect(urls).toEqual({});
     expect(problem).toMatch(/no links to the source, because git fails in .*lib: .*repo version/);
   }
+});
+
+// Bun looks for programs in the `PATH` that it was started with, so a test can't hide git from it.
+it.skipIf(process.versions["bun"] !== undefined)("says so when git is not installed", () => {
+  const lib = join(root, "lib");
+  git(lib, "init", "--quiet");
   const { PATH } = process.env;
   process.env["PATH"] = "";
   try {
