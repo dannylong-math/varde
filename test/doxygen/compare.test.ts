@@ -14,14 +14,14 @@ function everything(): Model {
     [
       symbol({ id: "ns", kind: "namespace", name: "n" }),
       symbol({ id: "concept", kind: "concept", name: "C", qualifiedName: "n::C", parent: "ns",
-        requirements: [{ tokens: [], docs: docs({ brief: [text("Required.")] }) }] }),
+        requirements: [{ tokens: code("typename T"), docs: docs({ brief: [text("Required.")] }) }] }),
       symbol({ id: "class", kind: "class", name: "A", qualifiedName: "n::A", parent: "ns",
         bases: [{ access: "public", isVirtual: false, type: code("B < T >"), target: null }] }),
       symbol({ id: "method", kind: "method", name: "m", qualifiedName: "n::A::m", parent: "class",
         signature: code("void m ( ) const") }),
       symbol({
         id: "f", kind: "function", name: "f", qualifiedName: "n::f", parent: "ns", groups: ["g"], section: "s",
-        params: [param("x", "int"), param("y", "double")],
+        params: [param("x", "int"), { ...param("y", "double"), default: code("1") }],
         templateParams: [{
           kind: "type", name: "T", introducer: [{ kind: "symbol", text: "C", target: "concept" }], isPack: false,
           default: null, range: at(1),
@@ -77,7 +77,7 @@ const F = "n::f(int, double)";
 const FAULTS: [string, (target: Model) => void, string[]][] = [
   ["a missing overload", (m) => { delete m.symbols["f2"]; }, ["n::f(int): exists"]],
   ["a missing class", (m) => { delete m.symbols["class"]; get(m, "method").parent = "ns"; get(m, "method").qualifiedName = "n::m"; },
-    ["n::m(): exists", "n::A: exists", "n::A::m() const: exists"]],
+    ["n::m() const: exists", "n::A: exists", "n::A::m() const: exists"]],
   ["another name", (m) => { get(m, "concept").name = "D"; get(m, "concept").qualifiedName = "n::D"; },
     ["n::D: exists", `${F}: templateParams[0].concept`, "n::C: exists"]],
   ["another kind", (m) => { get(m, "class").kind = "struct"; }, ["n::A: kind"]],
@@ -91,12 +91,17 @@ const FAULTS: [string, (target: Model) => void, string[]][] = [
   ["another concept", (m) => { first(get(m, "f").templateParams).introducer = code("class"); },
     [`${F}: templateParams[0].introducer`, `${F}: templateParams[0].concept`]],
   ["a lost pack", (m) => { first(get(m, "f").templateParams).isPack = true; }, [`${F}: templateParams[0].introducer`]],
+  ["another template default", (m) => { first(get(m, "f").templateParams).default = code("int"); }, [`${F}: templateParams[0].default`]],
+  ["another default value", (m) => { first(get(m, "f").params, 1).default = code("2"); }, [`${F}: params[1].default`]],
+  ["a lost default value", (m) => { first(get(m, "f").params, 1).default = null; }, [`${F}: params[1].default`]],
   ["another requires clause", (m) => { get(m, "f").constraints = [code("true")]; }, [`${F}: constraints[0]`]],
   ["a missing base", (m) => { get(m, "class").bases = []; }, ["n::A: bases[0]"]],
   ["another base access", (m) => { first(get(m, "class").bases).access = "private"; }, ["n::A: bases[0]"]],
   ["other base arguments", (m) => { first(get(m, "class").bases).type = code("B < 7 >"); }, ["n::A: bases[0].args"]],
   ["a missing comment", (m) => { get(m, "f").docs = null; }, [`${F}: docs`]],
   ["a missing requirement comment", (m) => { get(m, "concept").requirements = []; }, ["n::C: requirements[0]"]],
+  ["a comment at another requirement", (m) => { first(get(m, "concept").requirements).tokens = code("typename U"); },
+    ["n::C: requirements[0].code"]],
   ["another word in the brief", (m) => { docsOf(m).brief[0] = text("Brie "); }, [`${F}: docs.brief`]],
   ["a missing space", (m) => { docsOf(m).body[0] = paragraph("Bo dy."); }, [`${F}: docs.body`]],
   ["a changed formula", (m) => { docsOf(m).brief[1] = { type: "math", tex: "A" }; }, [`${F}: docs.brief.formulas[0]`]],
@@ -111,7 +116,10 @@ const FAULTS: [string, (target: Model) => void, string[]][] = [
     [`${F}: docs.par[0].title`]],
   ["a missing @param", (m) => { docsOf(m).params.pop(); }, [`${F}: docs.params[y]`]],
   ["swapped @param", (m) => { first(docsOf(m).params).names = ["y"]; first(docsOf(m).params, 1).names = ["x"]; },
-    [`${F}: docs.params[y]`, `${F}: docs.params[y].direction`, `${F}: docs.params[x]`, `${F}: docs.params[x].direction`]],
+    [`${F}: docs.params.order`, `${F}: docs.params[y]`, `${F}: docs.params[y].direction`, `${F}: docs.params[x]`, `${F}: docs.params[x].direction`]],
+  ["another order of @param", (m) => { docsOf(m).params.reverse(); }, [`${F}: docs.params.order`]],
+  ["another order of notes", (m) => { docsOf(m).body.reverse(); }, [
+    `${F}: docs.notes.order`, `${F}: docs.pre[0]`, `${F}: docs.pre[1]`, `${F}: docs.body`]],
   ["another direction", (m) => { first(docsOf(m).params).direction = "out"; }, [`${F}: docs.params[x].direction`]],
   ["another unit", (m) => { first(docsOf(m).params).unit = { source: "m", factors: [] }; }, [`${F}: docs.params[x]`]],
   ["a missing @tparam", (m) => { docsOf(m).tparams = []; }, [`${F}: docs.tparams[T]`]],
@@ -188,24 +196,39 @@ describe("accepted differences", () => {
   ];
 
   it("accepts exactly as many as the list says", () => {
-    const entry = { subject: /./, aspect: /^templateParams\[\d+\]\.concept$/, doxygen: null, reason: "Not linked" };
+    const entry = { subject: /.*/, aspect: /^templateParams\[\d+\]\.concept$/, varde: "C", doxygen: null, reason: "Not linked" };
     expect(unexplained(differences, [{ ...entry, count: 2 }])).toEqual([]);
     expect(unexplained(differences, [entry])).toEqual([
-      "Accepted difference /./: /^templateParams\\[\\d+\\]\\.concept$/ (Not linked) applies 2 times instead of 1",
+      "Accepted difference /.*/: /^templateParams\\[\\d+\\]\\.concept$/ (Not linked) applies 2 times instead of 1",
     ]);
   });
 
   it("reports what is not in the list, and entries that no longer apply", () => {
     const problems = unexplained(differences, [
-      { subject: "f(int)", aspect: "templateParams[0].concept", varde: /^C$/g, reason: "Listed" },
-      { subject: "g(int)", aspect: "templateParams[0].concept", varde: null, reason: "Another value" },
-      { subject: "f", aspect: /./, reason: "Not the whole subject" },
+      { subject: "f(int)", aspect: "templateParams[0].concept", varde: /C/g, doxygen: null, reason: "Listed" },
+      { subject: "g(int)", aspect: "templateParams[0].concept", varde: null, doxygen: null, reason: "Another value" },
+      { subject: "f", aspect: /.*/, varde: "C", doxygen: null, reason: "Not the whole subject" },
+      { subject: /f/, aspect: /.*/, varde: "C", doxygen: null, reason: "Not the whole subject" },
     ]);
     expect(problems).toEqual([
       'g(int): templateParams[0].concept\n    varde:   "C"\n    doxygen: nothing',
       "Accepted difference g(int): templateParams[0].concept (Another value) applies 0 times instead of 1",
-      "Accepted difference f: /./ (Not the whole subject) applies 0 times instead of 1",
+      "Accepted difference f: /.*/ (Not the whole subject) applies 0 times instead of 1",
+      "Accepted difference /f/: /.*/ (Not the whole subject) applies 0 times instead of 1",
     ]);
+  });
+
+  it("shows a whole comment that one side lacks, so that accepting it does not hide its text", () => {
+    const changed = everything();
+    first(docsOf(changed).params).description = [paragraph("Wrong.")];
+    const none = everything();
+    get(none, "f").docs = null;
+    const [difference] = compare(reference, toComparable(none));
+    if (!difference) throw new Error("No difference");
+    expect(difference.varde).toContain("documented\nbrief: Brief ⟨formula⟩\nbrief.formulas[0]: $a$\nbody: Body.");
+    const accepted = [{ ...difference, reason: "Doxygen loses it" }];
+    expect(unexplained(compare(reference, toComparable(none)), accepted)).toEqual([]);
+    expect(unexplained(compare(toComparable(changed), toComparable(none)), accepted)).toHaveLength(2);
   });
 
   it("throws a readable list", () => {
@@ -222,9 +245,10 @@ describe("accepted differences", () => {
         writeFileSync(join(folder, name), content);
         return join(folder, name);
       };
-      const good = write("good.mjs", 'export default [{ subject: /^f/, aspect: "docs", reason: "Doxygen is wrong" }];');
-      expect(await loadAccepted(good)).toEqual([{ subject: /^f/, aspect: "docs", count: 1, reason: "Doxygen is wrong" }]);
-      await expect(loadAccepted(write("empty.mjs", 'export default [{ subject: "f", aspect: "docs", reason: " " }];'))).rejects.toThrow(/reason/);
+      const good = write("good.mjs", 'export default [{ subject: /f.*/, aspect: "docs", varde: /.*/, doxygen: null, reason: "Doxygen is wrong" }];');
+      expect(await loadAccepted(good)).toEqual([{ subject: /f.*/, aspect: "docs", varde: /.*/, doxygen: null, count: 1, reason: "Doxygen is wrong" }]);
+      await expect(loadAccepted(write("empty.mjs", 'export default [{ subject: "f", aspect: "docs", varde: null, doxygen: "x", reason: " " }];'))).rejects.toThrow(/reason/);
+      await expect(loadAccepted(write("wide.mjs", 'export default [{ subject: "f", aspect: "docs", varde: "x", reason: "x" }];'))).rejects.toThrow(/doxygen/);
       await expect(loadAccepted(write("typo.mjs", 'export default [{ subject: "f", aspects: "docs", reason: "x" }];'))).rejects.toThrow(/aspects/);
       await expect(loadAccepted(write("none.mjs", "export const list = [];"))).rejects.toThrow(/not a list/);
     } finally {

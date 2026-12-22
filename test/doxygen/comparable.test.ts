@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Block } from "../../src/core/model.ts";
+import type { Block, Model } from "../../src/core/model.ts";
 import {
-  CODE_MARK, FORMULA_MARK, identity, normaliseCode, normaliseCpp, normaliseFormula, normaliseLanguage, normaliseType,
-  normaliseUnit, qualifiersOf, toComparable,
+  CODE_MARK, FORMULA_MARK, identity, normaliseCode, normaliseCpp, normaliseFormula, normaliseLanguage, normaliseTitle, normaliseType,
+  normaliseUnit, qualifiersOf, splitArgs, toComparable,
   type ComparableDocs, type ComparableSymbol,
 } from "./comparable.ts";
 import { at, code, docs, group, kelvin, model, paragraph, param, section, symbol, text } from "./hand-written.ts";
@@ -19,11 +19,15 @@ describe("normalisation", () => {
       expect(normaliseUnit(written)).toBe("Temperature [K]");
     }
     expect(normaliseUnit("Fractions [-], normalised.")).toBe("Fractions [-], normalised.");
+    expect(normaliseUnit("[K].")).toBe("[K]");
+    // An index: if our parser takes it for a unit, that must stay visible.
+    expect(normaliseUnit("The value of x[i].")).toBe("The value of x[i].");
   });
 
   it("keeps the shape of code", () => {
     expect(normaliseCode("\n  if (a)  \n\n    b;\n\n")).toBe("if (a)\n\n  b;");
     expect(normaliseCode("")).toBe("");
+    expect(normaliseCode("\tif (a)\n\t\tb;\tc;")).toBe("if (a)\n    b;  c;");
     expect([".cpp", "example.hpp", "C++", ""].map(normaliseLanguage)).toEqual(["cpp", "cpp", "cpp", "cpp"]);
     expect(normaliseLanguage(".py")).toBe("py");
   });
@@ -32,6 +36,17 @@ describe("normalisation", () => {
     expect(normaliseFormula(" a\n b ", false)).toBe("$a b$");
     expect(normaliseFormula("a b", true)).toBe("\\[a b\\]");
     expect(normaliseFormula("\\begin{align} a \\end{align}", true)).toBe("\\begin{align} a \\end{align}");
+    expect(normaliseFormula("\\begin{pmatrix} a \\end{pmatrix}", false)).toBe("$\\begin{pmatrix} a \\end{pmatrix}$");
+  });
+
+  it("splits only the last template arguments from a name", () => {
+    expect(["A<int>::B<C<T>,2>", "A<int>::B", "A", "operator>"].map(splitArgs))
+      .toEqual([["A<int>::B", "<C<T>,2>"], ["A<int>::B", ""], ["A", ""], ["operator>", ""]]);
+  });
+
+  it("ignores only pairs of marks in titles", () => {
+    expect(normaliseTitle("**Core** `API` of *mine*")).toBe("Core API of mine");
+    expect(normaliseTitle("a*b and T* or `")).toBe("a*b and T* or `");
   });
 
   it.each([
@@ -46,6 +61,9 @@ describe("normalisation", () => {
     ["template<> void f<A<(1 > 0)>>(int) const", "f", "const"],
     ["int constant()", "constant", ""],
     ["int value", "value", ""],
+    ["int get() volatile const &&", "get", "const volatile &&"],
+    ["const int (&data(int) const)[3]", "data", "const"],
+    ["void f(int (*g)(int) const)", "f", ""],
   ])("finds the qualifiers of %s", (signature, name, expected) => {
     expect(qualifiersOf(signature, name)).toBe(expected);
   });
@@ -66,19 +84,40 @@ describe("toComparable", () => {
       symbol({ id: "ns", kind: "namespace", name: "n" }),
       symbol({ id: "A", kind: "class", name: "A", qualifiedName: "n::A", parent: "ns", specializationArgs: "< int, 2 >" }),
       symbol({ id: "f", kind: "method", name: "f", qualifiedName: "n::A::f", parent: "A" }),
-      symbol({ id: "e", kind: "enum", name: "", qualifiedName: "n::A::", parent: "A" }),
+      symbol({ id: "e", kind: "enum", name: "", qualifiedName: "n::A", parent: "A" }),
       symbol({ id: "red", kind: "enumerator", name: "red", qualifiedName: "n::A::red", parent: "e" }),
     ];
     expect(toComparable(model(symbols)).symbols.map(({ name }) => name))
       .toEqual(["n", "n::A<int,2>", "n::A<int,2>::f", "n::A<int,2>::(anonymous)", "n::A<int,2>::(anonymous)::red"]);
   });
 
+  it("lets enumerators go through their enum, and leaves out anonymous scopes", () => {
+    const named = (qualifiedName: string): string => only([
+      symbol({ id: "ns", kind: "namespace", name: "n" }),
+      symbol({ id: "hidden", kind: "namespace", name: "", qualifiedName: "n", parent: "ns" }),
+      symbol({ id: "E", kind: "enum", name: "E", qualifiedName: "n::E", parent: "hidden" }),
+      symbol({ id: "red", kind: "enumerator", name: "red", qualifiedName, parent: "E" }),
+    ], "red").name;
+    expect(named("n::E::red")).toBe("n::(anonymous)::E::red");
+    for (const wrong of ["n::red", "n::(anonymous)::E::red"]) {
+      expect(named(wrong)).toBe(`${wrong} (but inside its parents n::(anonymous)::E::red)`);
+    }
+  });
+
+  // Whichever of the two is right, the other is a fault, so the result must not equal Doxygen's name.
   it("does not hide a qualified name that contradicts the parents", () => {
     const ns = symbol({ id: "ns", kind: "namespace", name: "n" });
     expect(only([ns, symbol({ id: "f", kind: "function", name: "f", qualifiedName: "other::f", parent: "ns" })], "f").name)
-      .toBe("other::f");
+      .toBe("other::f (but inside its parents n::f)");
     expect(only([symbol({ id: "f", kind: "function", name: "f", qualifiedName: "n::f", parent: "gone" })], "f").name)
-      .toBe("n::f");
+      .toBe("n::f (a parent is missing)");
+  });
+
+  it("rejects a symbol that is suppressed and still there", () => {
+    const f = symbol({ id: "f", kind: "function", name: "f" });
+    const suppressed = (id: string): Model["suppressed"] => [{ id, qualifiedName: id, kind: "function", rule: "private" }];
+    expect(() => toComparable({ ...model([f]), suppressed: suppressed("f") })).toThrow("f is suppressed, but also");
+    expect(toComparable({ ...model([f]), suppressed: suppressed("g") }).symbols).toHaveLength(1);
   });
 
   it("identifies overloads by parameter types and qualifiers", () => {
@@ -92,11 +131,10 @@ describe("toComparable", () => {
     expect(identity(only([symbol({ kind: "macro", name: "M", params: [param("x", "")] })], "M"))).toBe("M");
   });
 
-  it("treats static data members and fields alike", () => {
-    const parent = symbol({ id: "A", kind: "struct", name: "A" });
-    expect(only([parent, symbol({ id: "x", kind: "variable", name: "x", qualifiedName: "A::x", parent: "A" })], "x").kind)
-      .toBe("field");
-    expect(only([symbol({ id: "x", kind: "variable", name: "x" })], "x").kind).toBe("variable");
+  it("does not hide a static data member that the model calls a variable", () => {
+    const kindOf = (kind: "variable" | "field"): string =>
+      only([symbol({ id: "A", kind: "struct", name: "A" }), symbol({ id: "x", kind, name: "x", qualifiedName: "A::x", parent: "A" })], "x").kind;
+    expect([kindOf("variable"), kindOf("field")]).toEqual(["variable", "field"]);
   });
 
   it("reads template parameters, constraints, bases, groups and sections", () => {
@@ -106,7 +144,7 @@ describe("toComparable", () => {
     const derived = symbol({
       id: "d", kind: "class", name: "D", groups: ["g2", "g1"], section: "s",
       templateParams: [
-        { kind: "type", name: "T", introducer: [link], isPack: false, default: null, range: at(1) },
+        { kind: "type", name: "T", introducer: [link], isPack: false, default: code("n :: X"), range: at(1) },
         { kind: "type", name: "Ts", introducer: code("typename ..."), isPack: true, default: null, range: at(1) },
         { kind: "value", name: null, introducer: code("int"), isPack: false, default: null, range: at(1) },
       ],
@@ -116,7 +154,7 @@ describe("toComparable", () => {
         { access: "private", isVirtual: false, type: code("std::vector < T >"), target: "outside" },
         { access: "public", isVirtual: false, type: code("T"), target: null },
       ],
-      requirements: [{ tokens: [], docs: null }, { tokens: [], docs: docs({ brief: [text("Needed.")] }) }],
+      requirements: [{ tokens: code("a"), docs: null }, { tokens: code("typename T::type"), docs: docs({ brief: [text("Needed.")] }) }],
     });
     const result = toComparable(model(
       [concept, base, derived],
@@ -127,9 +165,9 @@ describe("toComparable", () => {
       groups: ["g1", "g2"],
       section: "Section",
       templateParams: [
-        { name: "T", introducer: "C", concept: "C" },
-        { name: "Ts", introducer: "typename...", concept: null },
-        { name: "", introducer: "int", concept: null },
+        { name: "T", introducer: "C", concept: "C", default: "n::X" },
+        { name: "Ts", introducer: "typename...", concept: null, default: null },
+        { name: "", introducer: "int", concept: null, default: null },
       ],
       constraints: ["sizeof(T)>1"],
       bases: [
@@ -137,7 +175,7 @@ describe("toComparable", () => {
         { access: "private", isVirtual: false, name: "std::vector", args: "<T>" },
         { access: "public", isVirtual: false, name: "T", args: "" },
       ],
-      requirements: [{ brief: { text: "Needed." } }],
+      requirements: [{ code: "typename T::type", docs: { brief: { text: "Needed." } } }],
     });
     expect(result.groups).toEqual([
       { id: "g1", title: "One title", parents: [], docs: null },

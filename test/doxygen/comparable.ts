@@ -49,6 +49,8 @@ export interface ComparableDocs {
 export interface ComparableParam {
   name: string;
   type: string;
+  /** The default value. */
+  default: string | null;
 }
 
 export interface ComparableTemplateParam {
@@ -57,6 +59,14 @@ export interface ComparableTemplateParam {
   introducer: string;
   /** Full name of the concept that the introducer links to, if it links to a documented one. */
   concept: string | null;
+  default: string | null;
+}
+
+/** A documented requirement in a concept's `requires { ... }`. */
+export interface ComparableRequirement {
+  /** Without the `;`. */
+  code: string;
+  docs: ComparableDocs;
 }
 
 export interface ComparableBase {
@@ -81,8 +91,8 @@ export interface ComparableSymbol {
   constraints: string[];
   bases: ComparableBase[];
   docs: ComparableDocs | null;
-  /** Documentation inside a concept's `requires { ... }`. */
-  requirements: ComparableDocs[];
+  /** Those with documentation. */
+  requirements: ComparableRequirement[];
   /** Ids of the groups, sorted. */
   groups: string[];
   /** Title of the `@name` block. */
@@ -114,6 +124,8 @@ export interface Comparable {
 
 // ---------------------------------------------------------------- shared normalisation
 
+export const TAB_SIZE = 4;
+
 export const ANONYMOUS = "(anonymous)";
 
 /** Ignores where white space is and how much, but not whether there is any. */
@@ -131,22 +143,28 @@ export function normaliseType(type: string): string {
   return normaliseCpp(type.replace(/\[\[.*?\]\]/gs, " "));
 }
 
-/** Ignores the marks around code and emphasis, which Doxygen turns into HTML in group titles. */
+/** Ignores pairs of marks around code and emphasis, which Doxygen turns into HTML in group titles. */
 export function normaliseTitle(title: string): string {
-  return normaliseSpace(title.replace(/[*`]/g, ""));
+  return normaliseSpace(title.replace(/`([^`]*)`/g, "$1").replace(/(?<![\w*])(\*{1,2})(?=\S)([^*]+)(?<=\S)\1(?![\w*])/g, "$2"));
 }
 
 /**
  * Units are data in our model and text in Doxygen's. Both become `text [unit]` without a full stop on either
- * side of the bracket. So this can't tell whether our parser recognised a unit or left it in the text.
+ * side of the bracket. So this can't tell whether our parser recognised a unit or left it in the text. A bracket
+ * directly after a word is not a unit but an index, as in `x[i]`.
  */
 export function normaliseUnit(text: string): string {
-  return text.replace(/\s*\.?\s*\[([^[\]]+)\]\s*\.?$/, (_, unit: string) => ` [${unit.trim()}]`).trim();
+  return text.replace(/(?:^|\s*\.?\s+)\[([^[\]]+)\]\s*\.?$/, (_, unit: string) => ` [${unit.trim()}]`).trim();
 }
 
-/** Ignores empty lines at both ends, spaces at line ends and indentation shared by all lines. */
+/** Doxygen writes tabs as spaces, up to the next multiple of its `TAB_SIZE`. */
+function expandTabs(line: string): string {
+  return line.split("\t").reduce((before, after) => before + " ".repeat(TAB_SIZE - (before.length % TAB_SIZE)) + after);
+}
+
+/** Ignores empty lines at both ends, spaces at line ends, indentation shared by all lines, and tabs against spaces. */
 export function normaliseCode(code: string): string {
-  const lines = code.split(/\r?\n/).map((line) => line.trimEnd());
+  const lines = code.split(/\r?\n/).map((line) => expandTabs(line).trimEnd());
   while (lines[0] === "") lines.shift();
   while (lines.at(-1) === "") lines.pop();
   const indents = lines.filter((line) => line !== "").map((line) => line.length - line.trimStart().length);
@@ -165,11 +183,14 @@ export function normaliseLanguage(lang: string): string {
 /** Ignores white space and the kind of delimiter around environments, but not inline against display. */
 export function normaliseFormula(tex: string, display: boolean): string {
   const body = normaliseSpace(tex);
-  if (/^\\begin\{/.test(body)) return body;
+  if (display && /^\\begin\{/.test(body)) return body;
   return display ? `\\[${body}\\]` : `$${body}$`;
 }
 
-/** What both tree walkers produce. Formatting is dropped by not being part of it. */
+/**
+ * What both tree walkers produce. What is not part of it can't be compared: emphasis, whether something is code, a
+ * list or a table, the addresses of links and images, the targets of references, and where notes are in the text.
+ */
 export type Piece =
   | { type: "text"; text: string }
   /** The border of a paragraph, list item, cell and so on: at least a space. */
@@ -211,6 +232,17 @@ export function docsOrNull(docs: ComparableDocs): ComparableDocs | null {
   return brief.text === "" && body.text === "" && returns === null && lists.every((list) => list.length === 0) ? null : docs;
 }
 
+/** Splits the arguments at the end from the name: `A<int>::B<T>` becomes `A<int>::B` and `<T>`. */
+export function splitArgs(code: string): [name: string, args: string] {
+  let depth = 0;
+  for (let i = code.length - 1; code.endsWith(">") && i > 0; i -= 1) {
+    if (code[i] === ">") depth += 1;
+    else if (code[i] === "<") depth -= 1;
+    if (depth === 0) return [code.slice(0, i), code.slice(i)];
+  }
+  return [code, ""];
+}
+
 /** `f(void)` is the C way to write `f()`. */
 export function normaliseParams(params: ComparableParam[]): ComparableParam[] {
   return params.length === 1 && params[0]?.type === "void" && params[0].name === "" ? [] : params;
@@ -229,6 +261,11 @@ export function identity(symbol: ComparableSymbol): string {
   if (symbol.params === null || symbol.kind === "macro") return symbol.name;
   const types = symbol.params.map((param) => param.type).join(", ");
   return `${symbol.name}(${types})${symbol.qualifiers && ` ${symbol.qualifiers}`}`;
+}
+
+/** What tells declarations with the same `identity` apart. */
+export function overload({ templateParams, constraints }: ComparableSymbol): string {
+  return JSON.stringify([templateParams.map(({ name, introducer }) => [name, introducer]), constraints]);
 }
 
 // ---------------------------------------------------------------- our model
@@ -355,10 +392,14 @@ function afterBracket(code: string, open: number): number {
   return code.length;
 }
 
+/** In the order in which they are compared: `volatile const` is the same as `const volatile`. */
+const QUALIFIERS = ["const", "volatile", "&", "&&"];
+
 /** `const`, `volatile`, `&` and `&&` after the parameters. The model has them only inside the signature. */
 export function qualifiersOf(signature: string, name: string): string {
   const code = normaliseCpp(signature);
   const target = normaliseCpp(name);
+  const nested: string[] = [];
   let i = 0;
   while (i < code.length) {
     const before = code.charAt(i - 1);
@@ -368,34 +409,41 @@ export function qualifiersOf(signature: string, name: string): string {
       if (code.charAt(after) === "<") after = afterBracket(code, after);
       if (code.charAt(after) === "(") {
         const rest = code.slice(afterBracket(code, after));
-        return /^(?:const\b|volatile\b|&&?|\s)*/.exec(rest)?.[0].replace(/\b(?=&)/, " ").trim() ?? "";
+        const found: string[] = /^(?:const\b|volatile\b|&&?|\s)*/.exec(rest)?.[0].match(/\w+|&+/g) ?? [];
+        return QUALIFIERS.filter((qualifier) => found.includes(qualifier)).join(" ");
       }
     }
     const template = /^template</.test(code.slice(i)) && !/\w/.test(before);
     if (template) i = afterBracket(code, i + "template".length);
-    else if ("([{".includes(code.charAt(i))) i = afterBracket(code, i);
-    else i += 1;
+    else if ("([{".includes(code.charAt(i))) {
+      const end = afterBracket(code, i);
+      if (code.charAt(i) === "(") nested.push(code.slice(i + 1, end - 1));
+      i = end;
+    } else i += 1;
   }
-  return "";
+  // The name can also be inside brackets, as in `int (&f() const)[3]`.
+  return nested.map((inner) => qualifiersOf(inner, name)).find((found) => found !== "") ?? "";
 }
 
-/** The symbol's name built from its parents, once with and once without the arguments of specialisations. */
+/**
+ * The symbol's name built from its parents: in full, and as `qualifiedName` must be, which is without the arguments
+ * of specialisations and without anonymous scopes. Null if a parent is missing.
+ */
 function names(symbol: Symbol, symbols: Model["symbols"]): { full: string; plain: string } | null {
-  const own = symbol.name === "" ? ANONYMOUS : symbol.name;
-  const full = own + (symbol.specializationArgs ?? "");
-  if (symbol.parent === null) return { full, plain: own };
+  const full = (symbol.name === "" ? ANONYMOUS : symbol.name) + (symbol.specializationArgs ?? "");
+  if (symbol.parent === null) return { full, plain: symbol.name };
   const parent = symbols[symbol.parent];
   const outer = parent && names(parent, symbols);
-  return outer ? { full: `${outer.full}::${full}`, plain: `${outer.plain}::${own}` } : null;
+  if (!outer) return null;
+  return { full: `${outer.full}::${full}`, plain: [outer.plain, symbol.name].filter((name) => name !== "").join("::") };
 }
 
+/** If the name and the parents contradict each other, both are in the result, so that it can't equal Doxygen's. */
 function fullName(symbol: Symbol, symbols: Model["symbols"]): string {
   const built = names(symbol, symbols);
-  const plain = normaliseCpp(symbol.qualifiedName);
-  // Anonymous parts, and enumerators of unscoped enums, have no agreed spelling in `qualifiedName`. In all other
-  // cases a disagreement is an error in the model, which then shows up as a symbol that only we have.
-  const comparable = built && symbol.kind !== "enumerator" && !built.plain.includes(ANONYMOUS);
-  return normaliseCpp(built && !(comparable && normaliseCpp(built.plain) !== plain) ? built.full : plain);
+  if (!built) return `${symbol.qualifiedName} (a parent is missing)`;
+  const isConsistent = normaliseCpp(built.plain) === normaliseCpp(symbol.qualifiedName);
+  return isConsistent ? normaliseCpp(built.full) : `${symbol.qualifiedName} (but inside its parents ${built.full})`;
 }
 
 function toSection(section: NamedSection, model: Model): ComparableSection {
@@ -408,8 +456,6 @@ function toSection(section: NamedSection, model: Model): ComparableSection {
 }
 
 function toSymbol(symbol: Symbol, model: Model): ComparableSymbol {
-  const parent = symbol.parent === null ? undefined : model.symbols[symbol.parent];
-  const isMember = parent !== undefined && isClass(parent.kind);
   const concept = (tokens: Token[]): string | null => {
     for (const token of tokens) {
       const target = token.kind === "symbol" ? model.symbols[token.target] : undefined;
@@ -417,31 +463,35 @@ function toSymbol(symbol: Symbol, model: Model): ComparableSymbol {
     }
     return null;
   };
-  // The model does not say whether a static data member is a variable or a field, so both are fields.
-  const kind = symbol.kind === "variable" && isMember ? "field" : symbol.kind;
+  const { kind } = symbol;
+  const defaultOf = (tokens: Token[] | null): string | null => tokens && normaliseCpp(written(tokens));
   return {
     kind,
     name: fullName(symbol, model.symbols),
     access: symbol.access,
     params: isCallable(kind)
-      ? normaliseParams(symbol.params.map(({ name, type }) => ({ name: name ?? "", type: normaliseType(written(type)) })))
+      ? normaliseParams(symbol.params.map((param) => ({
+        name: param.name ?? "", type: normaliseType(written(param.type)), default: defaultOf(param.default),
+      })))
       : null,
-    qualifiers: isMember && isCallable(kind) ? qualifiersOf(written(symbol.signature), symbol.name) : "",
-    templateParams: symbol.templateParams.map(({ name, introducer, isPack }) => ({
+    qualifiers: kind === "method" || kind === "conversion" ? qualifiersOf(written(symbol.signature), symbol.name) : "",
+    templateParams: symbol.templateParams.map(({ name, introducer, isPack, default: value }) => ({
       name: name ?? "",
+      default: defaultOf(value),
       introducer: normaliseCpp(written(introducer)).replace(/\.\.\.$/, "") + (isPack ? "..." : ""),
       concept: concept(introducer),
     })),
     constraints: symbol.constraints.map((tokens) => normaliseCpp(written(tokens))),
     bases: symbol.bases.map(({ access, isVirtual, type, target }) => {
-      const code = normaliseCpp(written(type));
-      const args = code.endsWith(">") ? code.slice(code.indexOf("<")) : "";
+      const [name, args] = splitArgs(normaliseCpp(written(type)));
       const linked = target === null ? undefined : model.symbols[target];
-      const name = linked?.qualifiedName ?? code.slice(0, code.length - args.length);
-      return { access, isVirtual, name: normaliseCpp(name), args };
+      return { access, isVirtual, name: linked ? splitArgs(fullName(linked, model.symbols))[0] : name, args };
     }),
     docs: toDocs(symbol.docs),
-    requirements: symbol.requirements.flatMap(({ docs }) => toDocs(docs) ?? []),
+    requirements: symbol.requirements.flatMap(({ tokens, docs }) => {
+      const converted = toDocs(docs);
+      return converted ? [{ code: normaliseCpp(written(tokens)), docs: converted }] : [];
+    }),
     groups: symbol.groups.map((id) => model.groups[id]?.id ?? id).sort(),
     section: symbol.section === null ? null : normaliseTitle(model.namedSections[symbol.section]?.title ?? symbol.section),
     location: locationOf(symbol.location),
@@ -455,6 +505,8 @@ const locationOf = ({ file, line }: SourceRange): ComparableSymbol["location"] =
  * model with everything visible, because what is only listed as suppressed counts as missing.
  */
 export function toComparable(model: Model): Comparable {
+  const both = model.suppressed.find(({ id }) => id in model.symbols);
+  if (both) throw new Error(`${both.qualifiedName} is suppressed, but also one of the model's symbols`);
   return {
     symbols: Object.values(model.symbols).map((symbol) => toSymbol(symbol, model)),
     groups: Object.values(model.groups).map(({ id, title, parents, docs }) => ({

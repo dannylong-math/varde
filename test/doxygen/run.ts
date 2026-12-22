@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { doxygen } from "../support/tools.ts";
+import { TAB_SIZE } from "./comparable.ts";
 
 export const DOXYGEN_VERSION = "1.18.0";
 
@@ -71,6 +72,9 @@ function doxyfile(input: DoxygenInput, output: string): string {
     JAVADOC_AUTOBRIEF: "NO",
     // Turns words into links and changes their text: `#name` loses its `#`.
     AUTOLINK_SUPPORT: "NO",
+    // Otherwise `///` and `/** */` disappear from examples.
+    STRIP_CODE_COMMENTS: "NO",
+    TAB_SIZE: String(TAB_SIZE),
   };
   return Object.entries(settings).map(([name, value]) => `${name} = ${value}\n`).join("");
 }

@@ -71,10 +71,10 @@ export function smallModel(): Model {
       symbol({
         id: "get", kind: "method", name: "get", qualifiedName: "lib::Box::get", parent: "box", section: "access",
         signature: code('[[nodiscard]] const int & get ( int ‹i› , const char * = "a<b" ) const & noexcept'),
-        params: [param("i", "int"), param(null, "const char *")], docs: brief("Reads the value."),
+        params: [param("i", "int"), { ...param(null, "const char *"), default: code('"a<b"') }], docs: brief("Reads the value."),
       }),
       symbol({
-        id: "T_c", kind: "variable", name: "T_c", qualifiedName: "lib::Box::T_c", parent: "box", section: "access",
+        id: "T_c", kind: "field", name: "T_c", qualifiedName: "lib::Box::T_c", parent: "box", section: "access",
         docs: docs({ brief: [text("Critical temperature")], unit: kelvin }),
       }),
       symbol({

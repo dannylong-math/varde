@@ -2,7 +2,7 @@
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import {
-  identity,
+  identity, overload,
   type Comparable, type ComparableDocs, type ComparableItem, type ComparableSymbol, type ComparableText,
 } from "./comparable.ts";
 
@@ -32,7 +32,11 @@ function addDocs(facts: Facts, path: string, docs: ComparableDocs | null): void 
   addText(facts, `${path}.brief`, docs.brief);
   addText(facts, `${path}.body`, docs.body);
   if (docs.returns) addText(facts, `${path}.returns`, docs.returns);
+  const addOrder = (role: string, names: string[]): void => {
+    if (names.length > 1) facts.set(`${path}.${role}.order`, JSON.stringify(names));
+  };
   const addItems = (role: string, items: ComparableItem[]): void => {
+    addOrder(role, items.map(({ name }) => name));
     const seen = new Map<string, number>();
     for (const { name, direction, description } of items) {
       const count = (seen.get(name) ?? 0) + 1;
@@ -46,6 +50,7 @@ function addDocs(facts: Facts, path: string, docs: ComparableDocs | null): void 
   addItems("tparams", docs.tparams);
   addItems("retvals", docs.retvals);
   addItems("throws", docs.throws);
+  addOrder("notes", docs.notes.map(({ kind }) => kind));
   const counts = new Map<string, number>();
   for (const { kind, title, description } of docs.notes) {
     const count = counts.get(kind) ?? 0;
@@ -62,14 +67,16 @@ function symbolFacts(symbol: ComparableSymbol): Facts {
     ["groups", symbol.groups.join(", ")],
   ]);
   if (symbol.section !== null) facts.set("section", symbol.section);
-  symbol.params?.forEach(({ name, type }, i) => {
+  symbol.params?.forEach(({ name, type, default: value }, i) => {
     facts.set(`params[${i}].name`, name);
     facts.set(`params[${i}].type`, type);
+    if (value !== null) facts.set(`params[${i}].default`, value);
   });
-  symbol.templateParams.forEach(({ name, introducer, concept }, i) => {
+  symbol.templateParams.forEach(({ name, introducer, concept, default: value }, i) => {
     facts.set(`templateParams[${i}].name`, name);
     facts.set(`templateParams[${i}].introducer`, introducer);
     if (concept !== null) facts.set(`templateParams[${i}].concept`, concept);
+    if (value !== null) facts.set(`templateParams[${i}].default`, value);
   });
   symbol.constraints.forEach((clause, i) => facts.set(`constraints[${i}]`, clause));
   symbol.bases.forEach(({ access, isVirtual, name, args }, i) => {
@@ -77,8 +84,25 @@ function symbolFacts(symbol: ComparableSymbol): Facts {
     facts.set(`bases[${i}].args`, args);
   });
   addDocs(facts, "docs", symbol.docs);
-  symbol.requirements.forEach((docs, i) => addDocs(facts, `requirements[${i}]`, docs));
+  symbol.requirements.forEach(({ code, docs }, i) => {
+    addDocs(facts, `requirements[${i}]`, docs);
+    facts.set(`requirements[${i}].code`, code);
+  });
   return facts;
+}
+
+/** True if a list is only in another order. If something is missing or added, that is reported by itself. */
+function isReordered(ours: string, theirs: string): boolean {
+  const sorted = (list: string): string => JSON.stringify((JSON.parse(list) as string[]).toSorted());
+  return sorted(ours) === sorted(theirs);
+}
+
+/** A whole comment with all that is in it, so that accepting that one side has none does not hide its content. */
+function whole(facts: Facts, aspect: string): string | null {
+  const value = facts.get(aspect);
+  if (value === undefined) return null;
+  const inside = [...facts].filter(([path, text]) => path.startsWith(`${aspect}.`) && !path.endsWith(".order") && text !== "");
+  return [value, ...inside.map(([path, text]) => `${path.slice(aspect.length + 1)}: ${text}`)].join("\n");
 }
 
 function compareFacts(subject: string, varde: Facts, doxygen: Facts): Difference[] {
@@ -90,8 +114,12 @@ function compareFacts(subject: string, varde: Facts, doxygen: Facts): Difference
     if (ours === theirs) continue;
     // Without the whole comment, or a whole parameter, there is no need to list what was in it.
     if (missing.some((path) => aspect.startsWith(`${path}.`))) continue;
+    if (/\.\w+\.order$/.test(aspect) && (ours === null || theirs === null || !isReordered(ours, theirs))) continue;
     if (ours === null || theirs === null) missing.push(aspect);
-    differences.push({ subject, aspect, varde: ours, doxygen: theirs });
+    const isWhole = ours === null || theirs === null;
+    differences.push({
+      subject, aspect, varde: isWhole ? whole(varde, aspect) : ours, doxygen: isWhole ? whole(doxygen, aspect) : theirs,
+    });
   }
   return differences;
 }
@@ -138,7 +166,7 @@ function symbolItems({ symbols }: Comparable): Item[] {
     .toSorted((a, b) => (a.location.file < b.location.file ? -1 : a.location.file > b.location.file ? 1 : a.location.line - b.location.line))
     .map((symbol) => ({
       subject: identity(symbol),
-      detail: JSON.stringify([symbol.templateParams.map(({ name, introducer }) => [name, introducer]), symbol.constraints]),
+      detail: overload(symbol),
       summary: symbol.kind,
       facts: symbolFacts(symbol),
     }));
@@ -173,12 +201,12 @@ export function compare(varde: Comparable, doxygen: Comparable): Difference[] {
 
 const pattern = z.union([z.string(), z.instanceof(RegExp)]);
 const acceptedDifference = z.strictObject({
-  /** A string must be equal, a regular expression must match. */
+  /** A string must be equal, and a regular expression must match the whole value: write `.*` for any rest. */
   subject: pattern,
   aspect: pattern,
-  /** If given, that side must match as well. */
-  varde: pattern.nullable().optional(),
-  doxygen: pattern.nullable().optional(),
+  /** What each side has. Both are required: otherwise a new fault in the same place would go unnoticed. */
+  varde: pattern.nullable(),
+  doxygen: pattern.nullable(),
   /** How many differences it stands for, so that a wide pattern can't hide a new one. */
   count: z.int().positive().default(1),
   reason: z.string().trim().min(1),
@@ -195,11 +223,11 @@ export async function loadAccepted(file: string): Promise<AcceptedDifference[]> 
   return result.data;
 }
 
-function matches(expected: string | RegExp | null | undefined, value: string | null): boolean {
-  if (expected === undefined) return true;
+function matches(expected: string | RegExp | null, value: string | null): boolean {
   if (expected === null || value === null) return expected === value;
-  // `search` ignores the state that a pattern with the `g` flag keeps.
-  return typeof expected === "string" ? expected === value : value.search(expected) !== -1;
+  if (typeof expected === "string") return expected === value;
+  // Values can have several lines. The flags `g` and `y` would keep state between calls.
+  return new RegExp(`^(?:${expected.source})$`, expected.flags.replace(/[gmsy]/g, "") + "s").test(value);
 }
 
 /** Everything that is wrong: differences that aren't in the list, and entries that don't match as they should. */

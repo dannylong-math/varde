@@ -2,15 +2,16 @@
  * Doxygen's XML in the form for comparing. This is the reference: it reports what Doxygen says, also where Doxygen
  * is wrong (SPEC.md section 4.2). Such cases belong in the list of accepted differences, not here.
  *
- * What it leaves out, because our model has no place for it: files and their documentation, pages, `friend class`
- * declarations, and the nameless member that Doxygen adds for an anonymous union.
+ * What it leaves out, because our model has no place for it: files and their comments, pages, `friend class`
+ * declarations, functions and variables repeated for a using declaration, and the nameless member that Doxygen adds
+ * for an anonymous union.
  */
 import type { Access, SymbolKind } from "../../src/core/raw.ts";
 import {
   ANONYMOUS, docsOrNull, identity, isCallable, isClass, normaliseCpp, normaliseParams, normaliseSpace, normaliseTitle,
-  normaliseType, toText, toTextWithUnit,
+  normaliseType, overload, splitArgs, toText, toTextWithUnit,
   type Comparable, type ComparableBase, type ComparableDocs, type ComparableGroup, type ComparableItem,
-  type ComparableSection, type ComparableSymbol, type ComparableTemplateParam, type Piece,
+  type ComparableRequirement, type ComparableSection, type ComparableSymbol, type ComparableTemplateParam, type Piece,
 } from "./comparable.ts";
 import { element, elements, parseXml, textOf, type XmlElement, type XmlNode } from "./xml.ts";
 
@@ -85,8 +86,12 @@ function pieces(nodes: XmlNode[], docs: ComparableDocs): Piece[] {
         return [{ type: "code", lang: attributes["filename"] ?? "", text: lines.join("\n") }];
       }
       case "verbatim":
-      case "preformatted":
         return [{ type: "code", lang: "verbatim", text: textOf(node) }];
+      case "preformatted": {
+        const content = pieces(children, docs);
+        const text = content.map((piece) => (piece.type === "text" ? piece.text : "\n")).join("");
+        return [{ type: "code", lang: "verbatim", text }, ...content.filter(({ type }) => type === "formula" || type === "code")];
+      }
       case "simplesect":
       case "xrefsect":
         addNote(node, docs);
@@ -170,15 +175,28 @@ function splitBrief(nodes: XmlNode[]): [XmlNode[], XmlNode[]] {
 
 function toDocs(brief: XmlNode[], detailed: XmlNode[]): ComparableDocs | null {
   const docs = emptyDocs();
-  const [first, rest] = textOf({ tag: "", attributes: {}, children: brief }).trim() === "" ? splitBrief(detailed) : [brief, detailed];
-  docs.brief = toTextWithUnit(pieces(first, docs));
+  docs.brief = toTextWithUnit(pieces(brief, docs));
+  let rest = detailed;
+  if (docs.brief.text === "") {
+    const [first, others] = splitBrief(detailed);
+    docs.brief = toTextWithUnit(pieces(first, docs));
+    rest = others;
+  }
   docs.body = toText(pieces(rest, docs));
   return docsOrNull(docs);
 }
 
 function docsOf(node: XmlElement): ComparableDocs | null {
   const children = (tag: string): XmlNode[] => element(node, tag)?.children ?? [];
-  return toDocs(children("briefdescription"), [...children("detaileddescription"), ...children("inbodydescription")]);
+  const docs = toDocs(children("briefdescription"), [...children("detaileddescription"), ...children("inbodydescription")]);
+  // `int x ///< Text.` is not in the function's own description.
+  const params = elements(node, "param").flatMap((param): ComparableItem[] => {
+    const inside = emptyDocs();
+    const description = toTextWithUnit(pieces(element(param, "briefdescription")?.children ?? [], inside));
+    const name = textOf(element(param, "declname") ?? element(param, "defname"));
+    return description.text === "" ? [] : [{ name, direction: null, description }];
+  });
+  return params.length === 0 ? docs : { ...(docs ?? emptyDocs()), params: [...(docs?.params ?? []), ...params] };
 }
 
 // ---------------------------------------------------------------- symbols
@@ -188,7 +206,7 @@ function toName(name: string): string {
   return normaliseCpp(name.replace(/anonymous_namespace\{[^}]*\}|\[\w+\]\.\w+|@\d+|__unnamed\d+__/g, ANONYMOUS));
 }
 
-const withoutArgs = (name: string): string => (name.endsWith(">") ? name.slice(0, name.indexOf("<")) : name);
+const withoutArgs = (name: string): string => splitArgs(name)[0];
 
 function toAccess(node: XmlElement): Access {
   const access = node.attributes["prot"] ?? "public";
@@ -214,6 +232,11 @@ interface Names {
   concepts: Map<string, string>;
 }
 
+function defaultOf(param: XmlElement): string | null {
+  const value = element(param, "defval");
+  return value ? normaliseCpp(textOf(value)) : null;
+}
+
 function toTemplateParams(node: XmlElement, names: Names): ComparableTemplateParam[] {
   return elements(element(node, "templateparamlist"), "param").map((param) => {
     const type = element(param, "type");
@@ -223,7 +246,10 @@ function toTemplateParams(node: XmlElement, names: Names): ComparableTemplatePar
     const [, introducer = code, name = ""] =
       declared === "" ? (/^(.*\b(?:typename|class)(?: ?\.\.\.)?) ?\b(\w+)$/.exec(code) ?? []) : [undefined, code, declared];
     const linked = elements(type, "ref").map((ref) => names.concepts.get(ref.attributes["refid"] ?? ""));
-    return { name, introducer: normaliseCpp(introducer), concept: linked.find((concept) => concept !== undefined) ?? null };
+    return {
+      name, introducer: normaliseCpp(introducer), concept: linked.find((concept) => concept !== undefined) ?? null,
+      default: defaultOf(param),
+    };
   });
 }
 
@@ -244,8 +270,29 @@ function toBases(compound: XmlElement, names: Names): ComparableBase[] {
   });
 }
 
+/** The code up to the first `;` that is not inside brackets. */
+function firstStatement(code: string): string {
+  let depth = 0;
+  for (let i = 0; i < code.length; i += 1) {
+    const char = code.charAt(i);
+    if ("([{".includes(char)) depth += 1;
+    else if (")]}".includes(char)) depth -= 1;
+    if (depth < 0 || (depth === 0 && char === ";")) return code.slice(0, i);
+  }
+  return code;
+}
+
+/** A concept comes as pieces of code and comments in turn. Each comment is about the start of the code after it. */
+function toRequirements(compound: XmlElement): ComparableRequirement[] {
+  const parts = elements(element(compound, "conceptparts"), "docpart", "codepart");
+  return parts.flatMap((part, i) => {
+    const docs = part.tag === "docpart" ? toDocs([], part.children) : null;
+    const lines = elements(element(parts[i + 1], "programlisting"), "codeline").map(toCode);
+    return docs ? [{ code: normaliseCpp(firstStatement(lines.join("\n"))), docs }] : [];
+  });
+}
+
 function compoundSymbol(compound: XmlElement, kind: SymbolKind, names: Names): ComparableSymbol {
-  const parts = elements(element(compound, "conceptparts"), "docpart");
   return {
     kind,
     name: toName(textOf(element(compound, "compoundname"))),
@@ -256,7 +303,7 @@ function compoundSymbol(compound: XmlElement, kind: SymbolKind, names: Names): C
     constraints: toConstraints(compound),
     bases: toBases(compound, names),
     docs: docsOf(compound),
-    requirements: parts.flatMap((part) => toDocs([], part.children) ?? []),
+    requirements: toRequirements(compound),
     groups: [],
     section: null,
     location: locationOf(compound),
@@ -264,7 +311,8 @@ function compoundSymbol(compound: XmlElement, kind: SymbolKind, names: Names): C
 }
 
 function functionKind(member: XmlElement, name: string, scope: string, inClass: boolean): SymbolKind {
-  const hasNoType = textOf(element(member, "type")).trim() === "";
+  const type = textOf(element(member, "type")).replace(/\b(?:constexpr|consteval|inline|explicit|virtual)\b/g, "");
+  const hasNoType = type.trim() === "";
   if (!inClass) return hasNoType && /\)\s*->/.test(textOf(element(member, "argsstring"))) ? "deduction-guide" : "function";
   if (name.startsWith("~")) return "destructor";
   const own = withoutArgs(scope).replace(/^.*::/, "");
@@ -283,7 +331,7 @@ function memberSymbols(member: XmlElement, names: Names, classScopes: Set<string
   if (kind === "variable" && own === ANONYMOUS) return [];
 
   // Macros and what is in the global scope have no qualified name.
-  const full = toName(textOf(element(member, "qualifiedname") ?? element(member, "name")));
+  const full = toName(qualifiedName(member));
   let scope = full.endsWith(`::${own}`) ? full.slice(0, -own.length - 2) : "";
   const inClass = classScopes.has(scope) && !isFriend;
   if (isFriend) {
@@ -328,6 +376,7 @@ function memberSymbols(member: XmlElement, names: Names, classScopes: Set<string
         // `defname` is the name in the definition, for when the declaration has none.
         name: textOf(element(param, "declname") ?? element(param, "defname")),
         type: normaliseType(textOf(element(param, "type")) + textOf(element(param, "array"))),
+        default: defaultOf(param),
       }));
       const { const: isConst, volatile: isVolatile, refqual } = member.attributes;
       const qualifiers = [
@@ -351,6 +400,9 @@ function memberSymbols(member: XmlElement, names: Names, classScopes: Set<string
 
 /** Everything before the last `::` that is not inside template arguments. */
 function parentOf(name: string): string {
+  // The brackets of `operator<<` don't come in pairs.
+  const operator = name.search(/::operator(?!\w)/);
+  if (operator !== -1) return name.slice(0, operator);
   let depth = 0;
   for (let i = name.length - 1; i > 0; i -= 1) {
     if (name[i] === ">") depth += 1;
@@ -360,14 +412,15 @@ function parentOf(name: string): string {
   return "";
 }
 
-/** Drops friend declarations of a function that is also there by itself, unless their documentation differs. */
+/** Drops friend declarations of a function that is also there by itself, unless template or documentation differ. */
 function mergeFriends(entries: Entry[]): ComparableSymbol[] {
   const kept = new Map<string, string[]>();
   const isNew = (symbol: ComparableSymbol): boolean => {
     const docs = JSON.stringify(symbol.docs);
-    const seen = kept.get(identity(symbol)) ?? [];
+    const key = `${identity(symbol)} ${overload(symbol)}`;
+    const seen = kept.get(key) ?? [];
     if (seen.includes(docs)) return false;
-    kept.set(identity(symbol), [...seen, docs]);
+    kept.set(key, [...seen, docs]);
     return true;
   };
   for (const { symbol, isFriend } of entries) if (!isFriend) isNew(symbol);
@@ -375,6 +428,25 @@ function mergeFriends(entries: Entry[]): ComparableSymbol[] {
 }
 
 // ---------------------------------------------------------------- files
+
+/** Doxygen writes titles as HTML inside the XML: formatting becomes `<tt>`, and `--` becomes `&ndash;`. */
+function toTitle(node: XmlElement | undefined): string {
+  return normaliseTitle(textOf(node)
+    .replace(/<\/?(?:code|tt|span|em|i|strong|b)\b[^>]*>/g, "")
+    .replace(/&(\w+);/g, (entity, name: string) => CHARACTERS[name] ?? entity));
+}
+
+const qualifiedName = (member: XmlElement): string => textOf(element(member, "qualifiedname") ?? element(member, "name"));
+
+/**
+ * Doxygen repeats a function or variable where a using declaration names it, with the same id. Only its definition
+ * still has the real name. To be sure, the original with that name must be there too.
+ */
+function isUsingDeclaration(member: XmlElement, originals: Map<string, Set<string>>): boolean {
+  const definition = textOf(element(member, "definition")).trim();
+  const others = [...(originals.get(member.attributes["id"] ?? "") ?? [])].filter((name) => name !== qualifiedName(member));
+  return others.some((name) => definition === name || definition.endsWith(` ${name}`));
+}
 
 const COMPOUNDS: Record<string, SymbolKind> = {
   class: "class", struct: "struct", union: "union", concept: "concept", namespace: "namespace",
@@ -411,12 +483,18 @@ export function convert(xml: Record<string, string>): Comparable {
     entries.push(...added);
     byId.set(id, [...(byId.get(id) ?? []), ...added.slice(0, 1)]);
   };
+  const originals = new Map<string, Set<string>>();
+  for (const member of compounds.flatMap((compound) => elements(compound, "sectiondef")).flatMap((node) => elements(node, "memberdef"))) {
+    const id = member.attributes["id"] ?? "";
+    originals.set(id, new Set([...(originals.get(id) ?? []), qualifiedName(member)]));
+  }
   const memberEntries = new Map<XmlElement, Entry[]>();
   for (const compound of compounds) {
     const { id = "", kind = "" } = compound.attributes;
     const symbolKind = COMPOUNDS[kind];
     if (symbolKind) add(id, [{ symbol: compoundSymbol(compound, symbolKind, names), isFriend: false }]);
     for (const member of elements(compound, "sectiondef").flatMap((section) => elements(section, "memberdef"))) {
+      if (!(symbolKind && isClass(symbolKind)) && isUsingDeclaration(member, originals)) continue;
       const added = memberSymbols(member, names, classScopes);
       memberEntries.set(member, added);
       add(member.attributes["id"] ?? "", added);
@@ -431,9 +509,11 @@ export function convert(xml: Record<string, string>): Comparable {
   ];
 
   const groups: ComparableGroup[] = [];
-  const sections = new Map<string, ComparableSection>();
+  const sections: ComparableSection[] = [];
   const parents = new Map<string, string[]>();
-  for (const compound of compounds) {
+  // Groups last: a block outside classes is listed in its namespace, and again in the group of its members.
+  const isOfGroup = (compound: XmlElement): number => (compound.attributes["kind"] === "group" ? 1 : 0);
+  for (const compound of compounds.toSorted((a, b) => isOfGroup(a) - isOfGroup(b))) {
     const { id = "", kind = "" } = compound.attributes;
     const isGroup = kind === "group";
     if (isGroup) {
@@ -447,26 +527,28 @@ export function convert(xml: Record<string, string>): Comparable {
       }
     }
     for (const node of elements(compound, "sectiondef")) {
-      const title = normaliseTitle(textOf(element(node, "header")));
-      if (title === "") continue;
+      const title = toTitle(element(node, "header"));
+      const docs = toDocs([], element(node, "description")?.children ?? []);
+      // The usual sections, such as the functions of a namespace, and `@{` without a name.
+      if (title === "" && docs === null) continue;
       const members = listed(node);
       for (const { symbol } of members) symbol.section = title;
-      // Members of a class can be listed in a group, so the kind of compound does not tell.
-      const outer = members.map(({ symbol }) => parentOf(symbol.name)).find((name) => classScopes.has(name));
-      const docs = toDocs([], element(node, "description")?.children ?? []);
-      // A block outside classes is listed in its namespace and again in the group of its members.
-      const section = { title, scope: outer ?? null, docs };
-      sections.set(JSON.stringify(section), section);
+      // Members of a class can be listed in a group, so there the kind of compound does not tell.
+      const outer = names.classes.get(id) ??
+        members.map(({ symbol }) => parentOf(symbol.name)).find((name) => classScopes.has(name)) ?? null;
+      const isKnown = isGroup && sections.some((other) =>
+        other.title === title && other.scope === outer && JSON.stringify(other.docs) === JSON.stringify(docs));
+      if (!isKnown) sections.push({ title, scope: outer, docs });
     }
   }
   for (const compound of compounds.filter(({ attributes }) => attributes["kind"] === "group")) {
     const id = compound.attributes["id"] ?? "";
     groups.push({
       id: titles.get(id) ?? id,
-      title: normaliseTitle(textOf(element(compound, "title")).replace(/<\/?\w+[^>]*>/g, "")),
+      title: toTitle(element(compound, "title")),
       parents: parents.get(id) ?? [],
       docs: docsOf(compound),
     });
   }
-  return { symbols: mergeFriends(entries), groups, sections: [...sections.values()] };
+  return { symbols: mergeFriends(entries), groups, sections };
 }

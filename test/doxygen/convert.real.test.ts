@@ -75,17 +75,17 @@ describe("symbols", () => {
   it("reads template parameters, constraints and bases", () => {
     const widget = find(result, "lib::Widget");
     expect(widget.templateParams).toEqual([
-      { name: "T", introducer: "Sized", concept: null },
-      { name: "N", introducer: "int", concept: null },
-      { name: "Box", introducer: "template<class>class", concept: null },
-      { name: "Rest", introducer: "typename...", concept: null },
+      { name: "T", introducer: "Sized", concept: null, default: null },
+      { name: "N", introducer: "int", concept: null, default: "3" },
+      { name: "Box", introducer: "template<class>class", concept: null, default: "Vec" },
+      { name: "Rest", introducer: "typename...", concept: null, default: null },
     ]);
     expect(widget.bases).toEqual([
       { access: "public", isVirtual: false, name: "lib::Empty", args: "" },
       { access: "protected", isVirtual: true, name: "std::vector", args: "<T>" },
     ]);
     expect(find(result, "lib::Widget::call(As&&...)")).toMatchObject({
-      templateParams: [{ name: "As", introducer: "class...", concept: null }],
+      templateParams: [{ name: "As", introducer: "class...", concept: null, default: null }],
       constraints: ["(N>1)"],
     });
     expect(result.symbols.filter(({ name }) => name === "lib::use").map((symbol) => [
@@ -102,7 +102,8 @@ describe("symbols", () => {
   });
 
   it("reads comments inside a requires expression", () => {
-    expect(find(result, "lib::Sized").requirements.map(({ brief }) => brief.text)).toEqual(["Must know its size."]);
+    expect(find(result, "lib::Sized").requirements.map(({ code, docs }) => [code, docs.brief.text]))
+      .toEqual([["{t.size()}->std::same_as<int>", "Must know its size."]]);
   });
 });
 
@@ -214,6 +215,87 @@ describe("groups and @name blocks", () => {
   });
 });
 
+describe("what is easily lost", () => {
+  let result: Comparable;
+  beforeAll(() => {
+    result = read("subtle.hpp");
+  });
+
+  it("keeps a comment that is only a character written as an entity", () => {
+    expect(find(result, "lib::only_a_character()").docs?.brief).toEqual(plain("α"));
+  });
+
+  it("keeps an inline environment apart from a display one", () => {
+    expect(find(result, "lib::inline_environment()").docs?.brief.formulas)
+      .toEqual(["$\\begin{pmatrix} a \\end{pmatrix}$"]);
+  });
+
+  it("keeps the order of parameters and notes, and default values", () => {
+    const { params, docs } = find(result, "lib::order(int, int)");
+    expect(params?.map((param) => param.default)).toEqual([null, "1+2"]);
+    expect(docs?.params.map(({ name }) => name)).toEqual(["y", "x"]);
+    expect(docs?.notes.map(({ kind }) => kind)).toEqual(["pre", "note"]);
+  });
+
+  it("finds comments inside the parentheses", () => {
+    expect(find(result, "lib::inside(int, int)").docs?.params)
+      .toEqual([{ name: "x", direction: null, description: plain("Inside the parentheses.") }]);
+  });
+
+  it("knows which requirement a comment is about", () => {
+    expect(find(result, "lib::Two").requirements.map(({ code, docs }) => [code, docs.brief.text])).toEqual([
+      ["{t.size()}->std::same_as<int>", "Has a size."],
+      ["typename T::type", "Has a type."],
+    ]);
+  });
+
+  it("keeps a friend whose template header differs from the function outside", () => {
+    const overloads = result.symbols.filter(({ name }) => name === "lib::overloaded");
+    expect(overloads.map(({ templateParams }) => templateParams[0]?.introducer).sort()).toEqual(["Two", "class"]);
+  });
+
+  it("keeps blocks with the same title in different namespaces, and the scope of one with only friends", () => {
+    expect(result.sections.map(({ title, scope }) => [title, scope]).sort())
+      .toEqual([["Friends", "lib::Holder"], ["Utility", null], ["Utility", null]]);
+  });
+
+  it("keeps template arguments in the title of a group", () => {
+    expect(result.groups.map(({ title }) => title)).toEqual(["Vector<T> of x"]);
+  });
+});
+
+describe("unusual spelling in the XML", () => {
+  let result: Comparable;
+  beforeAll(() => {
+    result = read("spelling.hpp");
+  });
+
+  it("finds the kind of constexpr conversions, and qualifiers in any order", () => {
+    expect(find(result, "lib::Spelled::operator bool() const").kind).toBe("conversion");
+    expect(find(result, "lib::Spelled::operator int() const").kind).toBe("conversion");
+    expect(find(result, "lib::Spelled::both() const volatile").kind).toBe("method");
+  });
+
+  it("does not take a using declaration for another function", () => {
+    expect(result.symbols.map(({ name }) => name).filter((name) => name.endsWith("shared"))).toEqual(["lib::shared"]);
+  });
+
+  it("finds the class of a block of operators once, also when it is in a group", () => {
+    expect(result.sections.map(({ title, scope }) => [title, scope])).toEqual([["Streams -- of x", "lib::Spelled"]]);
+  });
+
+  it("reads titles as written", () => {
+    expect(result.groups.map(({ title }) => title)).toEqual(["Box<T> and a -- b, c --- d"]);
+  });
+
+  it("keeps comments in examples, and special characters in <pre>", () => {
+    expect(find(result, "lib::example()").docs?.body.code).toEqual([
+      { lang: "cpp", text: "int a; /// doc\n/** block */" },
+      { lang: "verbatim", text: "c © x" },
+    ]);
+  });
+});
+
 // If one of these fails after a change of Doxygen's version, the fault is gone and so must be the accepted differences.
 describe("known faults of Doxygen, which stay visible", () => {
   let result: Comparable;
@@ -223,7 +305,7 @@ describe("known faults of Doxygen, which stay visible", () => {
 
   it("does not link concepts", () => {
     expect(find(result, "lib::constrained(T)").templateParams)
-      .toEqual([{ name: "T", introducer: "Number", concept: null }]);
+      .toEqual([{ name: "T", introducer: "Number", concept: null, default: null }]);
   });
 
   it("replaces a template argument by the parameter's default", () => {
