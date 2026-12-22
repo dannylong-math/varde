@@ -645,7 +645,12 @@
   }
 
   .varde-snippet {
-    margin: 1.5rem 0;
+    margin: 1rem 0 1.5rem;
+  }
+
+  /* As the code around it, which Starlight shows. */
+  .varde-snippet > .varde-code {
+    border: 1px solid var(--varde-color-line);
   }
 
   .varde-snippet > .varde-source {

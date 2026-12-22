@@ -21,7 +21,8 @@ const KINDS = [
   "/api/", "/api/topics/core/", "/api/fugacity/", "/api/global/", "/api/fugacity/EquationOfState/", "/api/fugacity/calc_pressure/",
   "/api/fugacity/PengRobinson/", "/api/fugacity/PengRobinson/SpeciesInput/", "/api/fugacity/BaseCubic/",
 ];
-const kindsOf = (site: Site) => (site.isTagged ? ["/api/", "/api/topics/core/", "/api/fugacity/pressure/"] : KINDS);
+const GUIDES = ["/guides/tutorial/", "/guides/concepts/", "/guides/implementing-a-new-eos/", "/guides/getting-started/"];
+const kindsOf = (site: Site) => [...(site.isTagged ? ["/api/", "/api/topics/core/", "/api/fugacity/pressure/"] : KINDS), ...GUIDES];
 
 for (const site of FUGACITY_SITES) {
   for (const [size, viewport] of Object.entries(SIZES)) {
@@ -42,6 +43,13 @@ for (const site of FUGACITY_SITES) {
           }
         });
       }
+
+      test("the guides fit the screen", async ({ page }) => {
+        for (const path of GUIDES) {
+          await open(page, address(site, path));
+          expect([...(await overlaps(page)), ...(await sideways(page))], path).toEqual([]);
+        }
+      });
 
       for (const mode of MODES) {
         test(`accessibility, ${mode}`, async ({ page }) => {
@@ -79,7 +87,7 @@ for (const site of FUGACITY_SITES) {
       return ids;
     };
     const targets = new Set<string>();
-    for (const path of ["/", ...pagesOf(site)]) {
+    for (const path of ["/", ...GUIDES, ...pagesOf(site)]) {
       const start = address(site, path);
       const response = await request.get(start);
       expect(response.status(), path).toBe(200);
@@ -188,3 +196,17 @@ test.describe("the search", () => {
     });
   }
 });
+
+for (const site of [article, neutral, families]) {
+  test(`${site.name}: the tutorial leads to the reference and back`, async ({ page }) => {
+    await open(page, address(site, "/guides/tutorial/"));
+    await page.locator("main").getByRole("link", { name: "fugacity::PengRobinson" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("fugacity::PengRobinson");
+    await page.locator(".varde-backlinks").getByRole("link", { name: "Model and property tutorial" }).click();
+    await expect(page).toHaveURL(address(site, "/guides/tutorial/"));
+    const embed = page.locator(".varde-embed");
+    await expect(embed.locator(".varde-signature")).toHaveCount(1);
+    await embed.getByRole("link", { name: "fugacity::calc_pressure" }).click();
+    await expect(page.locator(new URL(page.url()).hash)).toBeInViewport();
+  });
+}
