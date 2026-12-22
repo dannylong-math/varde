@@ -82,9 +82,10 @@ export function readProgram(
 
 function readHeaders(headers: readonly Header[], args: readonly string[], root: string, clang: Clang): Reading {
   const together = readTogether(headers, headers, args, root, clang);
-  if (!together.isRepeated || countErrors(together) === 0) return together;
-  // A header without an include guard was read twice, which causes errors that say nothing about the code.
-  // So read each header by itself.
+  const isOwn = ({ severity, file }: RawDiagnostic): boolean => severity !== "warning" && headers.some(({ source }) => source.path === file);
+  if (!together.isRepeated || !together.diagnostics.some(isOwn)) return together;
+  // A header without an include guard was read twice, which causes errors in it that say nothing about the code.
+  // So read each header by itself. That takes long, and does not help against errors in other libraries.
   const apart = headers.map((header) => ({ header, ...readTogether([header], headers, args, root, clang) }));
   const own = <T>(list: (result: Reading) => T[], file: (item: T) => string): T[] =>
     apart.flatMap((result) => list(result).filter((item) => file(item) === result.header.source.path));
