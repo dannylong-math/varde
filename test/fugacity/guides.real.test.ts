@@ -26,6 +26,7 @@ it("have a link to the page of the class for each of the 17 that led to /api/", 
   const all = (file: string, list: string[]) => list.map((name) => `${file} ${name} fugacity/${name.replace("fugacity::", "")}`);
   expect(found.sort()).toEqual([
     ...all("concepts.md", ["EquationOfState", "fugacity::BaseIdealEoS", "fugacity::BaseIdealEoS"]),
+    ...Array(2).fill("implementing-a-new-eos.md FUGACITY_ALWAYS_INLINE global") as string[],
     ...all("implementing-a-new-eos.md", [
       "EquationOfState", "IdealEoS", "ResidualEoS", "fugacity::BaseEoS", "fugacity::BaseIdealEoS", "fugacity::EoS", "fugacity::Nasa7", "fugacity::xlnx",
     ]),

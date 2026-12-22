@@ -15,6 +15,7 @@
 import type { Block, DocParam, Documentation, Inline, Problem, RuleName, SymbolRef } from "../model.ts";
 import type { DocsEntry } from "../comments/parse.ts";
 import type { Position } from "../comments/scan.ts";
+import { isAllowedAddress } from "../addresses.ts";
 import type { SourceRange } from "../raw.ts";
 import type { Part } from "./attach.ts";
 import { type Entity, isCallable, isMeasured, type Names, squeeze, textOf } from "./entities.ts";
@@ -143,6 +144,9 @@ export class Documents {
       return withNames(param, (name) => !knownOf(name));
     })];
     const isSameResult = first.returns && second.returns && same(first.returns, second.returns);
+    // There is place for one unit. The other stays as text.
+    const otherUnit = first.returns?.unit && second.returns?.unit && !same(first.returns.unit, second.returns.unit)
+      ? [paragraph([{ type: "text", text: `[${second.returns.unit.source}]` }])] : [];
     return {
       ...first,
       brief: first.brief.length > 0 ? first.brief : second.brief,
@@ -151,7 +155,7 @@ export class Documents {
       params: params("params"),
       tparams: params("tparams"),
       returns: !first.returns || isSameResult || !second.returns ? (first.returns ?? second.returns) : {
-        description: [...first.returns.description, ...second.returns.description], unit: first.returns.unit ?? second.returns.unit,
+        description: [...first.returns.description, ...second.returns.description, ...otherUnit], unit: first.returns.unit ?? second.returns.unit,
       },
       retvals: [...first.retvals, ...second.retvals.filter((one) => !first.retvals.some((other) => same(one, other)))],
       throws: [...first.throws, ...second.throws.filter((one) => !first.throws.some((other) => same(one, other)))],
@@ -228,10 +232,15 @@ export class Documents {
           return [{ ...node, ref: node.ref && !inLink ? guess(node.ref.query) : null }];
         case "symbol":
           return [this.#explicit(node.ref.query, node.children, range, subject)];
+        case "image":
+          this.#checkAddress(node.url, range, subject);
+          return [node];
         case "link": {
           // The parser has done those without a title.
           const [, query] = /^[@\\]ref\s+(.+?)(?:\s+".*")?$/.exec(node.url) ?? [];
-          return query === undefined ? [node] : [this.#explicit(query, node.children, range, subject)];
+          if (query !== undefined) return [this.#explicit(query, node.children, range, subject)];
+          this.#checkAddress(node.url, range, subject);
+          return [node];
         }
         case "text":
           return inLink ? [node] : linkText(node.text, guess);
@@ -241,6 +250,13 @@ export class Documents {
     };
     const linked = changeDocs(docs, { inline });
     return { ...linked, throws: linked.throws.map((item) => ({ ...item, ref: guess(item.type) ?? { ...item.ref, status: "unresolved" } })) };
+  }
+
+  /** The site shows only the text of such links. It says the same, but only once someone makes the pages. */
+  #checkAddress(url: string, range: SourceRange, { entity }: Subject): void {
+    if (isAllowedAddress(url) || !this.#isShown(entity)) return;
+    const position = (this.#context.sources.get(range.file) as SourceText).find(range, url);
+    this.#problem("unresolved-link", `The address "${url}" is not shown as a link: only http, https and mailto are allowed`, "Correct the address, or write only the text", range.file, position);
   }
 
   /** For `@ref` and `@see`, which must lead somewhere. */

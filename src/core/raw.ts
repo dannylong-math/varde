@@ -134,6 +134,11 @@ export interface RawDecl {
   /** Type of a variable, field or non-type entity; aliased type of an alias; underlying type of an enum. */
   type: Token[] | null;
   /**
+   * The value of an enumerator that has none in its signature, as a decimal number. Absent for all others, and in
+   * templates, where it can depend on the arguments.
+   */
+  value?: string;
+  /**
    * Attributes and specifiers as written, such as `nodiscard`, `constexpr`, `static`, `noexcept`, `explicit`,
    * `override`, `= default` (also for `=default`), `= 0`, and macros that stand for them. An inline namespace always has
    * `inline`, also where only a macro or an earlier declaration says so.

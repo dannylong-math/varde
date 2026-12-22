@@ -411,6 +411,7 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 - Everything else is ordinary Markdown, read by the same parser as your guides.
 - `$ ... $` is not a formula, as in Doxygen 1.18.0. When it contains TeX commands, or `\{`, which would else open a group, it is shown as written, and reported once as `malformed-command` with the right form.
 - An unknown command is shown as written, and reported with its file and line. In CI this is an error. New commands are added when a real project needs them.
+- A default value that only another declaration has is added to the signature that is shown, because it counts for that one too.
 - When a symbol is declared more than once, all its comments count, in order of precedence: those inside its class or namespace first, then friends and definitions outside it. The first brief description stays the brief, later ones become paragraphs, and the first description of a parameter counts.
 - `@internal` hides the rest of its comment, and the symbol too when nothing comes before it, whatever its other comments say. With a template, its specialisations and deduction guides are hidden too. A namespace stays when another comment documents it.
 - A comment that opens a file is about the file, also without `@file`, when an `#include` or another documentation comment stands between it and the first declaration. It stays with the declaration when it has something that only a declaration can have, such as `@param` or `@ingroup`; when the other comment only adds to it, as one with nothing but `@return` or `@ingroup` does; and when only a `//` line without an empty line separates the two.
@@ -556,7 +557,7 @@ Checked on every build, not only in tests:
 
 - Each symbol in the documented namespaces is on exactly one page or in the suppressed list.
 - Each documentation comment in your headers is attached to something or reported.
-- Joining a signature's tokens gives back the source text, ignoring spaces and what section 7.6 leaves out. It ends where a declaration can end: at its body, its value or the next declarator. That of a macro has its name and parameters.
+- Joining a signature's tokens gives back the source text, ignoring spaces and what section 7.6 leaves out or adds. It ends where a declaration can end: at its body, its value or the next declarator. That of a macro has its name and parameters.
 - The number of formulas rendered equals the number in the visible comments.
 - Every word that was read from a visible comment is in the finished documentation, and from there in the final HTML. That reading loses none is a randomised test (11.5). Units and formulas are compared separately, because their form changes.
 - Every internal link and anchor in the final HTML exists, both at `/` and under a subfolder.

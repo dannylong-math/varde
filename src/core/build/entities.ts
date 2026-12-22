@@ -11,6 +11,8 @@ import type { Suppressed, SuppressionRule } from "../model.ts";
 import type { ResolvedOptions } from "../options.ts";
 import type { RawDecl, RawProgram, SourceRange, SymbolKind, Token } from "../raw.ts";
 import type { Attachments, Membership, Part } from "./attach.ts";
+import { withDefaults } from "./defaults.ts";
+import type { SourceText } from "./source.ts";
 import { push } from "./tree.ts";
 
 export interface Entity {
@@ -65,11 +67,11 @@ export const textOf = (tokens: readonly Token[]): string => tokens.map(({ text }
 export const squeeze = (code: string): string => code.replace(/\s+/g, " ").trim().replace(/(?<!\w) | (?!\w)/g, "");
 
 /** In the order of the program. */
-export function mergeDeclarations(program: RawProgram, attached: Attachments): Map<string, Entity> {
+export function mergeDeclarations(program: RawProgram, attached: Attachments, sources: ReadonlyMap<string, SourceText>): Map<string, Entity> {
   const byId = new Map<string, RawDecl[]>();
   for (const decl of program.decls) push(byId, decl.id, decl);
   const entities = new Map<string, Entity>();
-  for (const [id, decls] of byId) entities.set(id, merge(id, decls, attached));
+  for (const [id, decls] of byId) entities.set(id, merge(id, decls, attached, sources));
   for (const entity of entities.values()) {
     entity.scope = entities.get(entity.main.parent ?? "") ?? null;
     entity.scope?.children.push(entity);
@@ -77,7 +79,7 @@ export function mergeDeclarations(program: RawProgram, attached: Attachments): M
   return entities;
 }
 
-function merge(id: string, written: readonly RawDecl[], attached: Attachments): Entity {
+function merge(id: string, written: readonly RawDecl[], attached: Attachments, sources: ReadonlyMap<string, SourceText>): Entity {
   const membershipOf = (decl: RawDecl): Membership => attached.memberships.get(decl) as Membership;
   const partsOf = (decl: RawDecl): Part[] => attached.decls.get(decl) ?? [];
   const rank = (decl: RawDecl): number => (decl.isFriend ? 2 : membershipOf(decl).isHome ? 0 : 1);
@@ -86,7 +88,7 @@ function merge(id: string, written: readonly RawDecl[], attached: Attachments): 
   const documented = decls.find((decl) => partsOf(decl).some(hasDocs));
   const definition = written.find(({ isDefinition }) => isDefinition);
   const shown = isTag(first.kind) ? definition : decls.find((decl) => rank(decl) === rank(first) && partsOf(decl).some(hasDocs));
-  const main = withDefaults(shown ?? first, decls);
+  const main = withDefaults(shown ?? first, decls, sources);
 
   const named = first.kind === "namespace" ? (attached.namespaces.get(first.qualifiedName) ?? []) : [];
   const parts = [...decls.flatMap((decl) => partsOf(decl).map((part) => ({ ...part, names: namesIn([decl], main) }))), ...named];
@@ -131,26 +133,6 @@ function namesIn(decls: readonly RawDecl[], main: RawDecl): Names {
     params: collect(({ params }) => params.map(({ name, type }) => ({ name, isPack: textOf(type).endsWith("...") }))),
     tparams: collect(({ templateParams }) => templateParams),
   };
-}
-
-/** A default value or a name may be written in only one of the declarations. */
-function withDefaults(main: RawDecl, decls: readonly RawDecl[]): RawDecl {
-  const params = main.params.map((param, i) => ({
-    ...param, name: param.name ?? find(decls, (decl) => decl.params[i]?.name), default: param.default ?? find(decls, (decl) => decl.params[i]?.default),
-  }));
-  const templateParams = main.templateParams.map((param, i) => ({
-    ...param, name: param.name ?? find(decls, (decl) => decl.templateParams[i]?.name),
-    default: param.default ?? find(decls, (decl) => decl.templateParams[i]?.default),
-  }));
-  return { ...main, params, templateParams };
-}
-
-function find<T>(decls: readonly RawDecl[], get: (decl: RawDecl) => T | null | undefined): T | null {
-  for (const decl of decls) {
-    const value = get(decl);
-    if (value !== null && value !== undefined) return value;
-  }
-  return null;
 }
 
 // -------------------------------------------------------------- visibility

@@ -49,7 +49,7 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   const names = namespaceNames(program.decls);
   const namespaces = options.namespaces.flatMap((name) => (name === "::" ? [name] : namespacesCalled(name, names)));
   redirectNamespaces(attached.namespaces, names);
-  const entities = mergeDeclarations(program, attached);
+  const entities = mergeDeclarations(program, attached, sources);
   const internalNamespaces = options.include.internalNamespaces.flatMap((name) => [name, ...namespacesCalled(name, names)]);
   const rules = suppress(entities, { namespaces, include: { ...options.include, internalNamespaces } });
   leaveOutInline(entities, rules, namespaces);
@@ -146,7 +146,7 @@ interface SymbolParts extends Pick<Symbol, "docs" | "requirements" | "groups" | 
 function toSymbol({ id, main, location, scope }: Entity, { docs, requirements, groups, include, section, clean, plan, entities }: SymbolParts): Symbol {
   const maybe = (tokens: Token[] | null): Token[] | null => tokens && clean(tokens);
   const visibleOrNull = (target: string | null): string | null => (target !== null && plan.placements.has(target) ? target : null);
-  const { kind, name, specializationArgs, qualifiedName, access, attributes, qualifiers, isFriend, isAnonymous } = main;
+  const { kind, name, specializationArgs, qualifiedName, access, attributes, qualifiers, isFriend, isAnonymous, value } = main;
   return {
     id, library: "main", kind, name, specializationArgs, qualifiedName, ...scopeIds(main, scope, entities), access,
     signature: clean(main.signature),
@@ -159,7 +159,7 @@ function toSymbol({ id, main, location, scope }: Entity, { docs, requirements, g
     bases: main.bases.map((base) => ({ ...base, type: clean(base.type), target: visibleOrNull(base.target) })),
     requirements,
     specializationOf: visibleOrNull(main.specializationOf),
-    docs, location, include, groups, section, isFriend, isAnonymous,
+    docs, location, include, groups, section, isFriend, isAnonymous, ...(value === undefined ? {} : { value }),
   };
 }
 

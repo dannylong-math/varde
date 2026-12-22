@@ -111,6 +111,8 @@ export interface Symbol {
   parent: string | null;
   /** Id of the inline namespace that it is directly in, when `qualifiedName` leaves that out. See `Model.inlineNamespaces`. */
   inlineNamespace?: string;
+  /** The value of an enumerator that has none in its signature, as a decimal number. Not for those in templates. */
+  value?: string;
   access: Access;
   signature: Token[];
   templateParams: TemplateParam[];

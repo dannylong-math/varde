@@ -540,7 +540,14 @@ class UnitReader {
       specializationOf: this.#primary(entry),
       isFriend: entry.isFriend,
       isAnonymous: name === "",
+      ...this.#value(entry),
     };
+  }
+
+  #value({ cursor, symbol, facts, shape }: Found): Pick<RawDecl, "value"> {
+    if (symbol !== "enumerator" || shape.signature.some((i) => facts.tokens.text(i) === "=")) return {};
+    for (let scope = this.#scope(cursor); scope; scope = this.#scope(scope)) if (TEMPLATES.has(this.#unit.kind(scope))) return {};
+    return { value: String(this.#unit.enumValue(cursor)) };
   }
 
   /** Clang doesn't tell for partial specialisations, which can be used where their template can. */
