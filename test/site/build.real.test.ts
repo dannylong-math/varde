@@ -35,6 +35,15 @@ it("adds the pages to a site without Starlight, below a base and without slashes
   expect(page).toMatch(/like <a href="\/docs\/reference\/cpp\/lib\/Tree">Tree<\/a>/);
 });
 
+it("links each function to its line in the source", () => {
+  // Only the place of `.git` matters when the options name a tag.
+  const { build } = start(`{ integrations: [varde({ ${OPTIONS}, repo: "https://github.com/a/b", ref: "v1" })] }`, { "include/a.hpp": HEADER, ".git/HEAD": "" });
+  const { status, output, read } = build();
+  expect(status, output).toBe(0);
+  expect(read("api/lib/cut/index.html")).toContain('href="https://github.com/a/b/blob/v1/include/a.hpp#L10"');
+  expect(read("api/lib/Tree/index.html")).toContain('href="https://github.com/a/b/blob/v1/include/a.hpp#L5"');
+});
+
 it("takes a layout of the site, and makes files as Astro is told to", () => {
   const layout = `---\nconst { title, isName, indexUrl, headings } = Astro.props;\n---\n<html><body><h1>{isName ? "Name" : "Words"}: {title}</h1><a href={indexUrl}>{headings.length}</a><slot /></body></html>`;
   const { build } = start(`{ build: { format: "file" }, integrations: [varde({ ${OPTIONS} }, { layout: "src/Mine.astro" })] }`, { "include/a.hpp": HEADER, "src/Mine.astro": layout });

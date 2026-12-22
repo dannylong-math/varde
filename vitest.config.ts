@@ -21,10 +21,10 @@ export default defineConfig({
           exclude: [...configDefaults.exclude, ...real, ...components, ...site, "test/browser/**"],
         },
       },
-      ...[{ name: "components", include: components }, { name: "site", include: site, testTimeout: 60_000 }].map((test) =>
+      ...[{ name: "components", include: components }, { name: "site", include: site, testTimeout: 60_000, hookTimeout: 60_000 }].map((test) =>
         getViteConfig({ test: { ...test, pool: "forks" }, plugins: [virtualModules({ [THEME_MODULE]: "" })] }, { configFile: false, logLevel: "error" })),
       // Tests that need libclang, Doxygen or Fugacity.
-      { extends: true, test: { name: "real", include: real, testTimeout: 60_000 } },
+      { extends: true, test: { name: "real", include: real, testTimeout: 60_000, hookTimeout: 60_000 } },
     ],
     coverage: {
       provider: "v8",
