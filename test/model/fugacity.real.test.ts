@@ -1,25 +1,15 @@
 /** The figures of SPEC.md section 11.8 that are about the model. */
-import { rmSync } from "node:fs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readProgram } from "../../src/clang/read.ts";
-import { buildModel } from "../../src/core/build/build.ts";
+import { readFileSync } from "node:fs";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { Model, Page, PageKind, Symbol } from "../../src/core/model.ts";
-import { FAMILIES, fugacityOptions, tagFugacity } from "../support/fugacity.ts";
-import { fugacity } from "../support/tools.ts";
+import { FAMILIES } from "../support/fugacity.ts";
+import { fugacityModels, REVIEW, review } from "./review.ts";
 
 let plain: Model;
 let tagged: Model;
-let root: string | null = null;
 
 beforeAll(() => {
-  const options = fugacityOptions();
-  const program = readProgram(options, fugacity());
-  plain = buildModel(program, options);
-  root = tagFugacity(program);
-  tagged = buildModel(readProgram(options, root), options);
-});
-afterAll(() => {
-  if (root !== null) rmSync(root, { recursive: true });
+  ({ plain, tagged } = fugacityModels());
 });
 
 const symbols = (model: Model, ...kinds: string[]): Symbol[] => Object.values(model.symbols).filter(({ kind }) => kinds.includes(kind));
@@ -94,4 +84,8 @@ describe("the marked copy", () => {
     expect(Object.keys(tagged.symbols)).toEqual(Object.keys(plain.symbols));
     expect(tagged.problems.map(({ rule, message }) => [rule, message])).toEqual(plain.problems.map(({ rule, message }) => [rule, message]));
   });
+});
+
+it("is described in docs/review/checkpoint-2.md. Run `node test/model/review.ts` after checking what changed", () => {
+  expect(readFileSync(REVIEW, "utf8")).toBe(review({ plain, tagged }));
 });
