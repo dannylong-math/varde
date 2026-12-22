@@ -22,7 +22,9 @@ Node can strip, and import with `.ts` extensions.
 ## Boundaries (enforced by ESLint, see `eslint/boundaries.js`)
 
 - `src/clang` is the only code that calls libclang. It returns plain data (`src/core/raw.ts`).
-- `src/core` is pure: no Astro, no libclang, no files, clock, network or environment.
+- `src/core` is pure: no Astro, no libclang, no files, clock, network or environment. Its Markdown parser, Sätteri, is
+  native code: only `src/core/comments/markdown.ts` imports it, and `src/index.ts` must not load that file. Keep its
+  version equal to the one Astro uses (`test/repo/satteri.test.ts`).
 - Nothing in `src` imports from `test`.
 - All Starlight code is in `src/starlight`.
 - The product must run on Node: no Bun-only APIs such as `Bun.file`.

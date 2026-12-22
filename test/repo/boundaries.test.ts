@@ -65,6 +65,7 @@ describe("import boundaries", { timeout: 60_000 }, () => {
 
   it.each([
     ["src/core/new.ts", 'import type { RawDecl } from "./raw.ts"; import { z } from "zod";'],
+    ["src/core/new.ts", 'import { markdownToMdast } from "satteri";'],
     ["src/clang/new.ts", 'import koffi from "koffi"; import { readFileSync } from "node:fs"; import "../core/raw.ts";'],
     ["src/astro/new.ts", 'import type { AstroIntegration } from "astro"; import "../core/model.ts"; import "../clang/locate.ts";'],
     ["src/astro/components/New.astro", '---\nimport type { Page } from "../../core/model.ts";\n---\n<p>Text</p>'],
