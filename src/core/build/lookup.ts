@@ -5,7 +5,8 @@
  * right thing. So a name never leads past a hidden symbol to another one with the same name further out.
  */
 import type { Placement, SymbolRef } from "../model.ts";
-import { type Entity, isCallable, isClass, squeeze, textOf } from "./entities.ts";
+import { type Entity, isCallable, isClass, isTag, squeeze, textOf } from "./entities.ts";
+import { isInline, shownScope } from "./inline.ts";
 import { push } from "./tree.ts";
 
 /** One part of a name such as `a::Box<int>::get`. */
@@ -38,7 +39,9 @@ export type Found =
   | { kind: "symbols"; entities: Entity[] };
 
 export type Resolution =
-  | { kind: "none" | "parameter" | "hidden" }
+  | { kind: "none" | "parameter" }
+  /** It exists, but isn't shown: also because it is outside of the namespaces, or a macro that no comment is about. */
+  | { kind: "hidden" | "outside" | "macro" }
   | { kind: "ambiguous"; names: string[] }
   | { kind: "found"; target: Entity; place: NonNullable<SymbolRef["place"]> };
 
@@ -115,9 +118,14 @@ export class Lookup {
   resolve(text: string, place: Place): Resolution {
     const found = this.find(text, place);
     if (found.kind !== "symbols") return found;
-    const visible = found.entities.filter(({ id }) => this.#placements.has(id));
+    // `fmt::v12` is shown as `fmt`.
+    const shown = new Set(found.entities.map((entity) => shownScope(entity) ?? entity));
+    const visible = [...shown].filter(({ id }) => this.#placements.has(id));
     const [target] = visible;
-    if (!target) return { kind: "hidden" };
+    if (!target) {
+      if (!found.entities.every(({ rule }) => rule === "outside-namespaces")) return { kind: "hidden" };
+      return { kind: found.entities.every(({ main }) => main.kind === "macro") ? "macro" : "outside" };
+    }
     const placementOf = ({ id }: Entity): Placement => this.#placements.get(id) as Placement;
     const { page, anchor, section } = placementOf(target);
     const isShared = visible.every((other) => placementOf(other).page === page && placementOf(other).section === section);
@@ -194,19 +202,20 @@ const symbols = (entities: Entity[]): Found => (entities.length === 0 ? { kind: 
 
 const isScope = ({ main: { kind } }: Entity): boolean => isClass(kind) || kind === "namespace" || kind === "enum";
 
-function isTransparent({ main: { kind, isAnonymous, signature } }: Entity): boolean {
+function isTransparent({ main }: Entity): boolean {
+  const { kind, isAnonymous, signature } = main;
   if (kind === "enum") return !/\benum (?:class|struct)\b/.test(textOf(signature));
-  return isAnonymous || (kind === "namespace" && /^inline\b/.test(textOf(signature)));
+  return isAnonymous || isInline(main);
 }
 
 /** Of a template and its specialisations, the one with these arguments. Any other arguments mean the template. */
 function pick(found: readonly Entity[], args: string): Entity[] {
   const special = args === "" ? [] : found.filter(({ main }) => squeeze(main.specializationArgs ?? "") === args);
   if (special.length > 0) return special;
-  const primary = found.filter(({ main }) => main.specializationArgs === null);
+  const primary = found.filter(({ main }) => main.specializationArgs === null && main.specializationOf === null);
   const rest = primary.length > 0 ? primary : [...found];
   // `Box` means the class, not its deduction guides, nor the alias in `typedef struct { ... } Box;`.
-  const classes = rest.filter(({ main }) => isClass(main.kind));
+  const classes = rest.filter(({ main }) => isTag(main.kind));
   const names = new Set(classes.map(({ main }) => main.qualifiedName));
   return rest.filter(({ main }) => !["deduction-guide", "type-alias"].includes(main.kind) || !names.has(main.qualifiedName));
 }

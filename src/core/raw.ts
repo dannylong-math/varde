@@ -15,8 +15,8 @@ export interface SourceRange {
 }
 
 /**
- * One piece of a signature. Joined together, the `text`s give the source back, apart from comments and white space:
- * each stretch of those has become one space, inside a `text` token.
+ * One piece of a signature. Joined together, the `text`s give the source back, apart from comments, `RawFile.noise` and
+ * white space: each stretch of those has become one space, inside a `text` token.
  */
 export type Token =
   | { kind: "text"; text: string }
@@ -134,8 +134,14 @@ export interface RawDecl {
   /** Type of a variable, field or non-type entity; aliased type of an alias; underlying type of an enum. */
   type: Token[] | null;
   /**
+   * The value of an enumerator that has none in its signature, as a decimal number. Absent for all others, and in
+   * templates, where it can depend on the arguments.
+   */
+  value?: string;
+  /**
    * Attributes and specifiers as written, such as `nodiscard`, `constexpr`, `static`, `noexcept`, `explicit`,
-   * `override`, `= default` (also for `=default`), `= 0`, and macros that stand for them.
+   * `override`, `= default` (also for `=default`), `= 0`, and macros that stand for them. An inline namespace always has
+   * `inline`, also where only a macro or an earlier declaration says so.
    */
   attributes: string[];
   /** `const`, `volatile`, `&` and `&&` after the parameters of a member function, in source order. */
@@ -161,11 +167,19 @@ export interface RawFile {
   include: string | null;
   /** Lines that the preprocessor skipped, without the directives around them. Both ends are inclusive. */
   skipped: { startLine: number; endLine: number }[];
+  /**
+   * Code that says nothing to a reader, in order. It counts as a comment, so no declaration starts with it and no
+   * signature shows it. These are macros without arguments that stand for nothing here, or only for what a linker needs
+   * to know, such as `__declspec(dllexport)`, and macros and `_Pragma`s that stand for a pragma, with their arguments.
+   */
+  noise: { start: number; end: number }[];
 }
 
 export interface RawDiagnostic {
   severity: "warning" | "error" | "fatal";
   message: string;
+  /** What to do about it, for a problem that is not one of the code. */
+  suggestion?: string;
   /** The `RawFile.path` of a configured file, or an absolute path. Null, with line 0, for problems with no place. */
   file: string | null;
   line: number;

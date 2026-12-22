@@ -66,9 +66,9 @@ describe("any comment", () => {
           // An unknown or malformed command stands where the problem points.
           for (const { rule, message, line, column } of problems) {
             if (rule !== "unknown-command") continue;
-            const command = message.replace("Unknown command ", "");
+            const command = message.replace(/^.* /, "");
             expect((source.split("\n")[line - 1] as string).slice(column - 1)).toMatch(command.slice(0, 2));
-            expect(message).toMatch(/^Unknown command [@\\]\w+$/);
+            expect(message).toMatch(/^(?:Unknown command|varde does not support) [@\\]\w+$/);
           }
           // Plain data, as the model must be.
           expect(JSON.parse(JSON.stringify(entries)) as CommentEntry[]).toEqual(entries);

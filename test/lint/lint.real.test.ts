@@ -29,7 +29,7 @@ const BAD: Record<Exclude<RuleName, "invariant" | "low-contrast" | "missing-sour
   "orphan-comment": [[6, 5, "No declaration that can be documented follows this comment"]],
   undocumented: [[4, 1, "f::go has no documentation"], [8, 3, "f::Box::size has no documentation"]],
   "clang-error": [[5, 8, "unknown type name 'Missing'"]],
-  "skipped-code": [[5, 7, "The preprocessor skips lines 5 to 6, which contain a documentation comment"]],
+  "skipped-code": [[5, 7, "The preprocessor skips lines 5 to 6, which contain a documentation comment, because of #ifdef F_EXTRA"]],
   "missing-snippet": [[6, 5, "use.cpp has no region [nothing]"], [7, 5, "There is no example file lost.cpp"]],
   // At the name that is not listed.
   "unhandled-declaration": [[11, 15, "The inherited member that this using declaration names is not listed in this class"]],

@@ -260,7 +260,7 @@ example of everything.
 
 | Write | To get |
 | --- | --- |
-| `` `tank::Tank` `` | A link, if this is the full name of something |
+| `` `tank::Tank` `` | A link, if this is the full name of something, or the name of a documented macro |
 | `[a tank](cpp:tank::Tank)` | A link with your own text |
 | `[the level](<cpp:tank::volume(const Tank\<T\>&, T)>)` | A link to one of several overloads. The name needs `<…>` around it because of its spaces, and `\` before each `<` and `>` inside. `f(void)` is the overload without parameters, and `f()` means all |
 | `$h^2$`, or `$$` around a block | A formula, with the macros of `math.macros` |
@@ -339,6 +339,7 @@ Strict mode is the option `strict`: `"ci"` (the default) fails on warnings only 
 | `failed` | Whether one of `problems` makes the command fail |
 | `problems` | A list of objects with `rule`, `severity` (`error` or `warning`), `message`, `suggestion` (text or null), `file`, `line` and `column` |
 | `elsewhere` | With files on the command line: the number of problems in other places |
+| `errorsElsewhere` | How many of those are errors, which can make the result for your files wrong |
 | `unknownFiles` | Files from the command line that are not among `headers` and `docs` |
 
 `file` is relative to the current folder, or absolute for files that are not yours, such as system headers. It is null for a

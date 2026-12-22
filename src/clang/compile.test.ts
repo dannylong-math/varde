@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { compileArguments, CompileSettingsError, findFiles, patternPlaces } from "./compile.ts";
+import { compileArguments, CompileSettingsError, findDeadLinks, findFiles, patternPlaces } from "./compile.ts";
 
 let root: string;
 
@@ -55,6 +55,9 @@ describe("findFiles", () => {
     symlinkSync("/dev/null", join(project, "include/device.hpp"));
     const found = findFiles(["include/**/*.hpp"], project);
     expect(found).toEqual([join(project, "include/linked/b.hpp"), join(project, "include/real/a.hpp")]);
+    symlinkSync("nowhere", join(project, "include/.#lock.hpp"));
+    symlinkSync("nowhere", join(project, "include/dead.txt"));
+    expect(findDeadLinks(["include/**/*.hpp", "include/*.hpp"], project)).toEqual([join(project, "include/dead.hpp")]);
     // The path without a link wins, also when it comes later.
     expect(findFiles(["include/a*/*.hpp", "include/real/*.hpp"], project)).toEqual([join(project, "include/real/a.hpp")]);
   });
@@ -81,6 +84,20 @@ describe("compileArguments", () => {
     expect(compileArguments(options, "/project/docs", "/clang/22")).toEqual([
       "-xc++", "-std=c++20", "-I/project/include", "-I/abs", "-DA", "-DB=1", "-stdlib=libc++", "-resource-dir", "/clang/22",
     ]);
+  });
+
+  it("resolves paths in other arguments, wherever varde runs", () => {
+    const [root, file] = [mkdtempSync(join(tmpdir(), "varde-args-")), "here.hpp"];
+    writeFileSync(join(root, file), "");
+    const read = (args: string[]) => compileArguments({ includes: [], defines: [], arguments: args }, root, "/clang/22").slice(2, -2);
+    expect(read(["-Iinc", "-I", "inc", "-isystem", "/abs", "-isysteminc", "--sysroot=inc", "-isysroot", "../inc"])).toEqual([
+      `-I${root}/inc`, "-I", `${root}/inc`, "-isystem", "/abs", `-isystem${root}/inc`, `--sysroot=${root}/inc`, "-isysroot", join(root, "../inc"),
+    ]);
+    // Clang can find these in its include folders.
+    expect(read(["-include", file, "-include", "other.hpp", "-imacros", file])).toEqual(["-include", join(root, file), "-include", "other.hpp", "-imacros", join(root, file)]);
+    const others = ["-I=inc", "-Xclang", "-I", "-Xclang", "/inc", "-DA=b", "-stdlib=libc++", "-F"];
+    expect(read(others)).toEqual(others);
+    rmSync(root, { recursive: true });
   });
 
   it("uses C++23 by default", () => {

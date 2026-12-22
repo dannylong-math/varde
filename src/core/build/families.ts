@@ -86,5 +86,13 @@ export function findFamilies(
       conflict(stray.entity, `This overload of ${name} is shown in the family ${titleOf(chosen.family)}, as another one is in it`, "Put all overloads in the family");
     }
   }
+  if (Array.isArray(options.groups)) {
+    for (const id of options.groups.filter((one) => !drafts.groups.has(one))) {
+      problems.push({
+        rule: "unresolved-link", severity: "warning", message: `There is no group ${id} in the headers`,
+        suggestion: "Correct `families.groups`, or define the group with @defgroup", file: null, line: 0, column: 0,
+      });
+    }
+  }
   return { names, groups, of, problems };
 }

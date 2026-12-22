@@ -77,14 +77,14 @@ describe("links by name", () => {
   });
 
   it("say what is wrong, and what could be meant", () => {
-    expect(link("f::Bx")).toBe("f::Bx matches nothing. Correct the name, or put it in backticks if it needs no link");
+    expect(link("f::Bx")).toBe("f::Bx matches nothing. Correct the name, or write it without a link");
     expect(link("f::Node")).toBe("f::Node matches nothing. Write the full name, such as f::Box::Node");
     expect(link("f::detail::Hidden")).toContain("f::detail::Hidden is hidden, so nothing can link to it");
     expect(link("f::Base::secret")).toContain("is hidden");
     expect(link("f::area(int)")).toBe("f::area(int) matches nothing. Write one of these: f::area(double), f::area(double, double)");
     expect(link("f::Box::at(char)")).toContain("Write one of these: f::Box::at(int), f::Box::at(int) const");
     expect(link("f::nope(int)")).toContain("Correct the name");
-    expect(link("out::Other")).toContain("is hidden");
+    expect(link("out::Other")).toContain("is not in one of `namespaces`");
     // As if it were written in each of the documented namespaces.
     const both = new Names(model, ["f::g", "f::h"]);
     expect(both.link("deep")).toMatchObject({ kind: "missing", message: "deep means several things: f::g::deep, f::h::deep" });

@@ -6,7 +6,7 @@ import type { Documentation, Model, Problem, SymbolRef } from "../model.ts";
 import type { RawDecl, RawProgram, Token } from "../raw.ts";
 import type { DocsEntry, ParsedComment } from "../comments/parse.ts";
 import type { SourceText } from "./source.ts";
-import { textOf } from "./entities.ts";
+import { isTag, textOf } from "./entities.ts";
 import { visitDocs } from "./tree.ts";
 
 export interface Evidence {
@@ -15,13 +15,15 @@ export interface Evidence {
   parsed: readonly ParsedComment[];
   /** The parts of comments that were taken into the documentation of something. */
   used: ReadonlySet<DocsEntry>;
+  /** Where each part of a visible comment should be: in one of these, which are the finished ones of the model. */
+  shown: readonly { entry: DocsEntry; isAboutParam: boolean; docs: readonly (Documentation | null)[] }[];
 }
 
 /** Not `in`: every plain object also has a `constructor` and a `toString`. */
 const has = (record: object, key: string): boolean => Object.hasOwn(record, key);
 
 export function checkInvariants(model: Model, evidence: Evidence): Problem[] {
-  return [...checkSymbols(model, evidence.program), ...checkPages(model), ...checkLinks(model), ...checkComments(model, evidence), ...checkSignatures(evidence)];
+  return [...checkSymbols(model, evidence.program), ...checkPages(model), ...checkLinks(model), ...checkComments(model, evidence), ...checkWords(model, evidence), ...checkSignatures(evidence)];
 }
 
 function violation(message: string, place?: { file: string; line: number; column: number }): Problem {
@@ -29,10 +31,10 @@ function violation(message: string, place?: { file: string; line: number; column
   return { rule: "invariant", severity: "error", message, suggestion: "This is a mistake in varde. Please report it", file, line, column };
 }
 
-/** Each symbol is on exactly one page or in the list of hidden ones. */
-function checkSymbols({ symbols, suppressed, pages, placements }: Model, { decls }: RawProgram): Problem[] {
+/** Each symbol is on exactly one page or in one of the lists of those without: hidden ones and inline namespaces. */
+function checkSymbols({ symbols, suppressed, inlineNamespaces = [], pages, placements }: Model, { decls }: RawProgram): Problem[] {
   const hidden = new Map<string, number>();
-  for (const { id } of suppressed) hidden.set(id, (hidden.get(id) ?? 0) + 1);
+  for (const { id } of [...suppressed, ...inlineNamespaces]) hidden.set(id, (hidden.get(id) ?? 0) + 1);
   const shown = new Map<string, string[]>();
   for (const { key, symbol, sections } of Object.values(pages)) {
     for (const id of [...(symbol === null ? [] : [symbol]), ...sections.flatMap((section) => section.symbols)]) shown.set(id, [...(shown.get(id) ?? []), key]);
@@ -132,32 +134,92 @@ function checkComments({ problems }: Model, { parsed, used }: Evidence): Problem
     }));
 }
 
-/** The tokens of a signature are the source, apart from spaces. */
-function checkSignatures({ program: { decls }, sources }: Evidence): Problem[] {
+/** Every word of a visible comment, as it was read, is in the finished documentation. */
+function checkWords({ problems }: Model, { shown }: Evidence): Problem[] {
+  return shown.flatMap(({ entry: { docs, range }, isAboutParam, docs: finished }) => {
+    if (!docs) return [];
+    const { file, line, endLine } = range;
+    // Of two descriptions of one parameter, the second is not shown, and reported.
+    const isTwice = problems.some((problem) => problem.rule === "param-mismatch" && problem.file === file && problem.line >= line && problem.line <= endLine);
+    if (isTwice && isAboutParam) return [];
+    const kept = new Set(finished.flatMap((one) => wordsOf(one, false)));
+    const lost = wordsOf(isTwice ? { ...docs, params: [], tparams: [] } : docs, true).filter((word) => !kept.has(word));
+    return lost.length === 0 ? [] : [violation(`The documentation lacks words of this comment: ${[...new Set(lost)].slice(0, 5).join(", ")}`, range)];
+  });
+}
+
+/** Not text, or, like the names of parameters, written as the shown declaration has them. */
+const NO_TEXT: ReadonlySet<string> = new Set(["type", "ref", "url", "id", "lang", "kind", "range", "names", "direction", "factors"]);
+
+/**
+ * The words in all texts of a piece of documentation.
+ * @param isRead Whether it is as it was read. Then `@ref` can still have the id of a group, which its title replaces.
+ */
+function wordsOf(value: unknown, isRead: boolean): string[] {
+  if (typeof value === "string") return value.match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (Array.isArray(value)) return value.flatMap((one) => wordsOf(one, isRead));
+  if (typeof value !== "object" || value === null) return [];
+  const { type, ref, children } = value as { type?: unknown; ref?: SymbolRef; children?: { text?: string }[] };
+  if (isRead && type === "symbol" && children?.length === 1 && children[0]?.text === ref?.query) return [];
+  return Object.entries(value).flatMap(([key, inner]) => (NO_TEXT.has(key) ? [] : wordsOf(inner, isRead)));
+}
+
+/**
+ * The tokens of a signature are the source, apart from spaces and noise, and nothing of the declaration is missing: what
+ * follows is its body, its value, or the next declaration.
+ */
+function checkSignatures({ program: { decls, files }, sources }: Evidence): Problem[] {
   const starts = new Map<string, number>();
   const startOf = ({ range }: RawDecl): string => `${range.file}:${range.start}`;
   for (const decl of decls) if (decl.kind !== "namespace") starts.set(startOf(decl), (starts.get(startOf(decl)) ?? 0) + 1);
   const squash = (text: string): string => text.replace(/\\\r?\n|\s+/g, "");
-  return decls.flatMap((decl) => {
+  // What signatures leave out must be the use of a macro or pragma, and nothing else.
+  const wrong = files.flatMap(({ path, text, noise }) => noise.flatMap(({ start, end }) => {
+    const left = text.slice(start, end);
+    if (/^[\p{L}_][\p{L}\p{N}_]*(?:\s*\([^]*\))?$/u.test(left)) return [];
+    return [violation(`Signatures leave out something that is no macro: ${left}`, { file: path, ...(sources.get(path) as SourceText).position(start) })];
+  }));
+  return [...wrong, ...decls.flatMap((decl) => {
     const { uncommented, code } = sources.get(decl.range.file) as SourceText;
-    const written = squash((decl.kind === "macro" ? uncommented : code).slice(decl.range.start, decl.range.end));
-    // In `int a, *b;`, the signature of `b` leaves `a` out.
-    const isAlone = decl.kind === "namespace" || starts.get(startOf(decl)) === 1;
+    const { range, nameRange, kind } = decl;
+    const source = kind === "macro" ? uncommented : code;
+    const written = squash(source.slice(range.start, range.end));
     const signature = squash(textOf(decl.signature));
-    if (isAlone ? written.startsWith(signature) : isSubsequence(decl.signature.map(({ text }) => squash(text)), written)) return [];
+    // In `int a, *b;`, the signature of `b` leaves `a` out.
+    const isAlone = kind === "namespace" || starts.get(startOf(decl)) === 1;
+    const [start = null] = MACRO.exec(source.slice(range.start, range.end)) ?? [];
+    const isRight = kind === "macro" ? start !== null && signature === squash(start)
+      : isAlone ? isWhole(signature, written, kind) || (isMacroUse(textOf(decl.signature), kind) && written.startsWith(signature))
+      : splits(signature, squash(source.slice(nameRange.start, nameRange.end))).some(([before, after]) =>
+        isSubsequence(before, squash(source.slice(range.start, nameRange.start))) && isWhole(after, squash(source.slice(nameRange.start, range.end)), kind));
+    if (isRight) return [];
     return [violation(`The signature of ${decl.qualifiedName} is not what the header says: ${textOf(decl.signature)}`, decl.range)];
-  });
+  })];
 }
 
-function isSubsequence(parts: readonly string[], text: string): boolean {
+/** Whether a signature is the start of what is written, and goes on up to where a declaration can end. */
+const isWhole = (signature: string, written: string, kind: RawDecl["kind"]): boolean =>
+  signature !== "" && written.startsWith(signature) && /^(?:[{;=:,]|try\b|$)/.test(written.slice(signature.length)) &&
+  // The bases of a class and the type of an enum are a part of it.
+  !(isTag(kind) && written.charAt(signature.length) === ":");
+
+/** The start of a `#define`, without what the macro stands for. */
+const MACRO = /^\s*#(?:\s|\\\r?\n)*define(?:\s|\\\r?\n)+[\p{L}_$][\p{L}\p{N}_$]*(?:\([^)]*\))?/u;
+
+/** For what a macro declares, as in `OPEN_CLASS(A)`, the signature is that. What follows can be anything. */
+const isMacroUse = (signature: string, kind: RawDecl["kind"]): boolean =>
+  kind !== "constructor" && /^\s*(?!(?:class|struct|union|enum|namespace|template|concept|using|typedef|auto|void|bool|char|int|long|short|float|double|unsigned|signed|const|static|inline|extern)\b)[\p{L}_][\p{L}\p{N}_]*\s*(?:\([^]*\))?\s*$/u.test(signature);
+
+/** The two sides of each place where a text has this word. */
+const splits = (text: string, word: string): [string, string][] =>
+  Array.from({ length: text.length }, (_, at) => at).filter((at) => text.startsWith(word, at)).map((at) => [text.slice(0, at), text.slice(at)]);
+
+/** One token may be put together from both sides of another declarator, so this compares characters. */
+function isSubsequence(part: string, text: string): boolean {
   let from = 0;
-  for (const part of parts) {
-    // One token may be put together from both sides of another declarator.
-    for (const char of part) {
-      const at = text.indexOf(char, from);
-      if (at < 0) return false;
-      from = at + 1;
-    }
+  for (const char of part) {
+    from = text.indexOf(char, from) + 1;
+    if (from === 0) return false;
   }
   return true;
 }

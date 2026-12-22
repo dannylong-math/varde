@@ -66,6 +66,15 @@ describe("fillSnippets", () => {
     ]);
   });
 
+  it("reports a mark that is there more than twice, but shows the first region", () => {
+    const twice = (): string => "//! [x]\none();\n//! [x]\n//! [x]\ntwo();\n//! [x]\n";
+    const { symbols, problems } = fillSnippets(withDocs(docs({ body: [snippet("a.cpp", "[x]"), snippet("a.cpp", null)] })), twice, new Map());
+    expect(symbols["C"]?.docs?.body).toMatchObject([{ text: "one();" }, { text: "one();\ntwo();" }]);
+    expect(problems.map(({ rule, message, suggestion }) => [rule, message, suggestion])).toEqual([
+      ["missing-snippet", "a.cpp has the mark [x] 4 times, and only the lines between the first two are shown", "Give each region a name of its own"],
+    ]);
+  });
+
   it("reports where the command stands, in the order of the headers", () => {
     const header = "\n/// A. @snippet a.cpp z\n/// \\snippet  a.cpp  [y (1)]\n/// @snippet b.cpp\n/// @snippet b.cppx\n";
     const range = { file: "a.hpp", start: 1, end: header.length, line: 2, column: 1, endLine: 5 };

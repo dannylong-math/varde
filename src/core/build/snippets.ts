@@ -31,6 +31,10 @@ export function findSnippet(text: string, tag: string | null): Snippet | null {
   return { text: trimCode(region.replace(MARK, "")), line, marks: marks.length };
 }
 
+/** What is wrong when a tag is used again, and what to do. */
+const tooManyMarks = (file: string, tag: string, marks: number): [message: string, suggestion: string] =>
+  [`${file} has the mark [${tag.replace(/^\[(.*)\]$/, "$1")}] ${marks} times, and only the lines between the first two are shown`, "Give each region a name of its own"];
+
 /** Where the command stands in the header. The start of the comment if it is not there, for example when it was copied. */
 function placeOf({ file, tag }: Extract<Block, { type: "snippet" }>, { start, end, line, column }: SourceRange, header: string | null): Omit<Position, "offset"> {
   const words = [file, ...(tag === null ? [] : [tag])].map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
@@ -57,14 +61,21 @@ export function fillSnippets(model: Model, read: (file: string) => string | { ou
     const block = (node: Block): Block => {
       if (node.type !== "snippet") return node;
       const content = read(node.file);
-      const text = typeof content === "string" ? (findSnippet(content, node.tag)?.text ?? null) : null;
-      if (text !== null) return { ...node, text };
+      const found = typeof content === "string" ? findSnippet(content, node.tag) : null;
       const { file } = docs.range;
       const { line, column } = placeOf(node, docs.range, headers.get(file) ?? null);
-      const { message, suggestion } = typeof content === "string"
+      const report = ({ message, suggestion }: Pick<Problem, "message" | "suggestion">): unknown =>
+        problems.set(`${file}:${line}:${column} ${message}`, { rule: "missing-snippet", severity: "warning", message, suggestion, file, line, column });
+      if (found) {
+        if (found.marks > 2) {
+          const [message, suggestion] = tooManyMarks(node.file, node.tag as string, found.marks);
+          report({ message, suggestion });
+        }
+        return { ...node, text: found.text };
+      }
+      report(typeof content === "string"
         ? { message: `${node.file} has no region [${String(node.tag)}]`, suggestion: "Mark the region with two lines //! [tag]" }
-        : missingExample(node.file, content?.outside ?? null);
-      problems.set(`${file}:${line}:${column} ${message}`, { rule: "missing-snippet", severity: "warning", message, suggestion, file, line, column });
+        : missingExample(node.file, content?.outside ?? null));
       return node;
     };
     return changeDocs(docs, { block }) as T;

@@ -85,6 +85,13 @@ it("says nothing when the header is fine", () => {
   expect(edit(write("repo/include/shop.hpp", GOOD))).toEqual(nothing);
 });
 
+it("mentions errors in other headers, because they can make the result wrong", () => {
+  write("repo/include/other.hpp", "namespace shop {\nMissing a;\nMissing b;\n}\n");
+  const text = "errors in other headers or in the options, which can make its result for include/shop.hpp wrong. Run varde lint without file names to see them.";
+  expect(edit(join(root, "repo/include/shop.hpp")).context).toMatch(new RegExp(`^varde lint found a problem[^]*\nvarde lint found 2 ${text.replaceAll(".", "\\.")}$`));
+  expect(edit(write("repo/include/shop.hpp", GOOD))).toEqual({ context: `varde lint found 2 ${text}`, user: undefined });
+});
+
 it("says nothing about files that are not documented headers", () => {
   expect(edit(write("repo/tests/helper.hpp", BAD))).toEqual(nothing);
   install("process.exit(3);");

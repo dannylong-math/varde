@@ -677,9 +677,20 @@ describe("mistakes", () => {
     expect(parse(lines("Sets $HOME to \\path as in `$a$`")).problems.map(({ message }) => message)).toEqual(["Unknown command \\path"]);
   });
 
+  it("says of Doxygen's other commands that they are not supported, and what to write instead", () => {
+    const { problems } = parse(lines("The \\cite one, \\relates two, @page three, @b four and @return five.", "", "@image html a.png"));
+    expect(problems.map(({ rule, message, suggestion }) => [rule, message, suggestion])).toEqual([
+      ["unknown-command", "varde does not support \\cite", "Say it in another way, or put the command in backticks if it is only text"],
+      ["unknown-command", "varde does not support \\relates", "Say it in another way, or put the command in backticks if it is only text"],
+      ["unknown-command", "varde does not support @page", "Say it in another way, or put the command in backticks if it is only text"],
+      ["unknown-command", "varde does not support @b", "Write **word**, or put the command in backticks if it is only text"],
+      ["unknown-command", "varde does not support @image", "Write ![what it shows](/address), or put the command in backticks if it is only text"],
+    ]);
+  });
+
   it("reports \\n, which Doxygen reads as a line break, also after a word", () => {
     expect(complaints("One.\\n Two\\n", "C:\\n \\n")).toEqual([
-      "1:9 unknown-command: Unknown command \\n", "1:15 unknown-command: Unknown command \\n", "2:10 unknown-command: Unknown command \\n",
+      "1:9 unknown-command: varde does not support \\n", "1:15 unknown-command: varde does not support \\n", "2:10 unknown-command: varde does not support \\n",
     ]);
   });
 

@@ -129,7 +129,7 @@ class A {
 }`, { include: { private: false } });
     expect(Object.values(model.namedSections).map(({ title }) => title)).toEqual(["Shown", "Loose"]);
     expect(named(model, "f::open").section).toBeNull();
-    expect(problems(model)).toEqual([]);
+    expect(problems(model)).toEqual(["orphan-comment a.hpp:25 The block @name Loose has no members"]);
     expect(JSON.stringify({ ...model, suppressed: [] })).not.toMatch(/Secret|Deeper/);
   });
 });

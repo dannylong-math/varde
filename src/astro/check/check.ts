@@ -186,7 +186,8 @@ function checkSymbols(address: string, scan: Scan, model: Model, key: string, id
   const visible = ids.flatMap((id) => model.symbols[id] ?? []);
   const isNamespace = model.pages[key]?.kind === "namespace";
   const isDeclared = ({ kind }: { kind: string }): boolean => !(isNamespace && kind === "namespace");
-  const signatureOf = (symbol: Model["symbols"][string]): string => compact(symbol.signature.map((token) => token.text).join(""));
+  const signatureOf = (symbol: Model["symbols"][string]): string =>
+    compact(symbol.signature.map((token) => token.text).join("") + (symbol.value === undefined ? "" : `=${symbol.value}`));
   const countIn = (all: string, part: string): number => (part === "" ? 0 : all.split(part).length - 1);
   // Declarations can be the same, and `void f()` is also the start of `void f() const`: each counts.
   const declared = visible.filter(isDeclared).map(signatureOf);

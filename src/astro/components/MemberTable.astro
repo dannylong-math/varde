@@ -52,7 +52,7 @@ const hasUnits = symbols.some(({ docs }) => (docs?.unit ?? null) !== null);
               : <p class="varde-undocumented">Not documented.</p>}
             <Blocks site={place} blocks={text} level={level} />
             {symbol.docs && <ReferenceTable site={place} docs={symbol.docs} level={level} />}
-            <p class="varde-declaration"><code><Tokens site={site} tokens={symbol.signature} self={symbol.id} /></code>{" "}<Source site={site} symbol={symbol} short /></p>
+            <p class="varde-declaration"><code><Tokens site={site} tokens={symbol.signature} self={symbol.id} />{symbol.value !== undefined && ` = ${symbol.value}`}</code>{" "}<Source site={site} symbol={symbol} short /></p>
           </td>{" "}
           {hasUnits && <td role="cell" class="varde-cell-unit"><Unit unit={symbol.docs?.unit ?? null} /></td>}
         </tr>

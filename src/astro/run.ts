@@ -118,8 +118,7 @@ export function showModel(run: Run, loaded: Loaded): void {
   run.problems.set("model", loaded.model.problems);
 }
 
-/** CI services set `CI`, usually to `true`. */
-export const isCI = (env: Record<string, string | undefined>): boolean => ![undefined, "", "0", "false"].includes(env["CI"]);
+export { isCI } from "../core/severity.ts";
 
 /** Writes problems to the log. Those that stop a build are errors. */
 export function logProblems(problems: readonly Problem[], strict: ResolvedOptions["strict"], ci: boolean, logger: Log): void {

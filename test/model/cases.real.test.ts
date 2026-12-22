@@ -45,7 +45,7 @@ struct B { union { int y;
   });
 
   it("report `///<` with nothing before it", () => {
-    expect(problems(modelOf("///< Nothing.\nnamespace f {}"))).toEqual([
+    expect(problems(modelOf("///< Nothing.\nnamespace f { int a; }"))).toEqual([
       "orphan-comment a.hpp:1 There is no declaration before this comment that it can document",
     ]);
   });
@@ -124,7 +124,7 @@ describe("problems", () => {
       "a.hpp": '#include "other.h"\n#warning "careful"\nnamespace f { Missing x; }', "other.h": "int y = nothing;",
     }, { namespaces: ["f", "g"] });
     expect(model.problems.map(({ rule, severity, file, line }) => [rule, severity, file?.replace(/^.*\//, "") ?? null, line])).toEqual([
-      ["unresolved-link", "warning", null, 0],
+      ["unresolved-link", "error", null, 0],
       ["clang-error", "warning", "a.hpp", 2],
       ["clang-error", "error", "a.hpp", 3],
       ["clang-error", "error", "other.h", 1],
@@ -133,7 +133,7 @@ describe("problems", () => {
 
   it("count the comments in skipped code", () => {
     expect(problems(modelOf("namespace f {\n#if 0\n/// A.\nint a;\n/// B.\nint b;\n#endif\n#if 0\n// Ordinary.\n#endif\n}\n#if 0\nint c;"))).toContain(
-      "skipped-code a.hpp:3 The preprocessor skips lines 3 to 6, which contain 2 documentation comments",
+      "skipped-code a.hpp:3 The preprocessor skips lines 3 to 6, which contain 2 documentation comments, because of #if 0",
     );
   });
 
@@ -437,4 +437,43 @@ void go();
       "hidden outside-namespaces (namespace)", "hidden outside-namespaces (union)", "hidden outside-namespaces x",
     ]);
   });
+});
+
+it("no page is called index, which servers show for the folder", () => {
+  const model = modelOf("int index;\nvoid Index();\nnamespace f {\nvoid index();\nstruct a { void index(); };\nnamespace index { struct index {}; }\n}", { namespaces: ["::"] });
+  expect(Object.keys(model.pages).filter((path) => /(?:^|\/)index$/i.test(path))).toEqual([]);
+  expect(Object.keys(model.pages)).toEqual(expect.arrayContaining(["Index-function", "f/index-function", "f/index-namespace", "f/index-namespace/index-class"]));
+});
+
+it("an @name block without members is reported, unless what is in it is hidden", () => {
+  const model = modelOf(`#define F_ONLY 1
+/// @name Top
+/// Of nothing.
+/// @{
+/// @}
+namespace f {
+/// @name Empty
+/// Of nothing.
+/// @{
+/// @}
+/// @name Full
+/// @{
+
+int a;
+/// @}
+struct A {
+  /// @name Gone
+  /// Of nothing.
+private:
+  /// @name Hidden
+  /// Of something hidden.
+  int b;
+};
+namespace detail { struct B {
+  /// @name Unseen
+}; }
+}`, { include: { private: false } });
+  expect(problems(model)).toEqual([
+    "orphan-comment a.hpp:2 The block @name Top has no members", "orphan-comment a.hpp:7 The block @name Empty has no members", "orphan-comment a.hpp:17 The block @name Gone has no members",
+  ]);
 });

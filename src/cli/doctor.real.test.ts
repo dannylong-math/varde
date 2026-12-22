@@ -38,7 +38,7 @@ describe("doctor", () => {
     configure({ compile: { includes: ["include"] } });
     const checks = await doctor({ cwd: root });
     expect(summary(checks)).toEqual([
-      "Node: ok", "libclang: ok", "Clang's headers: ok", "Config: ok", "Compile settings: ok", "Headers: ok",
+      "Node: ok", "libclang: ok", "Clang's headers: ok", "Config: ok", "Compile settings: ok", "Headers: ok", "Options: ok",
     ]);
     expect(formatChecks(checks)).toContain("Everything works.");
   });
@@ -71,12 +71,27 @@ describe("doctor", () => {
     });
   });
 
+  it("reports namespaces that are not there, or have nothing to document, and what there is", async () => {
+    configure({ namespaces: ["sjop"] });
+    expect(await failure()).toMatchObject({ name: "Options", detail: "There is no namespace sjop in the headers", fix: "Correct `namespaces`: the headers have shop" });
+    writeFileSync(join(root, "include/empty.hpp"), "namespace empty {}\n");
+    configure({ namespaces: ["shop", "empty"] }, "other.mjs");
+    expect(await failure({ config: "other.mjs" })).toMatchObject({ name: "Options", detail: "The namespace empty has nothing to document" });
+  });
+
+  it("accepts headers without include guards, as the reader does", async () => {
+    writeFileSync(join(root, "include/shop.hpp"), "namespace shop { struct A {}; }\n");
+    writeFileSync(join(root, "include/use.hpp"), '#include "shop.hpp"\nnamespace shop { A a(); }\n');
+    configure();
+    expect((await doctor({ cwd: root })).filter(({ status }) => status !== "ok")).toEqual([]);
+  });
+
   it("reports other C++ errors", async () => {
     writeFileSync(join(root, "include/shop.hpp"), "Unknown a;\nUnknown b;\n");
     configure();
     const { detail, fix } = await failure();
     expect(detail).toContain("2 errors");
-    expect(fix).toContain("the same standard, includes and defines");
+    expect(fix).toMatch(/the same standard, includes and defines.*, or correct the code/);
   });
 
   it.each<[string, Partial<VardeOptions>, string]>([

@@ -244,7 +244,7 @@ describe("what each symbol says", () => {
   const at: [string, number] = ["a.hpp", 1];
   const Kind = symbol({ id: "lib::Kind", kind: "enum", name: "Kind", parent: "lib", signature: "enum {Kind|lib::Kind}", at, docs: { brief: "What there is." } });
   const [apple, pear] = [["apple", "Red and round."], ["pear", "Green and long."]].map(([name = "", brief = ""]) =>
-    symbol({ id: `lib::Kind::${name}`, kind: "enumerator", name, parent: "lib::Kind", signature: `{${name}|lib::Kind::${name}}`, at, docs: { brief } })) as [Symbol, Symbol];
+    symbol({ id: `lib::Kind::${name}`, kind: "enumerator", name, parent: "lib::Kind", signature: `{${name}|lib::Kind::${name}}`, at, docs: { brief }, ...(name === "pear" ? { value: "4" } : {}) })) as [Symbol, Symbol];
   const pick = symbol({
     id: "lib::pick", kind: "function", name: "pick", parent: "lib", signature: "{Kind|lib::Kind} {pick|lib::pick}({Kind|lib::Kind} <<k>> = {pear|lib::Kind::pear})", at,
     docs: { brief: "Picks one.", body: [note("pre", "it is ripe"), note("post", "the tree is lighter"), note("invariant", "the tree stands")] },
@@ -257,7 +257,7 @@ describe("what each symbol says", () => {
   it("is beside its own name", async () => {
     const rows = rowsOf(await show());
     expect(rows).toContain("apple Red and round. apple");
-    expect(rows).toContain("pear Green and long. pear");
+    expect(rows).toContain("pear Green and long. pear = 4");
   });
 
   it("has the right word for each kind of condition", async () => {

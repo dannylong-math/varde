@@ -314,7 +314,7 @@ class FileAttacher {
   #isAboutFile(part: Part): boolean {
     const { trailing, range } = part.comment;
     const { source, parsed } = this.#file;
-    if (part.comment !== source.comments[0] || trailing || !hasDocs(part) || isAboutDeclaration(part.entry) || source.previousCode(range.start) > 0) return false;
+    if (part.comment !== source.comments[0] || trailing || source.directiveAt(range.start) || !hasDocs(part) || isAboutDeclaration(part.entry) || source.previousCode(range.start) > 0) return false;
     const next = Math.min(source.nextCode(range.end), this.#macroAfter(range.end)?.range.start ?? Infinity);
     const other = parsed.find(({ comment, entries }) => comment.range.start >= range.end && !entries.every(isAddition))?.comment.range;
     // Without an empty line, a `//` comment between two others doesn't separate them.
@@ -327,7 +327,7 @@ class FileAttacher {
 
   #declaration(part: Part): void {
     const { comment, entry } = part;
-    const target = comment.trailing ? this.#before(comment.range) : this.#after(comment.range);
+    const target = this.#onDirective(comment.range) ?? (comment.trailing ? this.#before(comment.range) : this.#after(comment.range));
     if ("decl" in target) add(this.#result.decls, target.decl, target.param ? { ...part, param: target.param } : part);
     else if ("requirement" in target) add(this.#result.requirements, target.requirement, part);
     else this.#problem(target.rule ?? "orphan-comment", target.orphan, target.suggestion, startOfEntry(entry));
@@ -339,6 +339,18 @@ class FileAttacher {
     const isGuard = ({ range }: RawDecl): boolean => guard !== null && guard.start <= range.start && range.start < guard.end;
     const index = countWhere(this.#macros, ({ range }) => range.start < offset);
     return this.#macros[index] && isGuard(this.#macros[index]) ? this.#macros[index + 1] : this.#macros[index];
+  }
+
+  /** For a comment on the line of a directive: the macro that this defines. Null for other comments. */
+  #onDirective({ start }: SourceRange): Target | null {
+    const directive = this.#file.source.directiveAt(start);
+    if (!directive) return null;
+    const macro = this.#macros[countWhere(this.#macros, ({ range }) => range.start < start) - 1];
+    if (macro && macro.range.start >= directive.start) return { decl: macro };
+    return {
+      orphan: "This comment is on the line of a preprocessor directive, which can't be documented",
+      suggestion: "Put it on a line of its own before the declaration that it documents, or write an ordinary comment with //",
+    };
   }
 
   /** What starts after a comment. */
@@ -377,8 +389,6 @@ class FileAttacher {
     const ended = this.#byEnd.slice(countWhere(this.#byEnd, ({ range }) => range.end < first), countWhere(this.#byEnd, ({ range }) => range.end <= previous));
     // Of several, the one that starts last: in `struct { int x; } point;`, that is not the class.
     const decl = ended.toSorted((a, b) => a.range.start - b.range.start).at(-1);
-    const macro = this.#macros[countWhere(this.#macros, ({ range }) => range.end <= start) - 1];
-    if (macro && macro.range.end > previous && macro.range.endLine === source.position(start).line) return { decl: macro };
     if (decl) return { decl };
     const around = this.#decls.around(start);
     const nearby = around && this.#inside(around, start, ({ range }) => isBetween(range.end, /^[\s,;]*$/));
@@ -398,7 +408,7 @@ class FileAttacher {
       if (param.name !== null) return { decl, param: { name: param.name, isTemplate: param === inTemplate } };
       return { orphan: "This comment is about a parameter without a name", suggestion: "Name the parameter" };
     }
-    if (isInBrackets(this.#file.source.code.slice(decl.range.start, offset))) {
+    if (isInBrackets(this.#file.source.code.slice(decl.range.start, offset)) || this.#isOpenedByMacro(decl, offset)) {
       if (decl.kind === "namespace") return null;
       const name = decl.name === "" ? `this ${decl.kind}` : decl.qualifiedName;
       return {
@@ -407,6 +417,14 @@ class FileAttacher {
       };
     }
     return { decl };
+  }
+
+  /** Whether a macro before this place has opened a scope or body, as in `BEGIN_NAMESPACE`, so that no bracket shows it. */
+  #isOpenedByMacro({ id, nameRange, isAnonymous, signature }: RawDecl, offset: number): boolean {
+    if (offset < nameRange.end) return false;
+    // Something without a name has its keyword there.
+    if (isAnonymous) return !SCOPES.has(this.#file.source.code.slice(nameRange.start, nameRange.end) as SymbolKind);
+    return !signature.some((token) => token.kind === "symbol" && token.target === id);
   }
 
   #problem(rule: RuleName, message: string, suggestion: string, { line, column }: { line: number; column: number }): void {

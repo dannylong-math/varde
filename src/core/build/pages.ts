@@ -11,6 +11,7 @@ import type { Inline, Page, PageKind, PageSection, Placement } from "../model.ts
 import type { GroupDraft, Part, SectionDraft } from "./attach.ts";
 import { type Entity, isCallable, isClass, squeeze, textOf } from "./entities.ts";
 import type { Families } from "./families.ts";
+import { shownScope } from "./inline.ts";
 import { NameAllocator, shortHash, slugOfName, slugOfTitle } from "./names.ts";
 import { push, visitDocs } from "./tree.ts";
 
@@ -55,12 +56,11 @@ const PRECEDENCE: readonly PageKind[] = ["namespace", "class", "concept", "funct
 export function planPages(input: PageInput): PagePlan {
   const { visible, entities, groupsOf, groups, sections, families, partsOf } = input;
   const shown = new Set(visible);
-  const parentOf = ({ main }: Entity): Entity | null => entities.get(main.parent ?? "") ?? null;
   /** The class or namespace with a name around a symbol. */
   const containerOf = (entity: Entity): Entity | null => {
-    let parent = parentOf(entity);
-    while (parent && (parent.main.isAnonymous || parent.main.kind === "enum")) parent = parentOf(parent);
-    return parent;
+    let { scope } = entity;
+    while (scope && (scope.main.isAnonymous || scope.main.kind === "enum")) ({ scope } = scope);
+    return scope;
   };
 
   // ------------------------------------------------------------ which pages there are
@@ -112,8 +112,7 @@ export function planPages(input: PageInput): PagePlan {
     return container && shown.has(container) ? ownPage(container, "namespace") : globalPage();
   };
   for (const entity of visible) {
-    const inEnum = parentOf(entity);
-    if (entity.main.kind === "enumerator" && inEnum) continue;
+    if (entity.main.kind === "enumerator" && entity.scope) continue;
     const home = homeOf(entity);
     draftOf.set(entity, home);
     if (home.symbol !== entity) home.members.push(entity);
@@ -137,7 +136,11 @@ export function planPages(input: PageInput): PagePlan {
   };
   for (const kind of PRECEDENCE) {
     for (const page of drafts.values()) {
-      if (page.kind === kind) paths.set(page, allocator.allocate(joinPath(pathOfScope(page.container), page.name), kind, identityOf(page)));
+      if (page.kind !== kind) continue;
+      const folder = pathOfScope(page.container);
+      // Servers show `f/index.html` for `f/`, which is another page.
+      allocator.reserve(joinPath(folder, "index"));
+      paths.set(page, allocator.allocate(joinPath(folder, page.name), kind, identityOf(page)));
     }
   }
 
@@ -149,7 +152,7 @@ export function planPages(input: PageInput): PagePlan {
     ...(groups.get(page.group ?? "")?.parts ?? []),
   ]]));
   for (const { id, part, scope } of sections) {
-    const around = entities.get(scope?.id ?? "");
+    const around = shownScope(entities.get(scope?.id ?? "") ?? null);
     const page = drafts.get(`@name ${id}`) ?? (around && draftOf.get(around));
     if (page) comments.get(page)?.push(part);
   }

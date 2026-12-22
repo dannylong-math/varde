@@ -13,6 +13,7 @@
  * name Access in f::Box                 an @name block
  * file a.hpp                            only files with documentation
  * hidden private f::Box::secret         the rule and the symbol
+ * inline f::v1                          an inline namespace that is left out of names
  * unresolved-link a.hpp:7 message       a problem
  * ```
  *
@@ -63,6 +64,7 @@ export function compactModel(model: Model): string {
     addDocs(1, docs);
   }
   for (const { rule, qualifiedName } of model.suppressed) add(0, `hidden ${rule} ${qualifiedName}`);
+  for (const { qualifiedName } of model.inlineNamespaces ?? []) add(0, `inline ${qualifiedName}`);
   for (const { rule, file, line, message } of model.problems) add(0, `${rule} ${file ?? "-"}:${line} ${message}`);
   return lines.join("\n");
 }
