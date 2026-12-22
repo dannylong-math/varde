@@ -28,7 +28,7 @@ const program: RawProgram = {
     decl("variable", "a", "int a;"), decl("function", "f", "void f(int x);"), decl("variable", "b", "int b,"),
     { ...decl("variable", "c", "int b, *c;"), signature: code("int *c") }, decl("namespace", "detail", "namespace detail { }"),
   ],
-  diagnostics: [], unhandled: [],
+  diagnostics: [], unhandled: [], includes: [],
 };
 const options = parseOptions({ headers: ["a.hpp"], namespaces: ["::"], include: { internalNamespaces: ["detail"] } });
 

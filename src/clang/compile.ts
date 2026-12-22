@@ -1,6 +1,6 @@
 /** Turns the `compile` options into arguments for Clang. */
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, extname, join, matchesGlob, resolve } from "node:path";
+import { basename, extname, join, matchesGlob, relative, resolve } from "node:path";
 import type { CompileOptions } from "../core/options.ts";
 
 export const DEFAULT_STD = "c++23";
@@ -31,16 +31,30 @@ interface FoundFile {
   linked: boolean;
 }
 
-function matches(pattern: string, root: string): FoundFile[] {
+/**
+ * What decides which files belong to the patterns, for noticing changes: a path that `matches` may be one of
+ * `findFiles`, now or when it exists. All are below one of `places`, which are folders and files.
+ */
+export function patternPlaces(patterns: readonly string[], root: string): { places: string[]; matches: (path: string) => boolean } {
+  const all = patterns.map((pattern) => splitPattern(pattern, root));
+  return {
+    places: [...new Set(all.map(({ base }) => base))],
+    matches: (path) => all.some(({ base, rest }) => (rest === null ? path === base : path.startsWith(join(base, "/")) && matchesGlob(relative(base, path), rest))),
+  };
+}
+
+/** The part of a pattern before the first wildcard, and what comes after it; null when there is none. */
+function splitPattern(pattern: string, root: string): { base: string; rest: string | null } {
   const parts = pattern.split("/");
   const magic = parts.findIndex((part) => /[*?[{]|[@+!]\(/.test(part));
-  if (magic < 0) {
-    const path = resolve(root, pattern);
-    return kindOf(path) === "file" ? [{ path, real: realpathSync(path), linked: false }] : [];
-  }
+  if (magic < 0) return { base: resolve(root, pattern), rest: null };
   // With a slash after each part, `/**` gives `/` and `**` gives nothing, which means the root.
-  const base = resolve(root, parts.slice(0, magic).map((part) => `${part}/`).join(""));
-  const rest = parts.slice(magic).join("/");
+  return { base: resolve(root, parts.slice(0, magic).map((part) => `${part}/`).join("")), rest: parts.slice(magic).join("/") };
+}
+
+function matches(pattern: string, root: string): FoundFile[] {
+  const { base, rest } = splitPattern(pattern, root);
+  if (rest === null) return kindOf(base) === "file" ? [{ path: base, real: realpathSync(base), linked: false }] : [];
   if (kindOf(base) !== "folder") return [];
   return walk(base, "", [realpathSync(base)], false).filter(({ name }) => matchesGlob(name, rest));
 }

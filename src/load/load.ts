@@ -7,16 +7,33 @@ import { fillSnippets } from "../core/build/snippets.ts";
 import type { Model } from "../core/model.ts";
 import type { ResolvedOptions } from "../core/options.ts";
 
+export interface Project {
+  model: Model;
+  /**
+   * Absolute paths of the files that decide about the model, besides those that `headers` and `docs` name: included
+   * headers and example files, also where a missing one was looked for.
+   */
+  inputs: string[];
+}
+
 /**
- * Mistakes in the headers are in `problems` of the result. Throws what `readProgram` throws, for mistakes in the setup.
+ * Mistakes in the headers are in `problems` of the model. Throws what `readProgram` throws, for mistakes in the setup.
  *
  * @param root Folder that relative paths in the options start from.
  */
-export function loadModel(options: ResolvedOptions, root: string): Model {
+export function loadProject(options: ResolvedOptions, root: string): Project {
+  const examples = new Set<string>();
   const folders = [".", ...options.examples].map((folder) => resolve(root, folder));
   const read = (file: string): string | null => {
-    const path = folders.map((folder) => resolve(folder, file)).find((candidate) => statSync(candidate, { throwIfNoEntry: false })?.isFile());
+    const candidates = folders.map((folder) => resolve(folder, file));
+    for (const candidate of candidates) examples.add(candidate);
+    const path = candidates.find((candidate) => statSync(candidate, { throwIfNoEntry: false })?.isFile());
     return path === undefined ? null : readFileSync(path, "utf8");
   };
-  return fillSnippets(buildModel(readProgram(options, root), options), read);
+  const program = readProgram(options, root);
+  const model = fillSnippets(buildModel(program, options), read);
+  return { model, inputs: [...program.includes, ...examples] };
 }
+
+/** Only the model. */
+export const loadModel = (options: ResolvedOptions, root: string): Model => loadProject(options, root).model;
