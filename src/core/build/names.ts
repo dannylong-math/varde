@@ -1,13 +1,14 @@
 /** Readable names for URLs and anchors: SPEC.md section 7.4. */
 
-const OPERATORS: Readonly<Record<string, string>> = {
+/** Maps, as a type may be called `toString`, which every plain object has. */
+const OPERATORS: ReadonlyMap<string, string> = new Map(Object.entries({
   "+": "plus", "-": "minus", "*": "star", "/": "slash", "%": "percent", "^": "caret", "&": "and", "|": "or", "~": "tilde",
   "!": "not", "=": "assign", "<": "lt", ">": "gt", "+=": "plus-assign", "-=": "minus-assign", "*=": "star-assign",
   "/=": "slash-assign", "%=": "percent-assign", "^=": "caret-assign", "&=": "and-assign", "|=": "or-assign",
   "<<": "shl", ">>": "shr", "<<=": "shl-assign", ">>=": "shr-assign", "==": "eq", "!=": "ne", "<=": "le", ">=": "ge",
   "<=>": "spaceship", "&&": "and-and", "||": "or-or", "++": "plus-plus", "--": "minus-minus", ",": "comma",
   "->*": "arrow-star", "->": "arrow", "()": "call", "[]": "index",
-};
+}));
 
 /** Whatever is written in types, such as `T*` in `Box<T*>`. */
 const SIGNS: Readonly<Record<string, string>> = {
@@ -22,7 +23,7 @@ export function slugOfName(name: string, args = ""): string {
   let slug: string;
   if (literal) slug = `operator-literal-${literal[1] as string}`;
   else if (operator !== undefined) {
-    const known = OPERATORS[operator.replace(/\s/g, "")];
+    const known = OPERATORS.get(operator.replace(/\s/g, ""));
     slug = `operator-${known ?? slugOfType(operator)}`;
   } else if (name.startsWith("~")) slug = `${name.slice(1)}-destructor`;
   else slug = slugOfType(name);

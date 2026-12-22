@@ -1,6 +1,6 @@
 /** Small cases that need no fixture of their own. Doxygen is asked about the fixtures only. */
 import { describe, expect, it } from "vitest";
-import type { Symbol } from "../../src/core/model.ts";
+import type { Model, Symbol } from "../../src/core/model.ts";
 import { lines, modelOf, problems } from "../support/build.ts";
 
 describe("comments", () => {
@@ -150,6 +150,48 @@ describe("problems", () => {
     const model = modelOf("namespace f {\n/// A.\n///\n/// \\f[\\begin{nope}\\end{nope}\\f]\nint a;\n}");
     expect(model.problems).toMatchObject([{ rule: "math-invalid", line: 2 }]);
   });
+});
+
+it("warns about using declarations in classes, which are not mistakes", () => {
+  const model = modelOf("namespace f {\nstruct A { void go(); };\nstruct B : private A {\n  using A::go;\n};\n}");
+  expect(model.problems).toMatchObject([{
+    rule: "unhandled-declaration", severity: "warning", line: 4, message: "The inherited member that this using declaration names is not listed in this class",
+  }]);
+});
+
+it("can handle names that every JavaScript object has", () => {
+  const model = modelOf(`/// @defgroup constructor Group
+/// @defgroup __proto__ Other
+/// @ingroup constructor
+namespace f {
+/// @name valueOf
+/// @{
+
+/// \`toString\`, hasOwnProperty() and @ref constructor.
+/// @ingroup __proto__
+struct toString { operator toString(); int constructor; };
+/// @ingroup constructor
+void hasOwnProperty(int valueOf);
+/// @ingroup toString
+void __proto__();
+/// @}
+}
+namespace constructor { int toString; }
+/// @ref __proto__
+void valueOf();`, { namespaces: ["::"], families: { names: false } });
+  expect(Object.keys(model.pages)).toEqual([
+    "f", "f/toString", "f/hasOwnProperty", "f/__proto__", "constructor", "valueOf", "topics/constructor", "topics/__proto__", "global",
+  ]);
+  // `constructor` is a group and a namespace.
+  expect(lines(model, /^(#|:)/)).toEqual([
+    ": `toString`, {hasOwnProperty() -> f/hasOwnProperty#hasOwnProperty} and {constructor ?}.", "#operator-toString operator toString",
+    "#constructor constructor", "#hasOwnProperty hasOwnProperty", "#__proto__ __proto__", "#toString toString",
+    "#valueOf valueOf", ": {Other -> topics/__proto__}",
+  ]);
+  expect(problems(model).filter((problem) => !problem.startsWith("clang-error"))).toEqual([
+    "unresolved-link a.hpp:8 constructor means several things", "unresolved-link a.hpp:13 There is no group toString",
+  ]);
+  expect(Object.keys((JSON.parse(JSON.stringify(model)) as Model).groups)).toEqual(["constructor", "__proto__"]);
 });
 
 describe("documentation", () => {

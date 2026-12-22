@@ -124,11 +124,14 @@ describe("names in comments", () => {
         });
         const { program, options } = readSource(`${code}${probes.join("\n")}\n`, { namespaces: ["::"] });
         const model = buildModel(program, options);
-        // Clang only takes types here; we also link namespaces.
-        const isType = (id: string | null): boolean => id === null || model.symbols[id]?.kind !== "namespace";
+        // Clang only takes types here, and we also link namespaces. For a namespace, Clang makes up a class in this line.
+        const isType = (id: string | null, n: number): boolean => {
+          const line = program.decls.find((decl) => decl.name === `v${n}`)?.range.line ?? 0;
+          return id === null || (model.symbols[id]?.kind !== "namespace" && model.symbols[id]?.location.line !== line - 2);
+        };
         for (const n of probes.keys()) {
           const ours = ourTarget(model, String(n));
-          if (isType(ours)) expect(ours, `${code}${probes[n] as string}`).toBe(clangTarget(program, String(n)));
+          if (isType(ours, n)) expect(ours, `${code}${probes[n] as string}`).toBe(clangTarget(program, String(n)));
         }
       }),
       { numRuns: 200 },

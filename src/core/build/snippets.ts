@@ -27,7 +27,7 @@ export function fillSnippets(model: Model, read: (file: string) => string | null
       const text = content === null ? null : extractSnippet(content, node.tag);
       if (text !== null) return { ...node, text };
       const { file, line, column } = docs.range;
-      const message = content === null ? `There is no example file ${node.file}` : `${node.file} has no region [${node.tag ?? ""}]`;
+      const message = content === null ? `There is no example file ${node.file}` : `${node.file} has no region [${String(node.tag)}]`;
       const suggestion = content === null ? "Correct the name, or add its folder to `examples`" : "Mark the region with two lines //! [tag]";
       problems.set(`${file}:${line} ${message}`, { rule: "missing-snippet", severity: "warning", message, suggestion, file, line, column });
       return node;

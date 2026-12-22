@@ -26,8 +26,14 @@ export function checkReading({ diagnostics, unhandled }: RawProgram, sources: It
     suggestion: severity === "warning" ? null : "Correct the code or the `compile` options, because types may be wrong until then",
   }));
   for (const { kind, file, line } of unhandled) {
-    const message = `This declaration is not documented, because varde does not know the kind ${kind}`;
-    problems.push({ rule: "unhandled-declaration", severity: "error", message, suggestion: "Report it to varde", file, line, column: 1 });
+    // Common in classes, and not a mistake in the header.
+    const isUsing = kind === "UsingDeclaration";
+    problems.push({
+      rule: "unhandled-declaration", severity: isUsing ? "warning" : "error", file, line, column: 1,
+      message: isUsing ? "The inherited member that this using declaration names is not listed in this class"
+        : `This declaration is not documented, because varde does not know the kind ${kind}`,
+      suggestion: isUsing ? "Mention it in the comment of the class, if readers need it" : "Report it to varde",
+    });
   }
   const skipped = collect((report) => {
     for (const { path, skipped: ranges } of sources) {

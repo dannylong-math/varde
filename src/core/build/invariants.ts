@@ -17,6 +17,9 @@ export interface Evidence {
   used: ReadonlySet<DocsEntry>;
 }
 
+/** Not `in`: every plain object also has a `constructor` and a `toString`. */
+const has = (record: object, key: string): boolean => Object.hasOwn(record, key);
+
 export function checkInvariants(model: Model, evidence: Evidence): Problem[] {
   return [...checkSymbols(model, evidence.program), ...checkPages(model), ...checkLinks(model), ...checkComments(model, evidence), ...checkSignatures(evidence)];
 }
@@ -41,7 +44,7 @@ function checkSymbols({ symbols, suppressed, pages, placements }: Model, { decls
     if (places.length + count !== 1) {
       return [violation(`${qualifiedName} is on ${places.length} pages and ${count} times in the list of hidden symbols`, range)];
     }
-    if (id in symbols === (count === 1)) return [violation(`${qualifiedName} is hidden and visible, or neither`, range)];
+    if (has(symbols, id) === (count === 1)) return [violation(`${qualifiedName} is hidden and visible, or neither`, range)];
     if (count === 0 && placements[id]?.page !== places[0]) return [violation(`${qualifiedName} is not where its placement says`, range)];
     return [];
   });
@@ -59,7 +62,7 @@ function checkPages({ pages, placements }: Model): Problem[] {
     if (paths.has(path)) problems.push(violation(`Two pages have the address ${page.path}, apart from upper and lower case`));
     if (!/^[^/\s]+(?:\/[^/\s]+)*$/.test(page.path)) problems.push(violation(`"${page.path}" can't be an address`));
     paths.add(path);
-    for (const child of page.children) if (!(child in pages)) problems.push(violation(`${page.path} lists ${child}, which does not exist`));
+    for (const child of page.children) if (!has(pages, child)) problems.push(violation(`${page.path} lists ${child}, which does not exist`));
     const anchors = page.sections.map(({ anchor }) => anchor);
     const own = page.sections.flatMap(({ anchor: section, symbols }) =>
       symbols.flatMap((id) => {
@@ -77,12 +80,12 @@ function checkLinks({ symbols, groups, namedSections, files, pages, placements }
   const problems: Problem[] = [];
   const checkTokens = (name: string, lists: readonly (readonly Token[] | null)[]): void => {
     for (const token of lists.flatMap((tokens) => tokens ?? [])) {
-      if (token.kind === "symbol" && !(token.target in placements)) problems.push(violation(`${name} links ${token.text} to something hidden`));
+      if (token.kind === "symbol" && !has(placements, token.target)) problems.push(violation(`${name} links ${token.text} to something hidden`));
     }
   };
   const checkRef = (name: string, { query, status, target, place }: SymbolRef): void => {
     const isResolved = status === "resolved";
-    const isRight = isResolved ? place !== undefined && place.page in pages && (target === null || target in placements) : place === undefined && target === null;
+    const isRight = isResolved ? place !== undefined && has(pages, place.page) && (target === null || has(placements, target)) : place === undefined && target === null;
     if (status === "pending" || !isRight) problems.push(violation(`The link ${query} in ${name} leads nowhere`));
   };
   const checkDocs = (name: string, docs: Documentation | null): void => {
@@ -102,9 +105,9 @@ function checkLinks({ symbols, groups, namedSections, files, pages, placements }
       ...requirements.map(({ tokens }) => tokens),
     ]);
     for (const id of [...bases.map(({ target }) => target), symbol.specializationOf]) {
-      if (id !== null && !(id in symbols)) problems.push(violation(`${name} refers to ${id}, which is hidden`));
+      if (id !== null && !has(symbols, id)) problems.push(violation(`${name} refers to ${id}, which is hidden`));
     }
-    for (const id of symbol.groups) if (!(id in groups)) problems.push(violation(`${name} is in the group ${id}, which does not exist`));
+    for (const id of symbol.groups) if (!has(groups, id)) problems.push(violation(`${name} is in the group ${id}, which does not exist`));
     checkDocs(name, symbol.docs);
     for (const { docs } of requirements) checkDocs(name, docs);
   }
