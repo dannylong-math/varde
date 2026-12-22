@@ -6,11 +6,17 @@ export const MODEL_VERSION = 1;
 
 // ---------------------------------------------------------------- documentation
 
-/** Outcome of looking up a name that is only text. `target` is set only for exactly one visible match. */
+/**
+ * Outcome of looking up a name that is only text. The parser writes `pending`; a finished model has none of those.
+ * When it is resolved, link to `place`. Otherwise show the text without a link.
+ */
 export interface SymbolRef {
   query: string;
+  /** Id of the only visible match, or of the first overload. Null for a group or an anchor, which `@ref` can name too. */
   target: string | null;
   status: "resolved" | "unresolved" | "ambiguous" | "pending";
+  /** Set exactly when it is resolved. For the name of several overloads, the section that they share. */
+  place?: { page: string; anchor: string | null };
 }
 
 export type Inline =
@@ -85,6 +91,10 @@ export interface Documentation {
 
 // ---------------------------------------------------------------- symbols
 
+/**
+ * A visible symbol, made from all its declarations. In every list of `Token`s, a `symbol` token leads to a visible
+ * symbol: names of hidden symbols and of other libraries have become text.
+ */
 export interface Symbol {
   id: string;
   /** Always `"main"` for now; see section 6.2. */
@@ -93,6 +103,7 @@ export interface Symbol {
   name: string;
   specializationArgs: string | null;
   qualifiedName: string;
+  /** As in `RawDecl`. It is the only id here that can be of a hidden symbol: a namespace outside the documented ones. */
   parent: string | null;
   access: Access;
   signature: Token[];
@@ -103,12 +114,15 @@ export interface Symbol {
   type: Token[] | null;
   attributes: string[];
   qualifiers: string[];
+  /** `target` is null for hidden base classes too. */
   bases: BaseClass[];
   requirements: { tokens: Token[]; docs: Documentation | null }[];
+  /** Null for a hidden template too. */
   specializationOf: string | null;
   docs: Documentation | null;
   /** The declaration that carries the documentation, or else the definition. */
   location: SourceRange;
+  /** For classes and enums, of the header with the definition. */
   include: string | null;
   /** Ids of Doxygen groups that contain it. */
   groups: string[];
@@ -143,10 +157,15 @@ export interface NamedSection {
 
 export type PageKind = "class" | "concept" | "family" | "function" | "topic" | "namespace";
 
-/** One bounded box on a page: a function name with all its overloads, or one other symbol. */
+/**
+ * One bounded box on a page: a function name with all its overloads, an enum with its enumerators, or one other
+ * symbol.
+ */
 export interface PageSection {
   anchor: string;
+  /** The name, such as `operator==`. Something anonymous is called after what it is, such as `(union)`. */
   title: string;
+  /** Overloads with documentation come first. An enum comes before its enumerators. */
   symbols: string[];
 }
 
@@ -158,20 +177,24 @@ export interface Page {
   path: string;
   /** Full C++ name, or the family's or topic's title. */
   title: string;
-  /** Symbol that the page is about; null for families and topics. */
+  /** Symbol that the page is about; null for families, topics and the page of the global scope. */
   symbol: string | null;
   group: string | null;
   namedSection: string | null;
   docs: Documentation | null;
+  /** In the order of the headers. On class pages, these are the members. */
   sections: PageSection[];
-  /** On topic and namespace pages: keys of the pages that they list. */
+  /** Keys of the pages to list: what a topic or namespace contains; nested classes and specialisations of a class. */
   children: string[];
 }
 
 /** Where a symbol is shown. */
 export interface Placement {
   page: string;
+  /** Leads to this very symbol, such as one overload. Null when the page is about it. */
   anchor: string | null;
+  /** Anchor of the section that it is in; null when it is in none. */
+  section: string | null;
 }
 
 export type SuppressionRule =
@@ -190,7 +213,8 @@ export interface Suppressed {
 export type RuleName =
   | "unresolved-link" | "param-mismatch" | "param-missing" | "family-first-member" | "group-unbalanced"
   | "family-conflict" | "unit-suspect" | "math-invalid" | "unknown-command" | "malformed-command"
-  | "orphan-comment" | "undocumented" | "clang-error" | "skipped-code" | "unhandled-declaration" | "invariant";
+  | "orphan-comment" | "undocumented" | "clang-error" | "skipped-code" | "unhandled-declaration" | "missing-snippet"
+  | "invariant";
 
 export interface Problem {
   rule: RuleName;
@@ -204,8 +228,16 @@ export interface Problem {
 
 // ---------------------------------------------------------------- everything
 
+/** A header or comment file. `docs` come from comments with `@file`. */
+export interface SourceFile {
+  path: string;
+  docs: Documentation | null;
+}
+
 export interface Model {
   version: typeof MODEL_VERSION;
+  /** By path. All that were read. */
+  files: Record<string, SourceFile>;
   symbols: Record<string, Symbol>;
   groups: Record<string, Group>;
   namedSections: Record<string, NamedSection>;

@@ -16,13 +16,16 @@ const ALLOWED = {
   // arguments. Only importing it is not pure: that looks for the binary for this platform, with `fs` and
   // `process.env`, and throws when it is missing. So only `src/core/comments/markdown.ts` imports it, and
   // `src/index.ts`, which every config file loads, must not reach that file.
-  core: { folders: [], packages: ["zod", "satteri"] },
+  // `katex` writes HTML as text; without a document it does nothing but compute.
+  core: { folders: [], packages: ["zod", "satteri", "katex"] },
   // The only code that calls libclang.
   clang: { folders: ["core"], packages: ["node", "koffi"] },
-  astro: { folders: ["core", "clang"], packages: ["node", "astro"] },
+  // Reads a project from disk into a model: `clang`, then `core`.
+  load: { folders: ["core", "clang"], packages: ["node"] },
+  astro: { folders: ["core", "clang", "load"], packages: ["node", "astro"] },
   // The only code that knows Starlight.
   starlight: { folders: ["core", "astro"], packages: ["node", "astro", "@astrojs/starlight"] },
-  cli: { folders: ["core", "clang"], packages: ["node"] },
+  cli: { folders: ["core", "clang", "load"], packages: ["node"] },
   // `src/index.ts`, which every config file loads.
   index: { folders: ["core"], packages: [] },
 };

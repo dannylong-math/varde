@@ -20,6 +20,7 @@ describe("parseOptions", () => {
     expect(parseOptions(minimal)).toEqual({
       headers: ["include/a.hpp"],
       docs: [],
+      examples: [],
       namespaces: ["a"],
       compile: { includes: [], defines: [], arguments: [] },
       route: "/api",
@@ -27,6 +28,7 @@ describe("parseOptions", () => {
       families: { names: true, groups: "auto" },
       units: { enabled: true, extraSymbols: [] },
       math: { macros: {} },
+      lint: { undocumented: false },
       theme: { preset: "article", colors: { light: {}, dark: {} }, fonts: {} },
       strict: "ci",
     });
@@ -53,6 +55,11 @@ describe("parseOptions", () => {
       strict: "ci",
     };
     expect(parseOptions(example)).toMatchObject(example);
+  });
+
+  it("accepts :: for the global namespace, but not in front of a name", () => {
+    expect(parseOptions({ ...minimal, namespaces: ["::"] }).namespaces).toEqual(["::"]);
+    expect(mistake({ namespaces: ["::a"] })).toContain("namespaces");
   });
 
   it.each([

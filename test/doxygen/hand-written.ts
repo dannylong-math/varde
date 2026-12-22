@@ -42,7 +42,7 @@ const byId = <T extends { id: string }>(items: T[]): Record<string, T> =>
 
 export const model = (symbols: Symbol[], groups: Group[] = [], sections: NamedSection[] = []): Model => ({
   version: 1, symbols: byId(symbols), groups: byId(groups), namedSections: byId(sections),
-  pages: {}, placements: {}, suppressed: [], problems: [],
+  pages: {}, placements: {}, files: {}, suppressed: [], problems: [],
 });
 
 export const kelvin = { source: "K", factors: [{ symbol: "K", power: 1 }] };
