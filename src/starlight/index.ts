@@ -35,6 +35,13 @@ export function cppDocs(options: VardeOptions): StarlightPlugin {
         const adapter = fileURLToPath(new URL("./starlight.css", import.meta.url));
         updateConfig({ customCss: [THEME_MODULE, adapter, ...(config.customCss ?? [])] });
 
+        // Otherwise all operators are the same word. Not with brackets: in `f(Tree)`, `Tree` has to be a word.
+        const { pagefind } = config;
+        if (pagefind !== false) {
+          const search = typeof pagefind === "object" ? pagefind : {};
+          updateConfig({ pagefind: { ...search, index: { includeCharacters: "+-*/%=!<>|^~", ...search.index } } });
+        }
+
         // Long C++ names need places to break. A site with a title component of its own keeps that.
         if (!config.components?.PageTitle) {
           const PageTitle = fileURLToPath(new URL("./PageTitle.astro", import.meta.url));

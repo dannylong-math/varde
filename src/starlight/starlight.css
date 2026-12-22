@@ -52,6 +52,11 @@
     font-family: var(--varde-font-interface);
   }
 
+  /* The characters of a C++ name as they are: `<=>` is no arrow. */
+  :where(nav.sidebar, .right-sidebar, mobile-starlight-toc, site-search dialog, .varde-title, code, pre) {
+    font-variant-ligatures: none;
+  }
+
   :where(header.header) kbd {
     font-family: inherit;
   }
