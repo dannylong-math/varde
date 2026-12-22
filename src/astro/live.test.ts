@@ -47,14 +47,29 @@ function start(root = "/site", options: Partial<VardeOptions> = {}) {
   const sent: Notice[][] = [];
   const attach = () => {
     const watcher = Object.assign(new EventEmitter(), { add: vi.fn() });
-    const hot = { send: (_: string, data: unknown) => void sent.push(data as Notice[]), on: vi.fn() };
-    const refresh = vi.fn(() => loadPages({ ...context, refreshContextData: REFRESH.context }, run));
+    const reload = vi.fn();
+    const send = (event: string | { type: string }, data?: unknown): void => {
+      if (typeof event === "string") sent.push(data as Notice[]);
+      else reload(event);
+    };
+    const hot = { send, on: vi.fn() };
+    const refresh = vi.fn(async () => {
+      await loadPages({ ...context, refreshContextData: REFRESH.context }, run);
+      // As Astro does.
+      hot.send({ type: "full-reload" });
+    });
     live.attach({ watcher, environments: { client: { hot } } } satisfies LiveServer, refresh);
-    return { watcher, hot, refresh, change: (path: string, event = "change") => void watcher.emit("all", event, path) };
+    return { watcher, hot, reload, refresh, change: (path: string, event = "change") => void watcher.emit("all", event, path) };
   };
   const server = attach();
   return {
     log, context, next, run, live, close, sent, attach, ...server,
+    /** What a page gets that has just been connected. */
+    hello: () => {
+      const send = vi.fn();
+      (server.hot.on.mock.calls[0]?.[1] as (data: unknown, client: { send: typeof send }) => void)(null, { send });
+      return send.mock.calls;
+    },
     stored: () => {
       const entry = context.entries.get(ENTRY);
       return entry ? nameOf(JSON.parse(String(entry.data["json"])) as Loaded) : null;
@@ -90,11 +105,14 @@ describe("a change", () => {
     const stop = onModelChange(site.run, (loaded) => heard.push(nameOf(loaded)));
     await site.sync();
     expect(site.stored()).toBe("first");
+    expect(site.hello()).toEqual([["varde:notices", []]]);
     await site.save(reading("second"));
     expect([site.stored(), nameOf(site.run.loaded), site.next.read]).toEqual(["second", "second", 2]);
     // Saved without a change.
     await site.save(reading("second"));
     expect(site.refresh).toHaveBeenCalledTimes(1);
+    // For pages that were being loaded at that time: when the change was stored.
+    expect(site.hello()).toEqual([["varde:notices", []], ["varde:changed", 1140]]);
     stop();
     await site.save(reading("third"));
     expect(heard).toEqual(["first", "second"]);
@@ -141,6 +159,33 @@ describe("a change", () => {
     }
     for (const path of ["/lib/a.txt", "/lib/.a.hpp.swp", "/site/src/content/docs/index.md", "/other/unused.h"]) expect(await isRead(path), path).toBe(false);
     expect(await isRead("/lib/a.hpp", "addDir")).toBe(false);
+  });
+
+  it("to an example in a guide reloads the pages without reading the headers", async () => {
+    const site = start();
+    await site.sync();
+    site.live.watchExamples(["/site/a.cpp", "/examples/a.cpp"]);
+    site.live.watchExamples(["/site/a.cpp"]);
+    expect(site.watcher.add.mock.calls.slice(1)).toEqual([[["/site/a.cpp", "/examples/a.cpp"]]]);
+    // Emptied, and then written.
+    site.change("/site/a.cpp");
+    await vi.advanceTimersByTimeAsync(20);
+    site.change("/site/a.cpp");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(site.reload).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    site.change("/examples/a.cpp", "add");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(site.hello()).toEqual([["varde:notices", []], ["varde:changed", 940]]);
+    expect(site.reload.mock.calls).toEqual([[{ type: "full-reload" }], [{ type: "full-reload" }]]);
+    expect(site.next.read).toBe(1);
+
+    const later = site.attach();
+    expect(later.watcher.add.mock.calls[0]?.[0]).toContain("/site/a.cpp");
+    later.change("/site/a.cpp");
+    site.live.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(later.reload).not.toHaveBeenCalled();
   });
 
   it("is noticed by the new server after a restart, and by none at the end", async () => {

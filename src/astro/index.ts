@@ -5,6 +5,7 @@ import type { AstroConfig, AstroIntegration } from "astro";
 import { parseOptions } from "../core/options.ts";
 import type { VardeOptions } from "../core/options.ts";
 import { contrastWarnings, resolveTheme, themeCss } from "../core/theme.ts";
+import { examplePaths } from "../load/examples.ts";
 import { resolveFonts } from "./fonts.ts";
 import type { GuideSettings } from "./guides/backlinks.ts";
 import { FORMAT } from "./guides/marks.ts";
@@ -68,6 +69,7 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
           guideSettings: guides ?? null,
           readGuide: async (body, path) => (await import("./guides/files.ts")).readGuide(body, resolve(run.root, path), options.math.guides),
           readExample: async (path) => {
+            run.live?.watchExamples(examplePaths(options, run.root, path));
             const headers = Object.keys(run.loaded?.sources ?? {});
             return (await import("./guides/files.ts")).readExample(path, { options, root: run.root, headers });
           },

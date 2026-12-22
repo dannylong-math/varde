@@ -40,7 +40,7 @@ export interface LiveServer {
   environments: { client: { hot: HotChannel } };
 }
 interface HotChannel {
-  send: (event: string, data: unknown) => void;
+  send: ((event: string, data: unknown) => void) & ((payload: { type: "full-reload" }) => void);
   on: (event: string, listener: (data: unknown, client: { send: (event: string, data: unknown) => void }) => void) => void;
 }
 
@@ -53,6 +53,11 @@ export class Live {
   readonly #config: { path: string; text: string | null };
   /** Files besides those that the patterns name. */
   readonly #inputs = new Set<string>();
+  /** Files that guides show. The model does not depend on them. */
+  readonly #examples = new Set<string>();
+  /** When the open pages were last told to reload. */
+  #changedAt: number | null = null;
+  #reloading: ReturnType<typeof setTimeout> | undefined;
   readonly #notices: { code: Notice | null; config: Notice | null } = { code: null, config: null };
   #server: LiveServer | null = null;
   #refresh: () => Promise<void> = () => Promise.resolve();
@@ -82,23 +87,48 @@ export class Live {
   attach(server: LiveServer, refresh: () => Promise<void>): void {
     this.#server = server;
     this.#refresh = refresh;
-    server.watcher.add([...this.#patterns.places, ...this.#inputs]);
+    server.watcher.add([...this.#patterns.places, ...this.#inputs, ...this.#examples]);
     server.watcher.on("all", (event, path) => {
       if (this.#server !== server || this.#isClosed) return;
       if (path === this.#config.path) this.#checkConfig();
       // The files in a folder have events of their own.
-      else if (!event.endsWith("Dir") && (this.#patterns.matches(path) || this.#inputs.has(path))) this.#changed();
+      else if (!event.endsWith("Dir")) {
+        if (this.#patterns.matches(path) || this.#inputs.has(path)) this.#changed();
+        if (this.#examples.has(path)) this.#reload();
+      }
     });
-    // Pages that are opened later ask for the notices.
-    server.environments.client.hot.on("varde:hello", (_, client) => client.send("varde:notices", this.notices));
+    const { hot } = server.environments.client;
+    // Also the reloads that Astro and Vite ask for: after a guide has changed, there are two, half a second apart.
+    const send = hot.send.bind(hot) as (...message: unknown[]) => void;
+    hot.send = (...message: unknown[]): void => {
+      if ((message[0] as { type?: string }).type === "full-reload") this.#changedAt = performance.now();
+      send(...message);
+    };
+    // Pages ask when they are connected. A reload before that has not reached them.
+    hot.on("varde:hello", (_, client) => {
+      client.send("varde:notices", this.notices);
+      if (this.#changedAt !== null) client.send("varde:changed", performance.now() - this.#changedAt);
+    });
   }
 
   get notices(): Notice[] {
     return [this.#notices.config, this.#notices.code].filter((notice) => notice !== null);
   }
 
+  /**
+   * Reloads the pages when one of these files changes.
+   *
+   * @param paths Absolute. Those that don't exist count too, as they may be made later.
+   */
+  watchExamples(paths: readonly string[]): void {
+    const added = paths.filter((path) => !this.#examples.has(path));
+    for (const path of added) this.#examples.add(path);
+    if (added.length > 0) this.#server?.watcher.add(added);
+  }
+
   close(): void {
     this.#isClosed = true;
+    clearTimeout(this.#reloading);
     this.#reader.close();
   }
 
@@ -160,6 +190,12 @@ export class Live {
       .catch(() => false)
       .then((isNew) => (isNew && !this.#isClosed ? this.#refresh() : undefined))
       .catch((error: unknown) => this.#log.error(`The C++ pages can't be updated: ${String(error)}`));
+  }
+
+  /** Guides read their examples each time that they are shown, so there is nothing to store. */
+  #reload(): void {
+    clearTimeout(this.#reloading);
+    this.#reloading = setTimeout(() => this.#server?.environments.client.hot.send({ type: "full-reload" }), DELAY);
   }
 
   /** Node loads a module once, so even Astro's own restart gives the old options. */

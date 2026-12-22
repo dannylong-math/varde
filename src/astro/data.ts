@@ -2,7 +2,7 @@
 import { getCollection, getEntry } from "astro:content";
 import { base, ending, guides as settings, macros, namespaces, route } from "virtual:varde/config";
 import { formatProblem } from "../core/format.ts";
-import type { Problem, Suppressed } from "../core/model.ts";
+import type { Problem } from "../core/model.ts";
 import { COLLECTION } from "./collection.ts";
 import { backlinksOf, guideAddress } from "./guides/backlinks.ts";
 import type { Backlink, Guide } from "./guides/backlinks.ts";
@@ -19,23 +19,16 @@ function log(problems: readonly Problem[]): void {
   else if (run.command !== "build") logProblems(problems, run.options.strict, isCI(process.env), console);
 }
 
-let current: { json: string; hidden: readonly Suppressed[]; site: Site } | null = null;
-const NONE: readonly Suppressed[] = [];
+/** `from` is the text in the store, or the model of the development server. */
+let current: { from: string | Loaded; site: Site } | null = null;
 
 /** Reads the model again only when it has changed, which it does while the development server runs. */
 export async function loadSite(): Promise<Site> {
-  const entry = (await getEntry(COLLECTION, "model")) as { data: { json: string } } | undefined;
-  if (!entry) {
-    throw new Error(
-      `There are no C++ pages to show. Add this to the collections in src/content.config.ts: ` +
-        `${COLLECTION}: defineCollection({ loader: cppLoader() }), with cppLoader from "varde/loader"`,
-    );
-  }
-  const { json } = entry.data;
-  // The store doesn't have their names, so that no server gets them. Guides are checked where the headers are read.
-  const hidden = currentRun()?.loaded?.model.suppressed ?? NONE;
-  if (current?.json === json && current.hidden === hidden) return current.site;
-  const { model, sources } = JSON.parse(json) as Loaded;
+  const run = currentRun();
+  // Not from the store: Astro keeps the middleware that it has loaded, and with it the store as it was at that time.
+  const from = (run?.live ? run.loaded : null) ?? await readStore();
+  if (current?.from === from) return current.site;
+  const { model, sources } = typeof from === "string" ? JSON.parse(from) as Loaded : from;
   const site = createSite({
     model,
     base,
@@ -43,14 +36,24 @@ export async function loadSite(): Promise<Site> {
     ending,
     macros,
     namespaces,
-    hidden,
     sourceUrl: ({ file, line }) => sources[file]?.replace("{line}", String(line)) ?? null,
     onProblem(problem) {
       if (currentRun()?.problems.add("pages", problem) ?? true) log([problem]);
     },
   });
-  current = { json, hidden, site };
+  current = { from, site };
   return site;
+}
+
+async function readStore(): Promise<string> {
+  const entry = (await getEntry(COLLECTION, "model")) as { data: { json: string } } | undefined;
+  if (!entry) {
+    throw new Error(
+      `There are no C++ pages to show. Add this to the collections in src/content.config.ts: ` +
+        `${COLLECTION}: defineCollection({ loader: cppLoader() }), with cppLoader from "varde/loader"`,
+    );
+  }
+  return entry.data.json;
 }
 
 /** What the middleware has found on a hand-written page. Replaces what it had found there before. */
@@ -61,12 +64,8 @@ export function reportGuide(page: string, problems: readonly Problem[]): void {
   log(problems.filter((problem) => !known.has(formatProblem(problem))));
 }
 
-/** For `<CppSnippet>`. Null if there is no such file, or if `file` is no name at all. */
-export async function loadExample(file: unknown): Promise<Example | null> {
-  const run = currentRun();
-  if (!run) throw new Error("<CppSnippet> reads example files while the site is built, so it can't be on a page that a server makes. Add `export const prerender = true` to that page");
-  return typeof file === "string" ? run.readExample(file) : null;
-}
+/** For `<CppSnippet>`. */
+export const loadExample = async (file: string): Promise<Example | null> => (await currentRun()?.readExample(file)) ?? null;
 
 /** What each guide says, by its id. Reading Markdown takes longer than anything else here. */
 const read = new Map<string, { body: string; mentions: GuideMention[] }>();

@@ -24,10 +24,11 @@ interface Site extends DevServer {
 }
 
 /** Copies, so that nobody's headers change. */
-async function withSite(options: string, folders: Record<string, string>, use: (site: Site) => Promise<void>): Promise<void> {
+async function withSite(options: string, folders: Record<string, string>, use: (site: Site) => Promise<void>, files: Record<string, string> = {}): Promise<void> {
   const project = createProject('{ integrations: [starlight({ title: "Live", plugins: [cppDocs(options)] })] }', {
     "varde.config.mjs": `export default ${options};\n`,
     "src/content/docs/index.md": "---\ntitle: Start\n---\nHello.\n",
+    ...files,
   }, 'import options from "./varde.config.mjs";');
   try {
     for (const [to, from] of Object.entries(folders)) cpSync(from, join(project.folder, to), { recursive: true });
@@ -64,11 +65,34 @@ async function withSite(options: string, folders: Record<string, string>, use: (
 }
 
 const TREE = "include/orchard/tree.hpp";
+const EXAMPLE = "examples/plant.cpp";
+const GUIDE = "src/content/docs/guide.mdx";
+const PLAYGROUND = '{ headers: ["include/**/*.hpp"], namespaces: ["orchard"], compile: { includes: ["include", "other"] } }';
 
-const test = base.extend<{ orchard: Site; fugacitySite: Site }>({
+/** Uses everything that a guide can take from the headers. */
+const GUIDE_FILES = {
+  [EXAMPLE]: "//! [plant]\nint apples = 1;\n//! [plant]\nint hidden = 2;\n",
+  [GUIDE]: `---
+title: Plant a tree
+---
+import { CppSnippet, CppSymbol } from "${join(repo, "src/astro/components/index.ts")}";
+
+First \`orchard::Tree\`, then \`orchard::Bush\`.
+
+<CppSymbol name="orchard::Tree" show={["signature", "summary"]} />
+
+<CppSnippet file="${EXAMPLE}" tag="plant" />
+
+<CppSnippet file="examples/late.cpp" />
+`,
+};
+
+const test = base.extend<{ orchard: Site; guided: Site; fugacitySite: Site }>({
   // eslint-disable-next-line no-empty-pattern -- Playwright reads the names of the fixtures from here
   orchard: ({}, use) =>
-    withSite('{ headers: ["include/**/*.hpp"], namespaces: ["orchard"], compile: { includes: ["include", "other"] } }', { include: join(repo, "playground/include") }, use),
+    withSite(PLAYGROUND, { include: join(repo, "playground/include") }, use),
+  // eslint-disable-next-line no-empty-pattern -- the same
+  guided: ({}, use) => withSite(PLAYGROUND, { include: join(repo, "playground/include") }, use, GUIDE_FILES),
   // eslint-disable-next-line no-empty-pattern -- the same
   fugacitySite: ({}, use) =>
     withSite(
@@ -211,6 +235,68 @@ test("the page stays where it was scrolled to", async ({ page, orchard }) => {
   await see(content(page)).toContainText("Number of apples.");
   expect(await isMarked(page)).toBe(false);
   await see.poll(position).toBe(before);
+});
+
+test("a page that is still being loaded during a change is not left behind", async ({ page, orchard }) => {
+  let release = (): void => undefined;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  // Without this script, a page hears nothing from the server.
+  await page.route("**/@vite/client*", async (route) => {
+    await released;
+    await route.continue();
+  });
+  const address = `${orchard.url}/api/orchard/Tree/`;
+  await page.goto(address, { waitUntil: "commit" });
+  await see(content(page)).toContainText("A fruit tree.");
+  orchard.edit(TREE, "A fruit tree.", "A tree with apples.");
+  await see.poll(async () => (await page.request.get(address)).text()).toContain("A tree with apples.");
+  await page.waitForTimeout(500);
+  expect(await content(page).textContent()).toContain("A fruit tree.");
+  release();
+  await see(content(page)).toContainText("A tree with apples.");
+  // Once is enough.
+  await mark(page);
+  await page.waitForTimeout(1000);
+  expect(await isMarked(page)).toBe(true);
+});
+
+test("a guide follows the headers and its examples, and API pages follow the guide", async ({ page, guided, context }) => {
+  await page.goto(`${guided.url}/guide/`);
+  const embed = content(page).locator(".varde-embed");
+  await see(embed).toContainText("A fruit tree.");
+  await see(content(page).getByRole("link", { name: "orchard::Tree" }).first()).toHaveAttribute("href", "/api/orchard/Tree/");
+  await expect(content(page).getByRole("link", { name: "orchard::Bush" })).toHaveCount(0);
+
+  guided.edit(TREE, "A fruit tree.", "A tree with apples.");
+  await see(embed).toContainText("A tree with apples.");
+
+  guided.edit(TREE, "/// @name Harvest", "/// @brief A small tree.\nstruct Bush {};\n\n/// @name Harvest");
+  await see(content(page).getByRole("link", { name: "orchard::Bush" })).toHaveAttribute("href", "/api/orchard/Bush/");
+  const other = await context.newPage();
+  await other.goto(`${guided.url}/api/orchard/Bush/`);
+  const backlinkOn = (one: Page) => one.locator(".varde-backlinks").getByRole("link", { name: "Plant a tree" });
+  await see(backlinkOn(other)).toHaveAttribute("href", "/guide/");
+
+  guided.edit(TREE, "struct Bush {};", "struct Hedge {};");
+  await see(content(page).getByRole("link", { name: "orchard::Bush" })).toHaveCount(0);
+  const hedge = await context.newPage();
+  await hedge.goto(`${guided.url}/api/orchard/Hedge/`);
+  await see(content(hedge)).toContainText("A small tree.");
+  await expect(backlinkOn(hedge)).toHaveCount(0);
+  guided.edit(GUIDE, "`orchard::Bush`", "`orchard::Hedge`");
+  await see(content(page).getByRole("link", { name: "orchard::Hedge" })).toHaveAttribute("href", "/api/orchard/Hedge/");
+  await see(backlinkOn(hedge)).toHaveCount(1);
+  guided.edit(GUIDE, ", then `orchard::Hedge`", "");
+  await see(backlinkOn(hedge)).toHaveCount(0);
+
+  await see(content(page)).toContainText("int apples = 1;");
+  guided.edit(EXAMPLE, "apples = 1", "apples = 3");
+  await see(content(page)).toContainText("int apples = 3;");
+  guided.overwrite(EXAMPLE, "//! [plant]\nint pears = 4;\n//! [plant]\n");
+  await see(content(page)).toContainText("int pears = 4;");
+  // It was missing when the guide was shown.
+  guided.save("examples/late.cpp", "int late = 5;\n");
+  await see(content(page)).toContainText("int late = 5;");
 });
 
 test("new options need a restart, which is said", async ({ page, orchard }) => {
