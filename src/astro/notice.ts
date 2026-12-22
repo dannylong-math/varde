@@ -59,6 +59,8 @@ function show(notices: Notice[]): void {
 
 if (import.meta.hot) {
   document.body.append(host);
+  // `<ClientRouter />` puts another body in the place of this one, and does not load this file again.
+  document.addEventListener("astro:after-swap", () => document.body.append(host));
   import.meta.hot.on("varde:notices", show);
   // From the middleware. Browsers hide it on addresses other than localhost without HTTPS.
   const [navigation] = performance.getEntriesByType("navigation") as Partial<PerformanceNavigationTiming>[];

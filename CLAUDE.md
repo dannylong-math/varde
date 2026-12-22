@@ -45,7 +45,7 @@ Node can strip, and import with `.ts` extensions.
 - Source offsets are UTF-16 indexes into the file text. libclang reports UTF-8 bytes; `src/clang` converts.
 - Components contain no literal colours or font names, only CSS variables.
 - Every generated link goes through the one function that adds `base`: `src/astro/urls.ts`.
-- Everything that computes something from the model and keeps it listens to `onModelChange` in `src/astro/run.ts`: the development server replaces the model while it runs. In it, `src/astro/live.ts` decides what is shown, and `reader.ts` reads in another process.
+- Everything that computes something from the model and keeps it listens to `onModelChange` in `src/astro/run.ts`: the development server replaces the model while it runs. In it, `src/astro/live.ts` decides what is shown, `watch.ts` follows the files, and `reader.ts` reads in another process.
 - `src/astro/check` compares the finished HTML of every build with the model. New content on a page must be known to it, and what it finds is a mistake in varde.
 - Astro 7 renders Markdown with Sätteri: write Sätteri plugins, not remark or rehype plugins. It also removes spaces between inline elements by default, which would corrupt signatures.
 - Look up Astro 7, Starlight and Sätteri in the installed package source or official docs, not from memory.

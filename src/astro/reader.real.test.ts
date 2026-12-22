@@ -1,8 +1,9 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, fork, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { parseOptions } from "../core/options.ts";
@@ -55,6 +56,23 @@ process.on("message", ({ root }) => {
   await expect(fragile.read(request())).rejects.toThrow(/has crashed \(SIGSEGV\)/);
   expect(await fragile.read(request())).toEqual({ json: "fine", inputs: [] });
   fragile.close();
+});
+
+it("starts no process after it has been closed", async () => {
+  await reader.read(request());
+  reader.close();
+  await expect(reader.read(request())).rejects.toThrow("closed");
+});
+
+it("prints nothing when the server ends during a reading", async () => {
+  const child = fork(fileURLToPath(new URL("reader-process.ts", import.meta.url)), { stdio: ["ignore", "ignore", "pipe", "ipc"], execArgv: [] });
+  const stderr = child.stderr as Readable;
+  let printed = "";
+  stderr.on("data", (data: Buffer) => (printed += data.toString()));
+  child.send(request());
+  child.disconnect();
+  const [[code]] = await Promise.all([once(child, "exit"), once(stderr, "end")]);
+  expect([printed, code]).toEqual(["", 0]);
 });
 
 it("ends with the process that started it, whatever ends that", async () => {

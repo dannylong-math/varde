@@ -1,4 +1,3 @@
-import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +16,7 @@ import type { Loaded } from "./loader.ts";
 import type { Reading } from "./reader.ts";
 import { onModelChange, Problems } from "./run.ts";
 import type { Run } from "./run.ts";
+import type { watchFiles } from "./watch.ts";
 
 const problem = (extra: Partial<Problem> = {}): Problem =>
   ({ rule: "clang-error", severity: "error", message: "expected ';'", suggestion: null, file: "a.hpp", line: 3, column: 1, ...extra });
@@ -43,10 +43,12 @@ function start(root = "/site", options: Partial<VardeOptions> = {}) {
     const { answer } = next;
     return new Promise((resolve, reject) => setTimeout(() => (answer instanceof Error ? reject(answer) : resolve(answer)), 1000));
   };
-  const live = (run.live = new Live(run, { read, close }, log));
+  const watcher = { add: vi.fn(), close: vi.fn() };
+  const watch = vi.fn<typeof watchFiles>(() => watcher);
+  const live = (run.live = new Live(run, { read, close }, log, watch));
+  const change = (path: string): void => watch.mock.calls[0]?.[1](path);
   const sent: Notice[][] = [];
   const attach = () => {
-    const watcher = Object.assign(new EventEmitter(), { add: vi.fn() });
     const reload = vi.fn();
     const send = (event: string | { type: string }, data?: unknown): void => {
       if (typeof event === "string") sent.push(data as Notice[]);
@@ -58,12 +60,12 @@ function start(root = "/site", options: Partial<VardeOptions> = {}) {
       // As Astro does.
       hot.send({ type: "full-reload" });
     });
-    live.attach({ watcher, environments: { client: { hot } } } satisfies LiveServer, refresh);
-    return { watcher, hot, reload, refresh, change: (path: string, event = "change") => void watcher.emit("all", event, path) };
+    live.attach({ environments: { client: { hot } } } satisfies LiveServer, refresh);
+    return { hot, reload, refresh };
   };
   const server = attach();
   return {
-    log, context, next, run, live, close, sent, attach, ...server,
+    log, context, next, run, live, close, sent, attach, watcher, watch, change, ...server,
     /** What a page gets that has just been connected. */
     hello: () => {
       const send = vi.fn();
@@ -83,7 +85,7 @@ function start(root = "/site", options: Partial<VardeOptions> = {}) {
     },
     save: async (answer: Reading | Error, path = "/lib/a.hpp") => {
       next.answer = answer;
-      server.change(path);
+      change(path);
       await vi.advanceTimersByTimeAsync(1100);
     },
   };
@@ -126,7 +128,7 @@ describe("a change", () => {
     site.change("/lib/a.hpp");
     await vi.advanceTimersByTimeAsync(500);
     site.next.answer = reading("new");
-    for (const event of ["unlink", "add", "change"]) site.change("/lib/a.hpp", event);
+    for (let i = 0; i < 3; i++) site.change("/lib/a.hpp");
     await vi.advanceTimersByTimeAsync(2100);
     expect([site.stored(), site.next.read]).toEqual(["new", 3]);
     expect(site.context.set).toHaveBeenCalledTimes(2);
@@ -142,31 +144,51 @@ describe("a change", () => {
     expect([site.stored(), site.next.read]).toEqual(["changed", 2]);
   });
 
-  it("counts for all files that decide about the pages, and for no others", async () => {
+  it("counts for all files that decide about the pages", async () => {
     const site = start("/site", { compile: { compileCommands: "build/compile_commands.json" } });
-    site.next.answer = reading("first", [], ["/lib/a.hpp", "/other/config.h", "/site/example.cpp"]);
-    expect(site.watcher.add).toHaveBeenCalledWith(["/lib", "/site/groups.dox", "/site/build/compile_commands.json"]);
+    expect(site.watch.mock.calls[0]?.[0].places).toEqual(["/lib", "/site/groups.dox"]);
+    expect(site.watcher.add).toHaveBeenCalledWith(["/site/varde.config.mjs", "/site/build/compile_commands.json"], Date.now());
+    site.next.answer = reading("first", [], ["/other/config.h"]);
+    const started = Date.now();
     await site.sync();
-    expect(site.watcher.add).toHaveBeenLastCalledWith(["/other/config.h", "/site/example.cpp"]);
-    const isRead = async (path: string, event?: string): Promise<boolean> => {
+    // Those that have changed since then, while nobody watched them, count too.
+    expect(site.watcher.add).toHaveBeenLastCalledWith(["/other/config.h"], started);
+    for (const path of ["/lib/a.hpp", "/lib", "/site/groups.dox", "/site/build/compile_commands.json", "/other/config.h"]) {
       const before = site.next.read;
-      site.change(path, event);
-      await vi.advanceTimersByTimeAsync(1100);
-      return site.next.read > before;
-    };
-    for (const path of ["/lib/a.hpp", "/lib/deep/new.hpp", "/site/groups.dox", "/site/build/compile_commands.json", "/other/config.h", "/site/example.cpp"]) {
-      for (const event of ["add", "change", "unlink"]) expect(await isRead(path, event), `${event} ${path}`).toBe(true);
+      await site.save(reading("first"), path);
+      expect(site.next.read, path).toBe(before + 1);
     }
-    for (const path of ["/lib/a.txt", "/lib/.a.hpp.swp", "/site/src/content/docs/index.md", "/other/unused.h"]) expect(await isRead(path), path).toBe(false);
-    expect(await isRead("/lib/a.hpp", "addDir")).toBe(false);
+  });
+
+  it("is seen after a while even when the changes do not stop", async () => {
+    const site = start();
+    await site.sync();
+    for (let i = 1; i <= 20; i++) {
+      site.next.answer = reading(`edit ${i}`);
+      site.change("/lib/a.hpp");
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    expect(site.refresh.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(site.stored()).toMatch(/^edit \d/);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect([site.stored(), site.live.notices]).toEqual(["edit 20", []]);
+  });
+
+  it("can't always be noticed, which is said once", async () => {
+    const site = start();
+    await site.sync();
+    for (const path of ["a", "b"]) site.watch.mock.calls[0]?.[2](new Error(`ENOSPC: limit reached, watch '${path}'`));
+    const notice = { title: "Changes in some files will not be noticed.", lines: ["ENOSPC: limit reached, watch 'a'"] };
+    expect([site.sent, site.log.lines.filter((line) => line.startsWith("error"))]).toEqual([[[notice]], [expect.stringContaining("ENOSPC")]]);
+    await site.save(reading("second"));
+    expect([site.stored(), site.live.notices]).toEqual(["second", [notice]]);
   });
 
   it("to an example in a guide reloads the pages without reading the headers", async () => {
     const site = start();
     await site.sync();
     site.live.watchExamples(["/site/a.cpp", "/examples/a.cpp"]);
-    site.live.watchExamples(["/site/a.cpp"]);
-    expect(site.watcher.add.mock.calls.slice(1)).toEqual([[["/site/a.cpp", "/examples/a.cpp"]]]);
+    expect(site.watcher.add).toHaveBeenLastCalledWith(["/site/a.cpp", "/examples/a.cpp"], Date.now());
     // Emptied, and then written.
     site.change("/site/a.cpp");
     await vi.advanceTimersByTimeAsync(20);
@@ -174,41 +196,44 @@ describe("a change", () => {
     await vi.advanceTimersByTimeAsync(50);
     expect(site.reload).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1000);
-    site.change("/examples/a.cpp", "add");
+    site.change("/examples/a.cpp");
     await vi.advanceTimersByTimeAsync(1000);
     expect(site.hello()).toEqual([["varde:notices", []], ["varde:reloads", 2]]);
     expect(site.live.reloads).toBe(2);
     expect(site.reload.mock.calls).toEqual([[{ type: "full-reload" }], [{ type: "full-reload" }]]);
     expect(site.next.read).toBe(1);
 
+    // One that the headers use as well.
+    site.next.answer = reading("first", [], ["/site/a.cpp"]);
+    await site.sync();
+    site.change("/site/a.cpp");
+    await vi.advanceTimersByTimeAsync(1100);
+    expect([site.next.read, site.live.reloads]).toEqual([3, 3]);
+
     const later = site.attach();
-    expect(later.watcher.add.mock.calls[0]?.[0]).toContain("/site/a.cpp");
-    later.change("/site/a.cpp");
+    site.change("/site/a.cpp");
     site.live.close();
     await vi.advanceTimersByTimeAsync(1000);
     expect(later.reload).not.toHaveBeenCalled();
   });
 
-  it("is noticed by the new server after a restart, and by none at the end", async () => {
+  it("is shown by the new server after Vite has restarted, and by none at the end", async () => {
     const site = start();
     await site.sync();
     const restarted = site.attach();
-    site.next.answer = reading("second");
-    site.change("/lib/a.hpp");
-    await vi.advanceTimersByTimeAsync(1100);
-    expect(site.next.read).toBe(1);
-    restarted.change("/lib/a.hpp");
-    await vi.advanceTimersByTimeAsync(1100);
-    expect(site.stored()).toBe("second");
+    expect(site.watch).toHaveBeenCalledTimes(1);
+    await site.save(reading("second"));
+    expect([site.stored(), site.refresh.mock.calls.length, restarted.refresh.mock.calls.length]).toEqual(["second", 0, 1]);
     // In the middle of a reading.
     site.next.answer = new Error("The process has crashed");
-    restarted.change("/lib/a.hpp");
+    site.change("/lib/a.hpp");
     await vi.advanceTimersByTimeAsync(500);
     site.live.close();
     await vi.advanceTimersByTimeAsync(1100);
-    restarted.change("/lib/a.hpp");
+    site.change("/lib/a.hpp");
     await vi.advanceTimersByTimeAsync(1100);
-    expect([site.next.read, site.close.mock.calls.length, site.sent, site.log.lines.filter((line) => line.startsWith("error"))]).toEqual([3, 1, [], []]);
+    expect([site.next.read, site.close.mock.calls.length, site.watcher.close.mock.calls.length, site.sent]).toEqual([3, 1, 1, []]);
+    expect(site.log.lines.filter((line) => line.startsWith("error"))).toEqual([]);
   });
 
   it("reports when Astro can't store the result, and goes on", async () => {
@@ -340,11 +365,40 @@ it("says that new options need a restart, until the old ones are back", () => {
     site.change(path);
     expect(site.sent.at(-1)).toEqual([]);
     rmSync(path);
-    site.change(path, "unlink");
+    site.change(path);
     expect(site.sent.at(-1)).toHaveLength(1);
   } finally {
     rmSync(root, { recursive: true });
   }
+});
+
+describe("after a restart by Astro", () => {
+  it("the good pages and the notice about old options stay, unless the options are new", async () => {
+    const root = mkdtempSync(join(tmpdir(), "varde-live-"));
+    try {
+      const path = join(root, "varde.config.mjs");
+      writeFileSync(path, "old");
+      const before = start(root);
+      await before.sync();
+      writeFileSync(path, "new");
+      before.change(path);
+
+      const after = start(root);
+      after.live.takeOver(before.run);
+      expect([before.close.mock.calls.length, nameOf(after.run.loaded)]).toEqual([1, "first"]);
+      expect(after.live.notices).toEqual([expect.objectContaining({ title: expect.stringMatching(/^varde\.config\.mjs has changed/) as string })]);
+      expect(after.live.reloads).toBeGreaterThan(before.live.reloads);
+      writeFileSync(path, "old");
+      after.change(path);
+      expect(after.live.notices).toEqual([]);
+
+      const other = start(root, { route: "/reference" });
+      other.live.takeOver(after.run);
+      expect([after.close.mock.calls.length, other.run.loaded]).toEqual([1, null]);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
 });
 
 // Bun decides by itself when it collects.

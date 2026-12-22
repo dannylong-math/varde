@@ -14,9 +14,13 @@ import type { Loaded } from "./loader.ts";
 import type { Reader, Reading } from "./reader.ts";
 import { isCI, logProblems, showModel } from "./run.ts";
 import type { Log, Run } from "./run.ts";
+import { watchFiles } from "./watch.ts";
+import type { Watcher } from "./watch.ts";
 
 /** Long enough for the steps in which editors save a file, and too short to notice. */
 const DELAY = 60;
+/** Whoever saves faster than the headers can be read sees something at least this often, apart from the reading. */
+const LIMIT = 3000;
 /** A single missing brace can give hundreds of errors. */
 const SHOWN = 5;
 
@@ -33,10 +37,6 @@ export interface Notice {
 
 /** The part of Vite's server that is used here. Vite itself is not a dependency of varde. */
 export interface LiveServer {
-  watcher: {
-    add: (paths: string[]) => unknown;
-    on: (event: "all", listener: (event: string, path: string) => void) => unknown;
-  };
   environments: { client: { hot: HotChannel } };
 }
 interface HotChannel {
@@ -50,6 +50,11 @@ export class Live {
   readonly #log: Log;
   readonly #latest: Latest<Reading>;
   readonly #patterns: ReturnType<typeof patternPlaces>;
+  readonly #watch: typeof watchFiles;
+  #watcher: Watcher | null = null;
+  /** When the last reading started. */
+  #readAt = 0;
+  /** With the text that the options in use come from. */
   readonly #config: { path: string; text: string | null };
   /** Files besides those that the patterns name. */
   readonly #inputs = new Set<string>();
@@ -57,7 +62,7 @@ export class Live {
   readonly #examples = new Set<string>();
   #reloads = 0;
   #reloading: ReturnType<typeof setTimeout> | undefined;
-  readonly #notices: { code: Notice | null; config: Notice | null } = { code: null, config: null };
+  readonly #notices: Record<"config" | "watcher" | "code", Notice | null> = { config: null, watcher: null, code: null };
   #server: LiveServer | null = null;
   #refresh: () => Promise<void> = () => Promise.resolve();
   /** What has been dealt with last: a reading, or an error. Two may have waited for it. */
@@ -66,11 +71,15 @@ export class Live {
   #isWaiting = false;
   #isClosed = false;
 
-  constructor(run: Run, reader: Reader, log: Log) {
+  constructor(run: Run, reader: Reader, log: Log, watch = watchFiles) {
     this.#run = run;
     this.#reader = reader;
     this.#log = log;
-    this.#latest = new Latest(() => reader.read({ options: run.options, root: run.root }), DELAY);
+    this.#watch = watch;
+    this.#latest = new Latest(() => {
+      this.#readAt = Date.now();
+      return reader.read({ options: run.options, root: run.root });
+    }, DELAY, LIMIT);
     this.#patterns = patternPlaces([...run.options.headers, ...run.options.docs], run.root);
     const { compileCommands } = run.options.compile;
     if (compileCommands !== undefined) this.#inputs.add(resolve(run.root, compileCommands));
@@ -78,24 +87,32 @@ export class Live {
     this.#config = { path, text: textOf(path) };
   }
 
+  /** Continues after a restart by Astro, which need not have to do with the headers, and closes the one from before. */
+  takeOver({ root, options, loaded, live }: Run): void {
+    live?.close();
+    if (root !== this.#run.root || JSON.stringify(options) !== JSON.stringify(this.#run.options)) return;
+    // The headers may have errors just now.
+    this.#run.loaded = loaded;
+    if (!live) return;
+    // Node loads a module once, so these are still the old options.
+    this.#config.text = live.#config.text;
+    this.#notices.config = live.#notices.config;
+    // A page may have been made before, and hear only from this one.
+    this.#reloads = live.#reloads + 1;
+  }
+
   /**
-   * Watches the files with this server, and shows notices on its pages. Vite makes new servers when it restarts.
+   * Starts to watch the files, and shows notices on the pages of this server. Vite makes new servers when it restarts.
    *
    * @param refresh Makes Astro call the loader, which then stores what `run.loaded` is.
    */
   attach(server: LiveServer, refresh: () => Promise<void>): void {
     this.#server = server;
     this.#refresh = refresh;
-    server.watcher.add([...this.#patterns.places, ...this.#inputs, ...this.#examples]);
-    server.watcher.on("all", (event, path) => {
-      if (this.#server !== server || this.#isClosed) return;
-      if (path === this.#config.path) this.#checkConfig();
-      // The files in a folder have events of their own.
-      else if (!event.endsWith("Dir")) {
-        if (this.#patterns.matches(path) || this.#inputs.has(path)) this.#changed();
-        if (this.#examples.has(path)) this.#reload();
-      }
-    });
+    if (!this.#watcher) {
+      this.#watcher = this.#watch(this.#patterns, (path) => this.#noticed(path), (error) => this.#cannotWatch(error));
+      this.#watcher.add([this.#config.path, ...this.#inputs, ...this.#examples], Date.now());
+    }
     const { hot } = server.environments.client;
     // Also the reloads that Astro and Vite ask for: after a guide has changed, there are two, half a second apart.
     const send = hot.send.bind(hot) as (...message: unknown[]) => void;
@@ -119,7 +136,7 @@ export class Live {
   }
 
   get notices(): Notice[] {
-    return [this.#notices.config, this.#notices.code].filter((notice) => notice !== null);
+    return Object.values(this.#notices).filter((notice) => notice !== null);
   }
 
   /**
@@ -128,14 +145,14 @@ export class Live {
    * @param paths Absolute. Those that don't exist count too, as they may be made later.
    */
   watchExamples(paths: readonly string[]): void {
-    const added = paths.filter((path) => !this.#examples.has(path));
-    for (const path of added) this.#examples.add(path);
-    if (added.length > 0) this.#server?.watcher.add(added);
+    for (const path of paths) this.#examples.add(path);
+    this.#watcher?.add(paths, Date.now());
   }
 
   close(): void {
     this.#isClosed = true;
     clearTimeout(this.#reloading);
+    this.#watcher?.close();
     this.#reader.close();
   }
 
@@ -160,9 +177,8 @@ export class Live {
   }
 
   #take({ json, inputs }: Reading, duration: number): boolean {
-    const added = inputs.filter((path) => !this.#inputs.has(path) && !this.#patterns.matches(path));
-    for (const path of added) this.#inputs.add(path);
-    if (added.length > 0) this.#server?.watcher.add(added);
+    for (const path of inputs) this.#inputs.add(path);
+    this.#watcher?.add(inputs, this.#readAt);
 
     const { options, loaded: before } = this.#run;
     const isSame = json === this.#shown;
@@ -186,17 +202,41 @@ export class Live {
     return true;
   }
 
-  #changed(): void {
-    this.#latest.changed();
-    // A reading that has not finished starts again by itself.
-    if (this.#isWaiting) return;
+  #noticed(path: string): void {
+    if (this.#isClosed) return;
+    if (path === this.#config.path) {
+      this.#checkConfig();
+      return;
+    }
+    const isExample = this.#examples.has(path);
+    if (isExample) this.#reload();
+    // Also a whole folder of the patterns.
+    if (!isExample || this.#inputs.has(path) || this.#patterns.matches(path)) {
+      this.#latest.changed();
+      if (!this.#isWaiting) void this.#follow();
+    }
+  }
+
+  /** Until there are no more changes. */
+  async #follow(): Promise<void> {
     this.#isWaiting = true;
-    void this.update()
-      .finally(() => (this.#isWaiting = false))
+    do {
       // Errors have been reported there.
-      .catch(() => false)
-      .then((isNew) => (isNew && !this.#isClosed ? this.#refresh() : undefined))
-      .catch((error: unknown) => this.#log.error(`The C++ pages can't be updated: ${String(error)}`));
+      const isNew = await this.update().catch(() => false);
+      try {
+        if (isNew && !this.#isClosed) await this.#refresh();
+      } catch (error) {
+        this.#log.error(`The C++ pages can't be updated: ${String(error)}`);
+      }
+    } while (this.#latest.isOutdated() && !this.#isClosed);
+    this.#isWaiting = false;
+  }
+
+  /** Once: it may come for each file. */
+  #cannotWatch({ message }: Error): void {
+    if (this.#notices.watcher !== null || this.#isClosed) return;
+    this.#log.error(`Changes in some files will not be noticed: ${message}`);
+    this.#notify("watcher", { title: "Changes in some files will not be noticed.", lines: [message] });
   }
 
   /** Guides read their examples each time that they are shown, so there is nothing to store. */
@@ -214,7 +254,7 @@ export class Live {
     this.#notify("config", isOld ? { title, lines: [] } : null);
   }
 
-  #notify(about: "code" | "config", notice: Notice | null): void {
+  #notify(about: "config" | "watcher" | "code", notice: Notice | null): void {
     if (notice === null && this.#notices[about] === null) return;
     this.#notices[about] = notice;
     this.#server?.environments.client.hot.send("varde:notices", this.notices);
