@@ -28,13 +28,13 @@ const INLINE = new Set(["a", "abbr", "b", "code", "del", "em", "i", "s", "small"
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
 
-const decode = (text: string): string =>
+export const decode = (text: string): string =>
   text.includes("&")
     ? text.replace(/&(?:#x([\da-f]+)|#(\d+)|([a-z]+));/gi, (all, hex?: string, decimal?: string, name?: string) =>
         hex ? String.fromCodePoint(parseInt(hex, 16)) : decimal ? String.fromCodePoint(Number(decimal)) : (ENTITIES[name ?? ""] ?? all))
     : text;
 
-const attribute = (attributes: string, name: string): string | null => {
+export const attribute = (attributes: string, name: string): string | null => {
   const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(attributes);
   return match ? decode(match[1] ?? match[2] ?? match[3] ?? "") : null;
 };
@@ -46,7 +46,7 @@ function areasOf(tag: string, classes: string[], isInContent: boolean): Area[] {
   if (classes.includes("varde") && tag === "div") return ["content"];
   if (classes.includes("katex")) return ["math"];
   if (tag === "annotation") return ["annotation"];
-  if (classes.includes("varde-index") || classes.includes("varde-context")) return ["list"];
+  if (classes.includes("varde-index") || classes.includes("varde-context") || classes.includes("varde-backlinks")) return ["list"];
   // Other headings on the page are words, not names.
   if (tag === "h1" || (isInContent && classes.includes("varde-symbol__heading"))) return ["heading"];
   return [];

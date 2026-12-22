@@ -105,3 +105,45 @@ describe("names that are hidden", () => {
     expect(check(pages, { model, fragments: fragments.slice(1) })).toEqual([expect.stringContaining("The search index does not have")]);
   });
 });
+
+describe("hand-written pages", () => {
+  const link = (url: string, line: number) => ({ kind: "url" as const, url, line, column: 2 });
+  const guide = { id: "guide", title: "Guide", address: "/guide/", file: "guide.md", mentions: [link("/elsewhere/", 3), link("../other/#nope", 4), link("/other/#yes", 5), link("https://a.b/", 6), link("http://[", 7)] };
+  const other = '<p id="yes">a</p>';
+  const run = (html: string, more: Partial<Parameters<typeof checkOutput>[0]> = {}, extra: [string, string][] = [["other/index.html", other]]) => {
+    const all = new Map([...pages, ["guide/index.html", html], ...extra]);
+    return checkOutput({ model: demoModel, base: "/", urls, html: all, files: [...all.keys(), "index.html"], fragments: null, guides: [guide], ...more })
+      .map(({ rule, message, file, line, suggestion }) => `${rule} ${file ?? ""}:${line} ${message}${suggestion === null ? "" : `. ${suggestion}`}`);
+  };
+  const HTML = guide.mentions.map(({ url }) => `<a href="${url}">a</a>`).join("");
+
+  it("may not have links that lead nowhere", () => {
+    expect(run(`${HTML}<a href="/from-the-layout/">b</a>`)).toEqual([
+      "unresolved-link guide.md:3 The link to /elsewhere/ leads nowhere: there is no such page",
+      "unresolved-link guide.md:4 The link to ../other/#nope leads nowhere: there is no #nope on that page",
+    ]);
+  });
+
+  it("can have links that another plugin changes, that a server answers, and to words on a page", () => {
+    expect(run(HTML.replace("/elsewhere/", "/other/").replace("#nope", ""))).toEqual([]);
+    const flexible = { flexible: [/^\/elsewhere\/?$/] };
+    expect(run(HTML.replace("#nope", ""), flexible)).toEqual([]);
+    const words = { ...guide, mentions: [link("/other/#:~:text=a", 1), link("/other/#yes:~:text=a", 1)] };
+    expect(run(words.mentions.map(({ url }) => `<a href="${url}">a</a>`).join(""), { guides: [words] })).toEqual([]);
+  });
+
+  it("are told when they forget the base, but not about what else is on the server", async () => {
+    const html = new Map([...await renderAll(demoModel, "/docs"), ["guide/index.html", '<a href="/other/">a</a><a href="/elsewhere/">b</a>'], ["other/index.html", other]] as const);
+    const mentions = [link("/other/", 8), link("/elsewhere/", 9)];
+    const found = checkOutput({ model: demoModel, base: "/docs", urls: createUrls("/docs", "/api"), html, files: [...html.keys(), "index.html"], fragments: null, guides: [{ ...guide, mentions }] });
+    expect(found.filter(({ file }) => file === "guide.md").map(({ line, suggestion }) => [line, suggestion])).toEqual([[8, "Write /docs/other/: the site is served from /docs"]]);
+  });
+
+  it("are listed on the API pages that they mention", () => {
+    const backlinks = new Map([["fugacity/PengRobinson", [{ title: "Guide", url: "/guide/" }]]]);
+    expect(run("", { backlinks })).toEqual(['invariant :0 /api/fugacity/PengRobinson/ does not say that it is mentioned in "Guide"']);
+    const page = pages.get(PR)?.replace("</div>\n", "</div>") ?? "";
+    const listed = page.replace(/<\/div>(?=[^]*$)(?![^]*<\/div>)/, '<ul class="varde-backlinks"><li><a href="/guide/">Guide</a></li></ul></div>');
+    expect(run("", { backlinks }, [["other/index.html", other], [PR, listed]])).toEqual([]);
+  });
+});
