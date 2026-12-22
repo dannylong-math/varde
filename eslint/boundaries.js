@@ -15,7 +15,8 @@ const ALLOWED = {
   core: { folders: [], packages: ["zod"] },
   // The only code that calls libclang.
   clang: { folders: ["core"], packages: ["node", "koffi"] },
-  astro: { folders: ["core", "clang"], packages: ["node", "astro"] },
+  // `virtual:varde/…` are the modules that its own Vite plugin makes.
+  astro: { folders: ["core", "clang"], packages: ["node", "astro", "katex", "shiki", "virtual:varde"] },
   // The only code that knows Starlight.
   starlight: { folders: ["core", "astro"], packages: ["node", "astro", "@astrojs/starlight"] },
   cli: { folders: ["core", "clang"], packages: ["node"] },

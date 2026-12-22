@@ -68,6 +68,7 @@ describe("parseOptions", () => {
     [{ headers: [] }, "headers"],
     [{ namespaces: [] }, "namespaces"],
     [{ namespaces: ["a::"] }, "namespaces"],
+    [{ theme: { colors: { light: { accent: "red; } body { color: red" } } } }, "theme.colors.light.accent"],
     [{ compile: { std: "23" } }, "compile.std"],
     [{ compile: { defines: ["-DX"] } }, "compile.defines"],
     [{ route: "api" }, "route"],

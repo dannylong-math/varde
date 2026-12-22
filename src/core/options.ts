@@ -30,7 +30,8 @@
 import { z } from "zod";
 
 const path = z.string().min(1);
-const color = z.string().min(1);
+/** A CSS colour. What would end the CSS declaration is refused here, before it can break the whole style sheet. */
+const color = z.string().regex(/^[^;{}]+$/, "Expected a CSS colour such as #8c2f1b");
 
 const compile = z.strictObject({
   /**
