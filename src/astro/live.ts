@@ -55,8 +55,7 @@ export class Live {
   readonly #inputs = new Set<string>();
   /** Files that guides show. The model does not depend on them. */
   readonly #examples = new Set<string>();
-  /** When the open pages were last told to reload. */
-  #changedAt: number | null = null;
+  #reloads = 0;
   #reloading: ReturnType<typeof setTimeout> | undefined;
   readonly #notices: { code: Notice | null; config: Notice | null } = { code: null, config: null };
   #server: LiveServer | null = null;
@@ -101,14 +100,22 @@ export class Live {
     // Also the reloads that Astro and Vite ask for: after a guide has changed, there are two, half a second apart.
     const send = hot.send.bind(hot) as (...message: unknown[]) => void;
     hot.send = (...message: unknown[]): void => {
-      if ((message[0] as { type?: string }).type === "full-reload") this.#changedAt = performance.now();
+      if ((message[0] as { type?: string }).type === "full-reload") this.#reloads++;
       send(...message);
     };
-    // Pages ask when they are connected. A reload before that has not reached them.
+    // Pages ask when they are connected.
     hot.on("varde:hello", (_, client) => {
       client.send("varde:notices", this.notices);
-      if (this.#changedAt !== null) client.send("varde:changed", performance.now() - this.#changedAt);
+      client.send("varde:reloads", this.#reloads);
     });
+  }
+
+  /**
+   * How often the open pages were told to reload. A page has this number from when it was made, and gets it again when
+   * it is connected: if they differ, it has missed a reload in between.
+   */
+  get reloads(): number {
+    return this.#reloads;
   }
 
   get notices(): Notice[] {

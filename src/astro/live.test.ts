@@ -105,14 +105,14 @@ describe("a change", () => {
     const stop = onModelChange(site.run, (loaded) => heard.push(nameOf(loaded)));
     await site.sync();
     expect(site.stored()).toBe("first");
-    expect(site.hello()).toEqual([["varde:notices", []]]);
+    expect(site.hello()).toEqual([["varde:notices", []], ["varde:reloads", 0]]);
     await site.save(reading("second"));
     expect([site.stored(), nameOf(site.run.loaded), site.next.read]).toEqual(["second", "second", 2]);
     // Saved without a change.
     await site.save(reading("second"));
     expect(site.refresh).toHaveBeenCalledTimes(1);
-    // For pages that were being loaded at that time: when the change was stored.
-    expect(site.hello()).toEqual([["varde:notices", []], ["varde:changed", 1140]]);
+    // For pages that were being loaded at that time.
+    expect(site.hello()).toEqual([["varde:notices", []], ["varde:reloads", 1]]);
     stop();
     await site.save(reading("third"));
     expect(heard).toEqual(["first", "second"]);
@@ -176,7 +176,8 @@ describe("a change", () => {
     await vi.advanceTimersByTimeAsync(1000);
     site.change("/examples/a.cpp", "add");
     await vi.advanceTimersByTimeAsync(1000);
-    expect(site.hello()).toEqual([["varde:notices", []], ["varde:changed", 940]]);
+    expect(site.hello()).toEqual([["varde:notices", []], ["varde:reloads", 2]]);
+    expect(site.live.reloads).toBe(2);
     expect(site.reload.mock.calls).toEqual([[{ type: "full-reload" }], [{ type: "full-reload" }]]);
     expect(site.next.read).toBe(1);
 

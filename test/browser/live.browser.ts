@@ -237,7 +237,11 @@ test("the page stays where it was scrolled to", async ({ page, orchard }) => {
   await see.poll(position).toBe(before);
 });
 
-test("a page that is still being loaded during a change is not left behind", async ({ page, orchard }) => {
+test("a page that is still being loaded during a change is not left behind", async ({ page, orchard, context }) => {
+  // Vite keeps a message for later only while nobody is connected at all.
+  const other = await context.newPage();
+  await other.goto(`${orchard.url}/`);
+  await other.waitForFunction(() => document.querySelector("varde-notices")?.shadowRoot?.childElementCount === 1);
   let release = (): void => undefined;
   const released = new Promise<void>((resolve) => (release = resolve));
   // Without this script, a page hears nothing from the server.

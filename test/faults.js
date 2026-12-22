@@ -280,7 +280,7 @@ export const FAULTS = [
   // ------------------------------------------------------------ hand-written pages
   {
     name: "link a name in a guide to the top of the page and not to the function",
-    noticedBy: "are filled in, and names in backticks become links",
+    noticedBy: "fills in links, formulas and embedded parts, and lists the guides on the API pages",
     file: "src/astro/guides/fill.ts",
     from: "as { path: string }).path, found.place.anchor)",
     to: "as { path: string }).path)",
@@ -322,7 +322,7 @@ export const FAULTS = [
   },
   {
     name: "show an example up to the end of its file",
-    noticedBy: "are shown with the address of the first line",
+    noticedBy: "takes the region out of",
     file: "src/core/build/snippets.ts",
     from: "source.slice(start, second?.index)",
     to: "source.slice(start)",
@@ -431,8 +431,8 @@ export const FAULTS = [
     name: "forget pages that were being loaded during a change",
     noticedBy: "a page that is still being loaded during a change is not left behind",
     file: "src/astro/notice.ts",
-    from: "if (ago < performance.now()) location.reload();",
-    to: "void ago;",
+    from: "known !== undefined && known !== count",
+    to: "known !== undefined && known > count",
     browser: live("a page that is still being loaded during a change"),
   },
   {

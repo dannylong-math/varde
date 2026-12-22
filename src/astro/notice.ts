@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 /**
  * Shows on each page of the development server what is wrong with the live preview, in a corner, so that the page
- * can still be read. Also reloads a page that is older than the last change. Not in a built site.
+ * can still be read. Also reloads a page that has missed a change while it was being loaded. Not in a built site.
  */
 import type { Notice } from "./live.ts";
 
@@ -60,9 +60,11 @@ function show(notices: Notice[]): void {
 if (import.meta.hot) {
   document.body.append(host);
   import.meta.hot.on("varde:notices", show);
-  // A duration, because the clock of another device may be wrong.
-  import.meta.hot.on("varde:changed", (ago: number) => {
-    if (ago < performance.now()) location.reload();
+  // From the middleware. Browsers hide it on addresses other than localhost without HTTPS.
+  const [navigation] = performance.getEntriesByType("navigation") as Partial<PerformanceNavigationTiming>[];
+  const known = navigation?.serverTiming?.find(({ name }) => name === "varde")?.duration;
+  import.meta.hot.on("varde:reloads", (count: number) => {
+    if (known !== undefined && known !== count) location.reload();
   });
   import.meta.hot.send("varde:hello");
 }
