@@ -41,7 +41,9 @@ export const IGNORED: Readonly<Record<string, string>> = {
   TemplateTypeParameter: "Part of the template that it belongs to",
   NonTypeTemplateParameter: "Part of the template that it belongs to",
   TemplateTemplateParameter: "Part of the template that it belongs to",
+  ParmDecl: "Part of a function type, such as the one in `A<int(int)>`",
   CXXAccessSpecifier: "Recorded as the access of the members after it",
+  // In a class it can make a member public, so there it is reported, unless it is private.
   UsingDeclaration: "Gives another name to something that is declared elsewhere",
   UsingDirective: "Declares nothing; it only changes how names are looked up",
   NamespaceAlias: "Gives another name to a namespace that is declared elsewhere",
@@ -51,7 +53,7 @@ export const IGNORED: Readonly<Record<string, string>> = {
 };
 
 /** Statements that libclang gives no kind of their own, and shows as `UnexposedDecl`, by their first token. */
-export const IGNORED_STATEMENTS: Readonly<Record<string, string>> = {
-  ";": "Empty",
-  asm: "Assembly, which declares nothing",
-};
+export const IGNORED_STATEMENTS: ReadonlyMap<string, string> = new Map([
+  [";", "Empty"],
+  ["asm", "Assembly, which declares nothing"],
+]);

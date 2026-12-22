@@ -1,0 +1,120 @@
+namespace f @2-31
+  = namespace @f
+struct f::Fn @3
+  = template <class $S> struct @Fn
+  t type S: class
+struct f::A @4-15
+  = struct @A
+method f::A::toString @6 decl
+  = int @toString() const
+  returns int
+  qualifiers const
+field f::A::valueOf @7
+  = int @valueOf
+  type int
+method f::A::constructor @8 decl
+  = int @constructor(int $first, int $second)
+  p first: int
+  p second: int
+  returns int
+conversion f::A::operator Fn<void(int)> @9 decl
+  = @operator {Fn -> f::Fn}<void(int)>() const
+  returns {Fn -> f::Fn}<void(int)>
+  qualifiers const
+conversion f::A::operator decltype(1 + (2)) @10 decl
+  = @operator decltype(1 + (2))() const
+  returns decltype(1 + (2))
+  qualifiers const
+conversion f::A::operator const int*& @11 decl
+  = @operator const int*&() noexcept
+  returns const int*&
+  attributes noexcept
+method f::A::operator! @12 decl
+  = bool @operator not() const
+  returns bool
+  qualifiers const
+method f::A::operator&& @13 decl
+  = bool @operator and({A -> f::A}) const
+  p _: {A -> f::A}
+  returns bool
+  qualifiers const
+method f::A::operator&= @14 decl
+  = {A -> f::A}& @operator and_eq({A -> f::A})
+  p _: {A -> f::A}
+  returns {A -> f::A}&
+struct f::Choice @16
+  = template <bool, class $T, class $U> struct @Choice
+  t value _: bool
+  t type T: class
+  t type U: class
+type-alias f::Choice::type @16
+  = using @type = $T
+  type $T
+struct f::Box @17 decl
+  = template <class $T, bool $Small = $T::size < 8> struct @Box
+  t type T: class
+  t value Small: bool = $T::size < 8
+struct f::Bag @18 decl
+  = template <class $T, bool $Small = {Choice -> f::Choice}<true, $T, int>::type::size < 8, class $U = int> struct @Bag
+  t type T: class
+  t value Small: bool = {Choice -> f::Choice}<true, $T, int>::type::size < 8
+  t type U: class = int
+function f::pick @19 decl
+  = template <class $T> typename {Choice -> f::Choice}<$T::size < 3, int, long>::type @pick(int $a = $T::size < 3, int $b = 4 > 2)
+  t type T: class
+  p a: int = $T::size < 3
+  p b: int = 4 > 2
+  returns typename {Choice -> f::Choice}<$T::size < 3, int, long>::type
+function f::taken @20 decl
+  = template <class $T> typename $T::template In<int, 3>::type @taken()
+  t type T: class
+  returns typename $T::template In<int, 3>::type
+function f::on @21 decl
+  = void @on(void (*$callback)(int) noexcept)
+  p callback: void (*)(int) noexcept
+  returns void
+function f::made @22 decl
+  = void (*@made() noexcept)(int) noexcept
+  returns void (*)(int) noexcept
+  attributes noexcept
+type-alias f::Quiet @23
+  = typedef void @Quiet(int) noexcept
+  type void (int) noexcept
+struct f::Bits @24-27
+  = struct @Bits
+field f::Bits::high @25
+  = unsigned @high : 4
+  type unsigned
+field f::Bits::low @25
+  = unsigned @low : 2
+  type unsigned
+field f::Bits::x @26
+  = int @x : 1
+  type int
+field f::Bits::y @26
+  = int @y : 3
+  type int
+variable f::status @28 decl
+  = extern int const volatile @status
+  type int const volatile
+  attributes extern
+variable f::control @28 decl
+  = extern int const volatile @control
+  type int const volatile
+  attributes extern
+variable f::first @29 decl
+  = extern int const *const @first
+  type int const *const
+  attributes extern
+variable f::second @29 decl
+  = extern int const *const @second
+  type int const *const
+  attributes extern
+variable f::third @29 decl
+  = extern int const @third
+  type int const
+  attributes extern
+function f::load @30
+  = auto @load(int $x) -> int
+  p x: int
+  returns int

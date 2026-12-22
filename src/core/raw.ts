@@ -90,8 +90,8 @@ export interface Requirement {
 export interface RawDecl {
   /**
    * Clang's USR. Where Clang gives several entities the same one, something is added after a `~`: a hash for
-   * overloads and partial specialisations with constraints and for anonymous classes, and for what is inside them;
-   * a number for a macro that is defined again.
+   * overloads and partial specialisations with constraints, for anonymous classes, for what is inside those, and for
+   * conversions to a class; a number for a macro that is defined again.
    */
   id: string;
   kind: SymbolKind;

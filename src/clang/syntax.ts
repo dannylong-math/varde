@@ -16,9 +16,15 @@ export type Range = readonly [start: number, end: number];
 export interface Names {
   /** A variable or value parameter, so that `<` after it means "less than". */
   isValue(i: number): boolean;
+  /** The name of a parameter or template parameter, where that is used. */
+  isParameter(i: number): boolean;
+  /** Whether Clang told what it refers to. */
+  isKnown(i: number): boolean;
   isMacro(i: number): boolean;
   /** A macro for attributes or specifiers, such as an export macro. */
   isSpecifierMacro(i: number): boolean;
+  /** A macro for a template header. */
+  isTemplateMacro(i: number): boolean;
   /** The name of a function parameter or template parameter, where that is declared. */
   isParameterName(i: number): boolean;
   /** The name of a variable, field, function or typedef, where that is declared. */
@@ -80,7 +86,12 @@ const SPECIFIERS = new Set([
   "mutable", "register", "__inline", "__inline__", "__forceinline", "__extension__",
 ]);
 /** These take something in brackets. */
-const CALL_SPECIFIERS = new Set(["explicit", "alignas", "__attribute__", "__declspec", "noexcept", "throw"]);
+const CALL_SPECIFIERS = new Set(["explicit", "alignas", "__attribute__", "__declspec"]);
+const EXCEPTION_SPECIFIERS = new Set(["noexcept", "throw"]);
+/** Other ways to write `!`, `&&` and so on. */
+const OPERATOR_WORDS = new Set([
+  "not", "and", "or", "xor", "compl", "bitand", "bitor", "not_eq", "and_eq", "or_eq", "xor_eq",
+]);
 const QUALIFIERS = new Set(["const", "volatile", "&", "&&"]);
 const CLASS_KEYS = new Set(["class", "struct", "union", "enum", "namespace"]);
 const ACCESS = new Set(["public", "protected", "private"]);
@@ -88,13 +99,31 @@ const CV = new Set(["const", "volatile", "__restrict", "__restrict__"]);
 
 /** Whether a macro's replacement text is nothing but attributes and specifiers. */
 export function isSpecifierText(tokens: readonly string[]): boolean {
-  const [first, second] = tokens;
-  return (
-    (first === "[" && second === "[") ||
-    first === "__attribute__" ||
-    first === "__declspec" ||
-    tokens.every((text) => SPECIFIERS.has(text))
+  return outsideBrackets(tokens).every(
+    (text) =>
+      text === "[[" || SPECIFIERS.has(text) || CALL_SPECIFIERS.has(text) || EXCEPTION_SPECIFIERS.has(text) || text === "final" || text === "override",
   );
+}
+
+/** Whether a macro's replacement text is one or more template headers, perhaps with a requires clause. */
+export const isTemplateText = ([first, second]: readonly string[]): boolean => first === "template" && second === "<";
+
+/** Whether a new declaration starts after a macro, because its replacement text ends one or is only a pragma. */
+export function isBoundaryText(tokens: readonly string[]): boolean {
+  const outside = outsideBrackets(tokens);
+  return [";", "{", "}"].some((text) => outside.at(-1) === text) || (outside.length > 0 && outside.every((text) => text === "_Pragma"));
+}
+
+/** Leaves out what is in `()` and `[]`, and `()` itself. Attributes become `[[`, and other square brackets `[`. */
+function outsideBrackets(tokens: readonly string[]): string[] {
+  const result: string[] = [];
+  let depth = 0;
+  tokens.forEach((text, i) => {
+    if (depth === 0 && text !== "(") result.push(text === "[" && tokens[i + 1] === "[" ? "[[" : text);
+    if (text === "(" || text === "[") depth++;
+    if (text === ")" || text === "]") depth--;
+  });
+  return result;
 }
 
 export class Parser {
@@ -123,7 +152,13 @@ export class Parser {
     const conversion: number[] = [];
     // The type of a conversion is part of its name.
     if (isConversion) {
-      while (this.#text(i) !== "(" && this.#text(i) !== "") conversion.push(i++);
+      while (this.#text(i) !== "(" && this.#text(i) !== "") {
+        // Brackets can be part of the type, as in `A<void(int)>` and `decltype(a)`.
+        let next = this.#text(i) === "<" && this.#opensAngle(i) ? this.#angleEnd(i) + 1 : i + 1;
+        if (["decltype", "typeof", "__typeof__"].includes(this.#text(i))) next = this.#tokens.partner(next) + 1;
+        conversion.push(...this.#list([i, next]));
+        i = next;
+      }
       shape.name = [name, i];
     }
     if (this.#text(i) === "(") {
@@ -139,18 +174,20 @@ export class Parser {
     const after: number[] = [];
     for (;;) {
       const text = this.#text(i);
-      if (QUALIFIERS.has(text)) {
+      // In `void (*f())(int) noexcept`, that is part of the type that the function returns.
+      if (after.length > 0 && (QUALIFIERS.has(text) || text === "noexcept")) after.push(i++);
+      else if (QUALIFIERS.has(text)) {
         shape.qualifiers.push(text);
         i++;
       } else if (text === "override" || text === "final") {
         attributes.push(text);
         i++;
-      } else if (CALL_SPECIFIERS.has(text) || this.#names.isMacro(i)) {
+      } else if (CALL_SPECIFIERS.has(text) || EXCEPTION_SPECIFIERS.has(text) || this.#names.isMacro(i)) {
         i = this.#callSpecifier(i, shape);
       } else if (text === "[" && this.#text(i + 1) === "[") {
         i = this.#attributeList(i, attributes);
       } else if (text === "->") {
-        const end = this.#scan(i + 1, new Set(["requires", "{", "=", "override", "final", ",", ";", ":"]));
+        const end = this.#scan(i + 1, new Set(["requires", "{", "=", "override", "final", ",", ";", ":", "try"]));
         trailing = this.#list([i + 1, end]);
         i = end;
       } else if (text === "requires") {
@@ -193,22 +230,23 @@ export class Parser {
     this.#constrainedAuto(before, shape);
     let i = this.#specializationArgs(shape);
     const after: number[] = [];
-    let inBrackets = false;
+    let isFunction = false;
     for (;;) {
       const text = this.#text(i);
       if (text === "[" && this.#text(i + 1) === "[") i = this.#attributeList(i, shape.attributes);
-      else if (this.#names.isSpecifierMacro(i)) i = this.#callSpecifier(i, shape);
+      else if (CALL_SPECIFIERS.has(text) || this.#names.isSpecifierMacro(i)) i = this.#callSpecifier(i, shape);
       // One for the size of an array, for example.
       else if (this.#names.isMacro(i)) after.push(i++);
       else if (text === ")") {
-        inBrackets = true;
+        isFunction = true;
         after.push(i++);
         // Without brackets around the name, this would be an initialiser.
-      } else if (text === "[" || (text === "(" && (inBrackets || this.#isTypedef(shape)))) {
+      } else if (text === "[" || (text === "(" && (isFunction || this.#isTypedef(shape)))) {
+        if (text === "(") isFunction = true;
         const end = this.#tokens.partner(i) + 1;
         after.push(...this.#list([i, end]));
         i = end;
-      } else if (inBrackets && (QUALIFIERS.has(text) || text === "noexcept")) after.push(i++);
+      } else if (isFunction && (QUALIFIERS.has(text) || text === "noexcept")) after.push(i++);
       else break;
     }
     shape.type = [...before, ...after];
@@ -219,8 +257,7 @@ export class Parser {
   /** `using name = type;`, also as a template. */
   alias(start: number, name: number): Shape {
     const shape = this.#open(start, name);
-    let i = name + 1;
-    if (this.#text(i) === "[") i = this.#attributeList(i, shape.attributes);
+    const i = this.#attributesAfterName(name + 1, shape);
     const end = this.#scan(i, new Set([";"]));
     shape.type = this.#list([i + 1, end]);
     return this.#close(shape, end, end);
@@ -246,18 +283,16 @@ export class Parser {
 
   enumerator(name: number): Shape {
     const shape = this.#open(name, name);
-    if (this.#text(name + 1) === "[") this.#attributeList(name + 1, shape.attributes);
+    this.#attributesAfterName(name + 1, shape);
     const end = this.#scan(name, new Set([","]));
     return this.#close(shape, end, end);
   }
 
   /** A class, union or enum. `name` is null when it has none. */
-  tag(start: number, name: number | null): Shape {
+  tag(start: number, name: number | null, isEnum: boolean): Shape {
     const shape = this.#open(start, name ?? start);
-    let key = shape.bodyStart;
-    while (!CLASS_KEYS.has(this.#text(key))) key++;
+    const key = this.#classKey(shape.bodyStart, name);
     if (name === null) shape.name = [key, key + 1];
-    const isEnum = this.#text(key) === "enum";
     const declarator = name === null ? key + 1 : this.#nestedNameStart(name);
     shape.isQualified = name !== null && declarator !== name;
     // What is left over is `class` in `enum class`, or `friend`.
@@ -265,7 +300,7 @@ export class Parser {
 
     let i = name === null ? key + 1 : this.#specializationArgs(shape);
     if (name === null) i = this.#scan(i, new Set([":", "{"]));
-    if (this.#text(i) === "final") shape.attributes.push(this.#text(i++));
+    i = this.#attributesAfterName(i, shape);
     if (this.#text(i) === ":") {
       const end = this.#scan(i + 1, new Set(["{", ";"]));
       if (isEnum) {
@@ -280,8 +315,7 @@ export class Parser {
   /** `name` is null for an anonymous namespace. */
   namespace(start: number, name: number | null): Shape {
     const shape = this.#open(start, name ?? start);
-    let key = start;
-    while (this.#text(key) !== "namespace") key++;
+    const key = this.#classKey(start, name);
     if (name === null) shape.name = [key, key + 1];
     const [, end] = shape.name;
     this.#specifiers([...this.#list([start, key]), ...this.#list([key + 1, name ?? key + 1])], shape);
@@ -294,7 +328,7 @@ export class Parser {
   generated(start: number, macro: number, last: number, isNamespace: boolean): Shape {
     const shape = this.#open(start, macro);
     shape.name = [macro, macro + 1];
-    const end = this.#text(macro + 1) === "(" ? this.#tokens.partner(macro + 1) + 1 : macro + 1;
+    const end = this.#skipMacro(macro);
     // In `TEST(a) { ... }`, the body is not in the macro.
     const signatureEnd = isNamespace ? end : Math.min(this.#scan(end, new Set(["{", ";"])), Math.max(end, last));
     return this.#close(shape, signatureEnd, Math.max(end, last), !isNamespace);
@@ -308,9 +342,8 @@ export class Parser {
     while (start > 0) {
       const text = this.#text(start - 1);
       if (text === ";" || text === "{" || text === "}") break;
-      if (text === ":" && ACCESS.has(this.#text(start - 2))) break;
       const open = this.#tokens.partner(start - 1);
-      if (isBoundary(start - 1) || (text === ")" && isBoundary(open - 1))) break;
+      if (isBoundary(start - 1) || (text === ")" && (isBoundary(open - 1) || this.#text(open - 1) === "_Pragma"))) break;
       start = Math.min(open, start - 1);
     }
     return start;
@@ -330,7 +363,7 @@ export class Parser {
     if (next?.kind === "literal") return [i, following === "(" || following === "<" ? i + 2 : i + 3];
     // `>>` was split.
     if (next?.text === ">" && following === ">") return [i, i + 3];
-    if (next?.kind === "punctuation" && next.text !== "::") return [i, i + 2];
+    if (next && (OPERATOR_WORDS.has(next.text) || (next.kind === "punctuation" && next.text !== "::"))) return [i, i + 2];
     return [i, i + 1];
   }
 
@@ -359,7 +392,14 @@ export class Parser {
       qualifiers: [], bases: [], requirements: [], isQualified: false, fragments: [],
     };
     let i = start;
-    while (this.#text(i) === "template" && this.#text(i + 1) === "<") {
+    for (;;) {
+      if (this.#names.isTemplateMacro(i)) {
+        // Its parameters are not in the file.
+        shape.templateParams = [];
+        i = this.#skipMacro(i);
+        continue;
+      }
+      if (this.#text(i) !== "template" || this.#text(i + 1) !== "<") break;
       const close = this.#angleEnd(i + 1);
       shape.templateParams = this.#split([i + 2, close]).map((range) => this.#templateParam(range, shape));
       i = close + 1;
@@ -401,7 +441,14 @@ export class Parser {
     const last = commas.at(-1);
     if (last === undefined) return this.#list([bodyStart, declarator]);
     let first = bodyStart;
-    while (!this.#names.isDeclarator(first)) first = this.#text(first) === "{" ? this.#tokens.partner(first) + 1 : first + 1;
+    let isTag = false;
+    while (!this.#names.isDeclarator(first)) {
+      const text = this.#text(first);
+      isTag ||= CLASS_KEYS.has(text);
+      // A bit-field without a name.
+      if (text === ":" && !isTag) break;
+      first = text === "{" ? this.#tokens.partner(first) + 1 : first + 1;
+    }
     shape.skipped = [this.#declaratorStart(first), last + 1];
     return [...this.#list([bodyStart, this.#declaratorStart(first)]), ...this.#list([last + 1, declarator])];
   }
@@ -411,8 +458,11 @@ export class Parser {
     let i = name;
     for (;;) {
       const text = this.#text(i - 1);
+      let beforeCv = i - 1;
+      while (CV.has(this.#text(beforeCv))) beforeCv--;
       if (["*", "&", "&&", "("].includes(text)) i--;
-      else if (CV.has(text) && ["*", ...CV].includes(this.#text(i - 2))) i--;
+      // Otherwise they belong to the type that all declarators share.
+      else if (CV.has(text) && this.#text(beforeCv) === "*") i = beforeCv;
       else if (text === "::") i = this.#nestedNameStart(i);
       else return i;
     }
@@ -462,10 +512,37 @@ export class Parser {
     return rest;
   }
 
+  /** Where `struct`, `enum` or `namespace` is. It can also come out of a macro. */
+  #classKey(start: number, name: number | null): number {
+    const all = this.#list([start, name ?? this.#tokens.list.length]);
+    const isKeyword = (i: number): boolean => CLASS_KEYS.has(this.#text(i));
+    const isOtherMacro = (i: number): boolean => this.#names.isMacro(i) && !this.#names.isSpecifierMacro(i);
+    return start + Math.max(0, all.findIndex(all.some(isKeyword) ? isKeyword : isOtherMacro));
+  }
+
+  /** Attributes, macros for them, and `final`. Returns what comes after. */
+  #attributesAfterName(start: number, shape: Shape): number {
+    let i = start;
+    for (;;) {
+      const text = this.#text(i);
+      if (text === "[" && this.#text(i + 1) === "[") i = this.#attributeList(i, shape.attributes);
+      else if (text === "final") shape.attributes.push(this.#text(i++));
+      else if (CALL_SPECIFIERS.has(text) || this.#names.isSpecifierMacro(i)) i = this.#callSpecifier(i, shape);
+      // One for something else, such as a value.
+      else if (this.#names.isMacro(i)) i = this.#skipMacro(i);
+      else return i;
+    }
+  }
+
+  /** What comes after a macro and its arguments. */
+  #skipMacro(i: number): number {
+    return this.#text(i + 1) === "(" ? this.#tokens.partner(i + 1) + 1 : i + 1;
+  }
+
   /** `noexcept`, `alignas(16)`, or a macro. Returns what comes after. */
   #callSpecifier(i: number, shape: Shape): number {
     const hasBrackets = this.#text(i + 1) === "(";
-    const end = hasBrackets ? this.#tokens.partner(i + 1) + 1 : i + 1;
+    const end = this.#skipMacro(i);
     shape.attributes.push(this.join([i, end]));
     if (hasBrackets && ["explicit", "alignas", "noexcept"].includes(this.#text(i))) {
       shape.fragments.push({ kind: "value", range: [i + 2, end - 1] });
@@ -565,7 +642,8 @@ export class Parser {
     while (i < end) {
       // A bracket around the name is not closed before it.
       if (this.#text(i) === ",") commas.push(i++);
-      else if (this.#text(i) === "<" && this.#opensAngle(i)) i = this.#angleEnd(i) + 1;
+      // One that would close after the end means "less than".
+      else if (this.#text(i) === "<" && this.#opensAngle(i) && this.#angleEnd(i) < end) i = this.#angleEnd(i) + 1;
       else i = this.#tokens.partner(i) < end ? Math.max(this.#tokens.partner(i), i) + 1 : i + 1;
     }
     return commas;
@@ -583,7 +661,18 @@ export class Parser {
   #opensAngle(i: number): boolean {
     const before = this.#tokens.list[i - 1];
     if (!before || before.kind === "literal" || before.text === ")" || this.#names.isValue(i - 1)) return false;
+    if (this.#isDependentValue(i - 1)) return false;
     return this.#angleClose(i) !== null;
+  }
+
+  /**
+   * `size` in `T::size`, which C++ takes for a value: a template needs `template` before it, or `typename` before
+   * the whole name.
+   */
+  #isDependentValue(i: number): boolean {
+    if (this.#text(i - 1) !== "::") return false;
+    const start = this.#nestedNameStart(i);
+    return this.#names.isParameter(start) && this.#text(start - 1) !== "typename";
   }
 
   /** The `>` for the `<` at `i`; `i` itself when there is none. */
@@ -601,12 +690,18 @@ export class Parser {
   }
 
   #findAngleClose(start: number): number | null {
+    // `A<T>::size < 3` is also a comparison, but only what comes after shows it.
+    return this.#matchAngle(start, () => true) ?? this.#matchAngle(start, (i) => this.#text(i - 2) !== "::" || this.#names.isKnown(i - 1));
+  }
+
+  /** `mayOpen` can say no to a `<`. */
+  #matchAngle(start: number, mayOpen: (i: number) => boolean): number | null {
     let i = start + 1;
     for (;;) {
       const text = this.#text(i);
       if (text === ">") return i;
       if (["", ";", ")", "]", "}"].includes(text)) return null;
-      if (text === "<" && this.#opensAngle(i)) i = this.#angleEnd(i) + 1;
+      if (text === "<" && mayOpen(i) && this.#opensAngle(i)) i = this.#angleEnd(i) + 1;
       else i = this.#tokens.partner(i) + 1;
     }
   }
