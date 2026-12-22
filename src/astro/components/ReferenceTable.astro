@@ -1,5 +1,9 @@
 ---
-/** The facts of a function in one table: parameters, return value, conditions and exceptions, with units. */
+/**
+ * The facts of a function in one table: parameters, return value, conditions and exceptions, with units.
+ *
+ * The spaces between the cells are for the search index, which would otherwise join the words on both sides.
+ */
 import type { DocParam, Documentation } from "../../core/model.ts";
 import { arrange } from "../outline.ts";
 import type { Site } from "../site.ts";
@@ -38,7 +42,7 @@ const isEmpty = params.length === 0 && !hasResults;
       // A table can have only one `thead`.
       const Head = index === 0 ? "thead" : "tbody";
       return <Fragment>
-        <Head role="rowgroup" class="varde-head">
+        <Head role="rowgroup" class="varde-head" data-pagefind-ignore>
           <tr role="row">
             <th role="columnheader" scope="col">{title}</th>
             <th role="columnheader" scope="col">Description</th>
@@ -51,8 +55,8 @@ const isEmpty = params.length === 0 && !hasResults;
               <th role="rowheader" scope="row">
                 {param.names.map((name, at) => <Fragment>{at > 0 && ", "}<code><Name name={name} /></code></Fragment>)}
                 {param.direction && <span class="varde-direction">{DIRECTIONS[param.direction]}</span>}
-              </th>
-              <td role="cell"><Blocks site={site} blocks={param.description} level={level} /></td>
+              </th>{" "}
+              <td role="cell"><Blocks site={site} blocks={param.description} level={level} /></td>{" "}
               {hasUnits && <td role="cell" class="varde-cell-unit"><Unit unit={param.unit} /></td>}
             </tr>
           ))}
@@ -63,29 +67,29 @@ const isEmpty = params.length === 0 && !hasResults;
       <tbody role="rowgroup" class="varde-results">
         {docs.returns && (
           <tr role="row">
-            <th role="rowheader" scope="row">Returns</th>
-            <td role="cell"><Blocks site={site} blocks={docs.returns.description} level={level} /></td>
+            <th role="rowheader" scope="row">Returns</th>{" "}
+            <td role="cell"><Blocks site={site} blocks={docs.returns.description} level={level} /></td>{" "}
             {hasUnits && <td role="cell" class="varde-cell-unit"><Unit unit={docs.returns.unit} /></td>}
           </tr>
         )}
         {docs.retvals.map(({ value, description }) => (
           <tr role="row">
-            <th role="rowheader" scope="row">Returns <code><Name name={value} /></code></th>
-            <td role="cell"><Blocks site={site} blocks={description} level={level} /></td>
+            <th role="rowheader" scope="row">Returns <code><Name name={value} /></code></th>{" "}
+            <td role="cell"><Blocks site={site} blocks={description} level={level} /></td>{" "}
             {hasUnits && <td role="cell" class="varde-cell-unit"></td>}
           </tr>
         ))}
         {groups.map(({ label, list }) => (
           <tr role="row">
-            <th role="rowheader" scope="row">{label}</th>
-            <td role="cell">{list.map((condition) => <Blocks site={site} blocks={condition.children} level={level} />)}</td>
+            <th role="rowheader" scope="row">{label}</th>{" "}
+            <td role="cell">{list.map((condition) => <Blocks site={site} blocks={condition.children} level={level} />)}</td>{" "}
             {hasUnits && <td role="cell" class="varde-cell-unit"></td>}
           </tr>
         ))}
         {docs.throws.map(({ type, ref, description }) => (
           <tr role="row">
-            <th role="rowheader" scope="row">Throws <Inlines site={site} inlines={[{ type: "code", text: type, ref }]} /></th>
-            <td role="cell"><Blocks site={site} blocks={description} level={level} /></td>
+            <th role="rowheader" scope="row">Throws <Inlines site={site} inlines={[{ type: "code", text: type, ref }]} /></th>{" "}
+            <td role="cell"><Blocks site={site} blocks={description} level={level} /></td>{" "}
             {hasUnits && <td role="cell" class="varde-cell-unit"></td>}
           </tr>
         ))}

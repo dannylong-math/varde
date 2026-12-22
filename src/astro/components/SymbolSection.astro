@@ -7,7 +7,7 @@
  * room, so a hidden copy of the name (`data-spacer`, shown by CSS) keeps the room for the bar.
  */
 import type { PageSection } from "../../core/model.ts";
-import { membersOf, splitName, subjectsOf } from "../outline.ts";
+import { membersOf, searchNames, splitName, subjectsOf } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Documentation from "./Documentation.astro";
 import MemberTable from "./MemberTable.astro";
@@ -39,7 +39,7 @@ const access = symbols[0]?.access ?? "public";
   <Heading id={section.anchor} class="varde-symbol__heading">
     <span class="varde-symbol__bar"><Name name={section.title} /></span>
   </Heading>
-  <div class="varde-symbol__body">
+  <div class="varde-symbol__body" data-names={searchNames(symbols[0], "short")} data-pagefind-index-attrs="data-names">
     {documented.map((symbol) => (
       <div class="varde-overload" id={anchorOf(symbol.id)}>
         <Signature site={site} symbol={symbol} />

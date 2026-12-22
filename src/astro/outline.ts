@@ -267,6 +267,18 @@ export function commonScope(model: Model, pages: Page[]): string {
   return scope;
 }
 
+/**
+ * For the search index: other ways to write a name than the one in a heading, as `b::c` for `a::b::c`. The index takes
+ * that for one word, of which it knows only the beginning and its parts.
+ */
+export function searchNames(symbol: Symbol | null | undefined, heading: "full" | "short"): string | null {
+  if (!symbol) return null;
+  const { name, qualifiedName } = symbol;
+  const scopes = qualifiedName.slice(0, qualifiedName.length - name.length).split("::").filter(Boolean);
+  const names = scopes.map((_, at) => [...scopes.slice(at), name].join("::"));
+  return names.slice(heading === "full" ? 1 : 0).join(" ") || null;
+}
+
 /** Topics that list a page. */
 export const topicsOf = (model: Model, page: Page): Page[] =>
   Object.values(model.pages).filter(({ kind, children }) => kind === "topic" && children.includes(page.key));

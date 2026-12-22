@@ -52,11 +52,11 @@ const isSerious = (kind: NoteKind) => ["warning", "attention", "deprecated"].inc
         <div class="varde-scroll" data-label="Table">
           <table class="varde-text-table">
             <thead>
-              <tr>{block.header.map((cell, at) => <th scope="col" data-align={block.align[at]}><Inlines site={site} inlines={cell} /></th>)}</tr>
+              <tr>{block.header.map((cell, at) => <th scope="col" data-align={block.align[at]}><Inlines site={site} inlines={cell} />{" "}</th>)}</tr>
             </thead>
             <tbody>
               {block.rows.map((row) => (
-                <tr>{row.map((cell, at) => <td data-align={block.align[at]}><Inlines site={site} inlines={cell} /></td>)}</tr>
+                <tr>{row.map((cell, at) => <td data-align={block.align[at]}><Inlines site={site} inlines={cell} />{" "}</td>)}</tr>
               ))}
             </tbody>
           </table>

@@ -29,7 +29,7 @@ const hasUnits = symbols.some(({ docs }) => (docs?.unit ?? null) !== null);
 ---
 
 <table class="varde-table varde-members" role="table" aria-label={label}>
-  <thead role="rowgroup" class="varde-head">
+  <thead role="rowgroup" class="varde-head" data-pagefind-ignore>
     <tr role="row">
       <th role="columnheader" scope="col">Name</th>
       <th role="columnheader" scope="col">Description</th>
@@ -44,7 +44,7 @@ const hasUnits = symbols.some(({ docs }) => (docs?.unit ?? null) !== null);
       const other = anchors[symbol.id];
       return (
         <tr role="row" id={anchor}>
-          <th role="rowheader" scope="row">{other !== undefined && other !== anchor && <span id={other} class="varde-anchor"></span>}<code><Name name={symbol.name + (symbol.specializationArgs ?? "")} /></code>{symbol.access !== "public" && symbol.access !== access && <span class="varde-direction">{symbol.access}</span>}</th>
+          <th role="rowheader" scope="row">{other !== undefined && other !== anchor && <span id={other} class="varde-anchor"></span>}<code><Name name={symbol.name + (symbol.specializationArgs ?? "")} /></code>{symbol.access !== "public" && symbol.access !== access && <span class="varde-direction">{symbol.access}</span>}</th>{" "}
           <td role="cell">
             <Blocks site={place} blocks={first} level={level} />
             {symbol.docs
@@ -53,7 +53,7 @@ const hasUnits = symbols.some(({ docs }) => (docs?.unit ?? null) !== null);
             <Blocks site={place} blocks={text} level={level} />
             {symbol.docs && <ReferenceTable site={place} docs={symbol.docs} level={level} />}
             <p class="varde-declaration"><code><Tokens site={site} tokens={symbol.signature} self={symbol.id} /></code>{" "}<Source site={site} symbol={symbol} short /></p>
-          </td>
+          </td>{" "}
           {hasUnits && <td role="cell" class="varde-cell-unit"><Unit unit={symbol.docs?.unit ?? null} /></td>}
         </tr>
       );

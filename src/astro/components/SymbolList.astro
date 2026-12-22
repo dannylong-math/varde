@@ -1,5 +1,5 @@
 ---
-/** An index: name and summary of each page or symbol. */
+/** An index: name and summary of each page or symbol. A search finds the pages themselves, and not this too. */
 import type { Page, Symbol } from "../../core/model.ts";
 import type { Site } from "../site.ts";
 import { isNamed } from "../outline.ts";
@@ -28,7 +28,7 @@ const rows = items.map((item) =>
 );
 ---
 
-<table class="varde-table varde-index" role="table" aria-label={label}>
+<table class="varde-table varde-index" data-pagefind-ignore role="table" aria-label={label}>
   <tbody role="rowgroup">
     {rows.map(({ name, isCode, url, docs }) => (
       <tr role="row">
@@ -36,7 +36,7 @@ const rows = items.map((item) =>
           {url === null
             ? <code><Name name={name} /></code>
             : <a href={url}>{isCode ? <code><Name name={name} /></code> : name}</a>}
-        </th>
+        </th>{" "}
         <td role="cell">{docs && docs.brief.length > 0 && <p><Inlines site={site.at(docs.range)} inlines={docs.brief} page={url} /></p>}</td>
       </tr>
     ))}
