@@ -1,5 +1,12 @@
-/** Walks through documentation. */
+/** Walks through documentation, and lists by key. */
 import type { Block, Documentation, Inline } from "../model.ts";
+
+/** Adds to the list of a key. */
+export function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
 
 export interface Change {
   /** Replaces a node. Its children have been replaced already. `inLink` is true inside a link. */

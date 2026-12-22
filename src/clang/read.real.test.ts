@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RawDecl, RawProgram, Token } from "../core/raw.ts";
 import { parseOptions } from "../core/options.ts";
 import { compact } from "../../test/support/compact.ts";
@@ -414,6 +414,39 @@ describe("problems in the C++", () => {
       { severity: "error", message: "unknown type name 'Unknown'", file: joinPath(root, "other.h"), line: 2, column: 3 },
     ]);
     expect(decls.map(({ name }) => name)).toEqual(["a"]);
+  });
+
+  it("reads headers apart only for errors in those without an include guard", () => {
+    const clang = openClang({});
+    const parse = vi.spyOn(clang.library, "parse");
+    // Without an include guard, but also without anything that can't be there twice.
+    const root = project({ "a.hpp": "void a();\n", "b.hpp": '#include "a.hpp"\n#include "other.h"\n', "other.h": "Unknown x;\n", "c.hpp": "Unknown y;\n" });
+    const { diagnostics } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), root, clang);
+    expect(diagnostics.map(({ message }) => message)).toEqual(["unknown type name 'Unknown'", "unknown type name 'Unknown'"]);
+    expect(parse).toHaveBeenCalledTimes(1);
+  });
+
+  it("finishes with a header in which a class hides a namespace", () => {
+    const start = performance.now();
+    const { diagnostics, decls } = readText(`namespace a {
+namespace b {
+}
+}
+struct b {
+};
+namespace a {
+struct P0 { struct Q {
+using p0 = b;
+/// \`b\`
+static int v0;
+}; };
+}
+`);
+    expect(performance.now() - start).toBeLessThan(10_000);
+    expect(diagnostics).toMatchObject([
+      { severity: "error", file: "a.hpp", line: 9, message: "must use 'struct' tag to refer to type 'b' in this scope" },
+    ]);
+    expect(decls.map(({ qualifiedName }) => qualifiedName)).toContain("a::P0::Q::v0");
   });
 
   it("reports problems with the command line", () => {

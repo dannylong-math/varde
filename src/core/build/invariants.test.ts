@@ -56,6 +56,10 @@ it("finds nothing wrong in a good model", () => {
 describe("finds", () => {
   it.each<[string, (model: Model) => void, string]>([
     ["a symbol that is nowhere", (model) => model.suppressed.pop(), "detail is on 0 pages and 0 times in the list of hidden symbols"],
+    ["a block that is not there", (model) => (symbolOf(model, "a").section = "@Gone"), "a is in the block @Gone, which does not exist"],
+    ["a block in something hidden", (model) => {
+      model.namedSections["@N"] = { id: "@N", title: "N", docs: null, parent: "id detail", isFamily: false, location: decl("variable", "a", "int a;").range };
+    }, "The block @N is in something hidden"],
     ["a symbol on two pages", (model) => model.pages["f"]?.sections[0]?.symbols.push("id a"), "a is on 2 pages and 0 times in the list of hidden symbols"],
     ["a symbol that is hidden twice", (model) => model.suppressed.push(...model.suppressed), "detail is on 0 pages and 2 times in the list of hidden symbols"],
     ["a hidden symbol among the visible ones", (model) => {

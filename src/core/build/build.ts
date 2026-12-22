@@ -15,18 +15,18 @@
 import type { Documentation, Group, Model, NamedSection, Problem, SourceFile, Symbol } from "../model.ts";
 import { MODEL_VERSION } from "../model.ts";
 import type { ResolvedOptions } from "../options.ts";
-import type { RawDecl, RawProgram, Requirement, Token } from "../raw.ts";
-import { type DocsEntry, parseComment } from "../comments/parse.ts";
-import { type AnnotatedFile, type Attachments, attachComments, type GroupDraft, type Membership, type Part, redirectTypedefs } from "./attach.ts";
+import type { RawProgram, Requirement, Token } from "../raw.ts";
+import { parseComment } from "../comments/parse.ts";
+import { type AnnotatedFile, type Attachments, attachComments, type GroupDraft, type Membership, type Part, redirectTypedefs, type SectionDraft } from "./attach.ts";
 import { checkMath, checkParams, checkReading, checkUndocumented, sortProblems } from "./checks.ts";
 import { Documents, type Label } from "./documents.ts";
 import { type Entity, listSuppressed, mergeDeclarations, suppress } from "./entities.ts";
 import { findFamilies } from "./families.ts";
 import { checkInvariants } from "./invariants.ts";
 import { Lookup } from "./lookup.ts";
-import { type PagePlan, planPages } from "./pages.ts";
+import { anchorsIn, type PagePlan, planPages } from "./pages.ts";
 import { SourceText } from "./source.ts";
-import { visitDocs } from "./tree.ts";
+import { push } from "./tree.ts";
 
 /** The options that matter for the model. */
 export type ModelOptions = Pick<ResolvedOptions, "namespaces" | "include" | "families" | "units" | "math" | "lint">;
@@ -50,32 +50,36 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
 
   const groupsOf = ({ groups }: Entity): string[] => [...new Set(groups.map(({ id }) => id))].filter((id) => attached.groups.has(id));
   const families = findFamilies(visible, groupsOf, attached, options.families);
-  const anchors = anchorsOf(files);
-  const plan = planPages({ visible, entities, groupsOf, groups: attached.groups, sections: attached.sections, families, anchors });
+  const partsOf = ({ parts, main }: Entity): Part[] => [...parts, ...main.requirements.flatMap((one) => attached.requirements.get(one) ?? [])];
+  const sections = attached.sections.filter(isSectionShown(visible));
+  const plan = planPages({ visible, entities, groupsOf, partsOf, groups: attached.groups, sections, families });
 
   const isListed = ({ main }: Entity): boolean => main.kind === "namespace" && options.namespaces.includes(main.qualifiedName);
   const documents = new Documents({
-    entities, isVisible, sources, labels: labelsOf(plan, visible, attached),
+    entities, isVisible, sources, labels: labelsOf(plan, visible, partsOf, { groups: attached.groups, sections }),
     lookup: new Lookup(entities, plan.placements), namespaces: visible.filter(isListed),
   });
 
   const clean = cleaner(plan);
   const requirementDocs = (entity: Entity, requirement: Requirement): Documentation | null =>
     documents.ofRequirement(entity, attached.requirements.get(requirement) ?? []);
+  const shownSections = new Set<string | null>(sections.map(({ id }) => id));
+  documents.skip(attached.sections.filter(({ id }) => !shownSections.has(id)).map(({ part }) => part));
   // Also for hidden symbols: others may copy from them, and mistakes in units count.
   for (const entity of entities.values()) documents.ofSymbol(entity);
   const symbols = Object.fromEntries([...entities.values()].flatMap((entity) => {
     const requirements = entity.main.requirements.map((requirement) => ({ tokens: clean(requirement.tokens), docs: requirementDocs(entity, requirement) }));
     if (!isVisible(entity)) return [];
-    const include = sources.get(includeFrom(entity).range.file)?.include ?? null;
-    return [[entity.id, toSymbol(entity, { docs: documents.ofSymbol(entity), requirements, groups: groupsOf(entity), include, clean, plan })]];
+    const include = sources.get(entity.included.range.file)?.include ?? null;
+    const section = shownSections.has(entity.section) ? entity.section : null;
+    return [[entity.id, toSymbol(entity, { section, docs: documents.ofSymbol(entity), requirements, groups: groupsOf(entity), include, clean, plan })]];
   }));
 
   const groups: Record<string, Group> = Object.fromEntries([...attached.groups.values()].map(({ id, title, parts, parents, location }) => [id, {
     id, title: title || id, docs: documents.ofOther(parts), isFamily: families.groups.has(id), location,
     parents: [...new Set(parents.map((parent) => parent.id))].filter((parent) => attached.groups.has(parent)),
   }]));
-  const namedSections: Record<string, NamedSection> = Object.fromEntries(attached.sections.map(({ id, title, part, scope, location }) => [id, {
+  const namedSections: Record<string, NamedSection> = Object.fromEntries(sections.map(({ id, title, part, scope, location }) => [id, {
     id, title, docs: documents.ofOther([part]), isFamily: families.names.has(id), location,
     parent: scope !== null && scope.kind !== "namespace" ? scope.id : null,
   }]));
@@ -87,8 +91,7 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   }));
 
   const visibleEntries = new Set([
-    ...visible.flatMap(({ parts, main }) => [...parts, ...main.requirements.flatMap((one) => attached.requirements.get(one) ?? [])]),
-    ...[...attached.groups.values()].flatMap(({ parts }) => parts), ...attached.sections.map(({ part }) => part), ...[...attached.files.values()].flat(),
+    ...visible.flatMap(partsOf), ...[...attached.groups.values()].flatMap(({ parts }) => parts), ...sections.map(({ part }) => part), ...[...attached.files.values()].flat(),
   ].map(({ entry }) => entry));
   const problems = [
     ...checkReading(program, sources.values()),
@@ -110,15 +113,19 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   return { ...model, problems: [...checkInvariants(model, evidence), ...model.problems] };
 }
 
-/** The header to include for something: for a class, the one with its definition. */
-const includeFrom = ({ main, location }: Entity): Pick<RawDecl, "range"> => (main.isDefinition ? main : { range: location });
+/** Whether a block is of something visible. A namespace that isn't documented itself can have members that are. */
+function isSectionShown(visible: readonly Entity[]): (section: SectionDraft) => boolean {
+  const scopes = new Set(visible.map(({ id }) => id));
+  const used = new Set(visible.map(({ section }) => section));
+  return ({ id, scope }) => scope === null || scopes.has(scope.id) || (scope.kind === "namespace" && used.has(id));
+}
 
-interface SymbolParts extends Pick<Symbol, "docs" | "requirements" | "groups" | "include"> {
+interface SymbolParts extends Pick<Symbol, "docs" | "requirements" | "groups" | "include" | "section"> {
   clean: (tokens: Token[]) => Token[];
   plan: PagePlan;
 }
 
-function toSymbol({ id, main, location, section }: Entity, { docs, requirements, groups, include, clean, plan }: SymbolParts): Symbol {
+function toSymbol({ id, main, location }: Entity, { docs, requirements, groups, include, section, clean, plan }: SymbolParts): Symbol {
   const maybe = (tokens: Token[] | null): Token[] | null => tokens && clean(tokens);
   const visibleOrNull = (target: string | null): string | null => (target !== null && plan.placements.has(target) ? target : null);
   const { kind, name, specializationArgs, qualifiedName, parent, access, attributes, qualifiers, isFriend, isAnonymous } = main;
@@ -154,39 +161,27 @@ function cleaner({ placements }: PagePlan): (tokens: Token[]) => Token[] {
 
 // -------------------------------------------------------------- anchors and groups
 
-function anchorsIn(docs: Documentation): string[] {
-  const found: string[] = [];
-  visitDocs(docs, {
-    inline: (node) => {
-      if (node.type === "anchor") found.push(node.id);
-    },
-  });
-  return found;
-}
-
-const anchorsOf = (files: readonly AnnotatedFile[]): string[] =>
-  files.flatMap(({ parsed }) => parsed.flatMap(({ entries }) => entries.flatMap((entry) => (entry.type === "docs" && entry.docs ? anchorsIn(entry.docs) : []))));
-
 type Labels = Map<string, Label[]>;
 
 /** Where `@ref` leads when it names a group, or an anchor that is on some page. */
-function labelsOf({ placements, groupPages, sectionPages }: PagePlan, visible: readonly Entity[], { groups, sections }: Attachments): Labels {
+function labelsOf(
+  { placements, groupPages, sectionPages }: PagePlan, visible: readonly Entity[], partsOf: (entity: Entity) => Part[],
+  { groups, sections }: Pick<Attachments, "groups" | "sections">,
+): Labels {
   const labels: Labels = new Map();
-  const add = (name: string, label: Label): unknown => labels.set(name, [...(labels.get(name) ?? []), label]);
-  const addAnchors = (entries: readonly DocsEntry[], page: string): void => {
-    for (const { docs } of entries) for (const id of docs ? anchorsIn(docs) : []) add(id, { place: { page, anchor: id }, title: null });
+  const addAnchors = (parts: readonly Part[], page: string): void => {
+    for (const id of anchorsIn(parts)) push(labels, id, { place: { page, anchor: id }, title: null });
   };
-  const entriesOf = (parts: readonly Part[]): DocsEntry[] => parts.map(({ entry }) => entry);
-  for (const { id, parts } of visible) addAnchors(entriesOf(parts), placements.get(id)?.page as string);
+  for (const entity of visible) addAnchors(partsOf(entity), placements.get(entity.id)?.page as string);
   for (const [id, page] of groupPages) {
     const { title, parts } = groups.get(id) as GroupDraft;
-    add(id, { place: { page, anchor: null }, title: title || null });
-    addAnchors(entriesOf(parts), page);
+    push(labels, id, { place: { page, anchor: null }, title: title || null });
+    addAnchors(parts, page);
   }
   for (const { id, part, scope } of sections) {
     // A block that is no family is on the page of the class or namespace around it.
     const page = sectionPages.get(id) ?? placements.get(scope?.id ?? "")?.page;
-    if (page !== undefined) addAnchors([part.entry], page);
+    if (page !== undefined) addAnchors([part], page);
   }
   return labels;
 }

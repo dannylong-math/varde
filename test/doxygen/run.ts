@@ -47,7 +47,8 @@ function doxyfile(input: DoxygenInput, output: string): string {
     INPUT: paths([...input.headers, ...(input.docFiles ?? [])]),
     STRIP_FROM_PATH: quote(resolve(input.root)),
     INCLUDE_PATH: paths(input.includes),
-    PREDEFINED: (input.defines ?? []).map(quote).join(" "),
+    // Clang defines the first one itself, and headers ask for it.
+    PREDEFINED: ["__cplusplus=202302L", ...(input.defines ?? [])].map(quote).join(" "),
     EXAMPLE_PATH: paths(input.examples),
     GENERATE_XML: "YES",
     GENERATE_HTML: "NO",

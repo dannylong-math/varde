@@ -7,11 +7,12 @@
  * 4. Other variables, type aliases, enums and macros are on the page of their family, or else of the first group that
  *    they are in, or else of their namespace. Macros are in the global scope.
  */
-import type { Page, PageKind, PageSection, Placement } from "../model.ts";
-import type { GroupDraft, SectionDraft } from "./attach.ts";
+import type { Inline, Page, PageKind, PageSection, Placement } from "../model.ts";
+import type { GroupDraft, Part, SectionDraft } from "./attach.ts";
 import { type Entity, isCallable, isClass, squeeze, textOf } from "./entities.ts";
 import type { Families } from "./families.ts";
 import { NameAllocator, shortHash, slugOfName, slugOfTitle } from "./names.ts";
+import { push, visitDocs } from "./tree.ts";
 
 export interface PageInput {
   /** The visible symbols, in the order of the program. */
@@ -21,8 +22,8 @@ export interface PageInput {
   groups: ReadonlyMap<string, GroupDraft>;
   sections: readonly SectionDraft[];
   families: Families;
-  /** Names from `@anchor`, which sections must not take. */
-  anchors: readonly string[];
+  /** All comments about something, also those in the body of a concept. */
+  partsOf: (entity: Entity) => Part[];
 }
 
 export interface PagePlan {
@@ -52,7 +53,7 @@ interface Draft {
 const PRECEDENCE: readonly PageKind[] = ["namespace", "class", "concept", "function", "family", "topic"];
 
 export function planPages(input: PageInput): PagePlan {
-  const { visible, entities, groupsOf, groups, sections, families, anchors } = input;
+  const { visible, entities, groupsOf, groups, sections, families, partsOf } = input;
   const shown = new Set(visible);
   const parentOf = ({ main }: Entity): Entity | null => entities.get(main.parent ?? "") ?? null;
   /** The class or namespace with a name around a symbol. */
@@ -136,26 +137,40 @@ export function planPages(input: PageInput): PagePlan {
   };
   for (const kind of PRECEDENCE) {
     for (const page of drafts.values()) {
-      if (page.kind === kind) paths.set(page, allocator.allocate(joinPath(pathOfScope(page.container), page.name), kind, page.title));
+      if (page.kind === kind) paths.set(page, allocator.allocate(joinPath(pathOfScope(page.container), page.name), kind, identityOf(page)));
     }
   }
 
   // ------------------------------------------------------------ sections and contents
 
+  const comments = new Map<Draft, Part[]>([...drafts.values()].map((page) => [page, [
+    ...[...(page.symbol ? [page.symbol] : []), ...page.members].flatMap((entity) =>
+      [entity, ...entity.children.filter(({ main }) => main.kind === "enumerator")]).flatMap(partsOf),
+    ...(groups.get(page.group ?? "")?.parts ?? []),
+  ]]));
+  for (const { id, part, scope } of sections) {
+    const around = entities.get(scope?.id ?? "");
+    const page = drafts.get(`@name ${id}`) ?? (around && draftOf.get(around));
+    if (page) comments.get(page)?.push(part);
+  }
   const placements = new Map<string, Placement>();
   const pages = [...drafts.values()].map((page): Page => {
     const key = paths.get(page) as string;
     if (page.symbol) placements.set(page.symbol.id, { page: key, anchor: null, section: null });
     return {
       key, kind: page.kind, path: key, title: page.title, symbol: page.symbol?.id ?? null, group: page.group,
-      namedSection: page.section, docs: null, sections: makeSections(page.members, shown, key, placements, anchors), children: [],
+      namedSection: page.section, docs: null, sections: makeSections(page.members, shown, key, placements, anchorsIn(comments.get(page) as Part[])), children: [],
     };
   });
   const pageOf = new Map([...drafts.values()].map((page, i) => [page, pages[i] as Page]));
 
+  const listed = new Set<string>();
   const list = (parent: Draft | undefined, child: Draft): void => {
     const [page, { key }] = [parent && pageOf.get(parent), pageOf.get(child) as Page];
-    if (page && page.key !== key && !page.children.includes(key)) page.children.push(key);
+    // No path has a space in it.
+    if (!page || page.key === key || listed.has(`${page.key} ${key}`)) return;
+    listed.add(`${page.key} ${key}`);
+    page.children.push(key);
   };
   const ordered = PRECEDENCE.flatMap((kind) => [...drafts.values()].filter((page) => page.kind === kind));
   for (const page of ordered) {
@@ -177,6 +192,19 @@ export function planPages(input: PageInput): PagePlan {
   return { pages, placements, groupPages: pathsOf(({ group }) => group), sectionPages: pathsOf(({ section }) => section) };
 }
 
+/** Tells pages with the same name apart. Specialisations with other constraints have the same title. */
+const identityOf = ({ title, symbol }: Draft): string => [title, ...(symbol?.main.constraints ?? []).map((tokens) => squeeze(textOf(tokens)))].join(";");
+
+/** The names from `@anchor` in some comments. Sections on the same page must not take them. */
+export function anchorsIn(parts: readonly Part[]): string[] {
+  const found: string[] = [];
+  const inline = (node: Inline): void => {
+    if (node.type === "anchor") found.push(node.id);
+  };
+  for (const { entry: { docs } } of parts) if (docs) visitDocs(docs, { inline });
+  return found;
+}
+
 const joinPath = (...parts: string[]): string => parts.filter((part) => part !== "").join("/");
 
 /** The innermost scope around all of these. */
@@ -196,7 +224,7 @@ function makeSections(
   for (const entity of members) {
     const { kind, qualifiedName, name } = entity.main;
     const key = isCallable(kind) || kind === "variable" ? `${kind === "deduction-guide" ? kind : ""} ${qualifiedName} ${name}` : entity.id;
-    sets.set(key, [...(sets.get(key) ?? []), entity]);
+    push(sets, key, entity);
   }
   return [...sets.values()].map((set) => {
     const [{ main, children }] = set as [Entity];
@@ -220,16 +248,21 @@ function makeSections(
 
 /**
  * A short hash of the parameter types and qualifiers of each overload. Only those for which that is not enough also
- * count what their templates say, so that a new constraint seldom breaks a link. Nothing of it comes from Clang,
- * whose own ids differ between versions.
+ * count what their templates say, so that a new constraint seldom breaks a link, and then the whole signature, as in
+ * `template <> void A<int>::go()`. Nothing of it comes from Clang, whose own ids differ between versions.
  */
 function overloadNames(overloads: readonly Entity[]): string[] {
-  const parameters = overloads.map(({ main }) =>
-    [...main.params.map(({ type }) => squeeze(textOf(type))), main.qualifiers.join(" "), main.specializationArgs ?? ""].join(","));
-  return overloads.map(({ main }, i) => {
-    const own = parameters[i] as string;
-    if (parameters.filter((other) => other === own).length === 1) return shortHash(own);
-    const template = main.templateParams.map(({ introducer }) => textOf(introducer));
-    return shortHash([own, ...template, ...main.constraints.map(textOf), textOf(main.returnType ?? [])].map(squeeze).join(";"));
-  });
+  const steps: ((main: Entity["main"]) => string[])[] = [
+    ({ params, qualifiers, specializationArgs }) => [[...params.map(({ type }) => squeeze(textOf(type))), qualifiers.join(" "), specializationArgs ?? ""].join(",")],
+    ({ templateParams, constraints, returnType }) =>
+      [...templateParams.map(({ introducer }) => textOf(introducer)), ...constraints.map(textOf), textOf(returnType ?? [])].map(squeeze),
+    ({ signature }) => [squeeze(textOf(signature))],
+  ];
+  let names = overloads.map((): string => "");
+  let open = new Set(names);
+  for (const step of steps) {
+    names = names.map((name, i) => (open.has(name) ? [...(name === "" ? [] : [name]), ...step((overloads[i] as Entity).main)].join(";") : name));
+    open = new Set(names.filter((name, i) => names.indexOf(name) !== i));
+  }
+  return names.map(shortHash);
 }

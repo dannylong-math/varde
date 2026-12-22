@@ -22,7 +22,7 @@ interface Header {
   source: Source;
 }
 
-interface Reading extends Omit<UnitResult, "isRepeated"> {
+interface Reading extends Omit<UnitResult, "repeated"> {
   diagnostics: RawDiagnostic[];
 }
 
@@ -82,9 +82,10 @@ export function readProgram(
 
 function readHeaders(headers: readonly Header[], args: readonly string[], root: string, clang: Clang): Reading {
   const together = readTogether(headers, headers, args, root, clang);
-  if (!together.isRepeated || countErrors(together) === 0) return together;
-  // A header without an include guard was read twice, which causes errors that say nothing about the code.
-  // So read each header by itself.
+  const isInRepeated = ({ severity, file }: RawDiagnostic): boolean => severity !== "warning" && file !== null && together.repeated.has(file);
+  if (!together.diagnostics.some(isInRepeated)) return together;
+  // A header without an include guard was read twice, which causes errors in it that say nothing about the code.
+  // So read each header by itself. That takes long, and does not help against errors elsewhere.
   const apart = headers.map((header) => ({ header, ...readTogether([header], headers, args, root, clang) }));
   const own = <T>(list: (result: Reading) => T[], file: (item: T) => string): T[] =>
     apart.flatMap((result) => list(result).filter((item) => file(item) === result.header.source.path));
@@ -104,7 +105,7 @@ function readTogether(
   args: readonly string[],
   root: string,
   { library }: Clang,
-): Reading & { isRepeated: boolean } {
+): Reading & Pick<UnitResult, "repeated"> {
   const main = join(root, "varde-main.cpp");
   const unsaved: Record<string, string> = {
     [main]: included.map(({ path }) => `#include ${JSON.stringify(path)}\n`).join(""),

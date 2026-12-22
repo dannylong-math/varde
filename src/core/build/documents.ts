@@ -17,7 +17,7 @@ import type { DocsEntry } from "../comments/parse.ts";
 import type { Position } from "../comments/scan.ts";
 import type { SourceRange } from "../raw.ts";
 import type { Part } from "./attach.ts";
-import { type Entity, isCallable, isMeasured, squeeze, textOf } from "./entities.ts";
+import { type Entity, isCallable, isMeasured, type Names, squeeze, textOf } from "./entities.ts";
 import type { Lookup, Place } from "./lookup.ts";
 import type { SourceText } from "./source.ts";
 import { changeDocs } from "./tree.ts";
@@ -73,6 +73,11 @@ export class Documents {
     return docs;
   }
 
+  /** For comments that nobody will see. */
+  skip(parts: readonly Part[]): void {
+    for (const { entry } of parts) this.used.add(entry);
+  }
+
   /** The documentation of a requirement in a concept. */
   ofRequirement(concept: Entity, parts: readonly Part[]): Documentation | null {
     return this.#join(parts, () => ({ entity: concept, place: this.#placeOf(concept) }));
@@ -107,26 +112,33 @@ export class Documents {
       this.used.add(part.entry);
       const subject = subjectOf(part);
       const own = this.#read(part, subject);
-      const docs = own && part.param ? aboutParameter(own, part.param, part.entry) : own;
+      const docs = own && part.param ? aboutParameter(own, { ...part.param, name: shownName(part, part.param) }, part.entry) : own;
       if (docs) result = result ? this.#merge(result, docs, subject) : docs;
     }
     return result;
   }
 
   #merge(first: Documentation, second: Documentation, { entity }: Subject): Documentation {
-    const isKnown = same([first.brief, first.body, first.unit], [second.brief, second.body, second.unit]);
-    const brief = briefWithUnit(second);
-    const added: Block[] = isKnown ? [] : [...(first.brief.length > 0 && brief.length > 0 ? [paragraph(brief)] : []), ...second.body];
-    const params = (role: "params" | "tparams"): DocParam[] => [...first[role], ...second[role].filter((param) => {
-      const known = first[role].find(({ names }) => names.some((name) => param.names.includes(name)));
-      if (known && !same([known.description, known.unit], [param.description, param.unit]) && this.#isShown(entity)) {
-        const message = `${param.names.join(", ")} is also described in line ${known.line} of ${first.range.file}, and only that is shown`;
-        const source = this.#context.sources.get(second.range.file) as SourceText;
+    const brief = same([first.brief, first.unit], [second.brief, second.unit]) ? [] : briefWithUnit(second);
+    const isNew = (block: Block): boolean => !first.body.some((known) => same(known, block));
+    const added: Block[] = [
+      ...(first.brief.length > 0 && brief.length > 0 ? [paragraph(brief)].filter(isNew) : []), ...(second.body.some(isNew) ? second.body : []),
+    ];
+    const params = (role: "params" | "tparams"): DocParam[] => [...first[role], ...second[role].flatMap((param) => {
+      const knownOf = (name: string): DocParam | undefined => first[role].find(({ names }) => names.includes(name));
+      const others = param.names.filter((name) => {
+        const known = knownOf(name);
+        return known && !same([known.description, known.unit], [param.description, param.unit]);
+      });
+      const [other] = others;
+      if (other !== undefined && this.#isShown(entity)) {
+        const message = `${others.join(", ")} is also described in line ${(knownOf(other) as DocParam).line} of ${first.range.file}, and only that is shown`;
         const { range } = second;
-        const position = source.find({ ...range, start: Math.max(range.start, source.startOfLine(param.line)) }, param.names[0] as string);
+        const source = this.#context.sources.get(range.file) as SourceText;
+        const position = source.find({ ...range, start: Math.max(range.start, source.startOfLine(param.line)) }, other);
         this.#problem("param-mismatch", message, "Keep one of the two descriptions", range.file, position);
       }
-      return !known;
+      return withNames(param, (name) => !knownOf(name));
     })];
     const isSameResult = first.returns && second.returns && same(first.returns, second.returns);
     return {
@@ -149,7 +161,7 @@ export class Documents {
   }
 
   /** The text of one comment, with links and with what it copies. */
-  #read({ entry, param }: Part, subject: Subject): Documentation | null {
+  #read({ entry, param, names }: Part, subject: Subject): Documentation | null {
     const { measured, unitProblem, copies } = entry;
     // One comment can hold several entries, and problems belong to the right one.
     let docs = entry.docs && { ...entry.docs, range: entry.range };
@@ -158,12 +170,15 @@ export class Documents {
       if (unitProblem) this.problems.push(unitProblem);
     }
     if (docs) docs = this.#link(docs, subject);
+    if (docs && names) docs = renameParams(docs, names);
     if (copies.length === 0) return docs;
-    let result = docs ?? { ...nothing(entry.range) };
-    // From the end, so that the places of the others stay right.
-    for (const copy of copies.toReversed()) {
+    const own = docs ?? nothing(entry.range);
+    let result = own;
+    for (const copy of copies) {
       const source = this.#copySource(copy.ref.query, entry.range.file, copy, subject);
-      if (source) result = insert(result, source, copy, subject.entity);
+      // What was copied before has moved the place of this one.
+      const at = copy.at + result.body.length - own.body.length;
+      if (source) result = insert(result, source, { kind: copy.kind, at }, own, subject.entity);
     }
     return isEmpty(result) ? null : result;
   }
@@ -179,7 +194,7 @@ export class Documents {
     const found = this.#context.lookup.find(query, place);
     const others = found.kind === "symbols" ? found.entities.filter((other) => other !== entity) : [];
     let candidates = others.filter(({ isDocumented }) => isDocumented);
-    if (candidates.length > 1 && entity) {
+    if (candidates.length > 1 && entity && isCallable(entity.main.kind)) {
       const types = typesOf(entity);
       const exact = candidates.filter((other) => typesOf(other) === types);
       if (exact.length > 0) candidates = exact;
@@ -236,7 +251,7 @@ export class Documents {
       return link({ target: resolution.target.id, status: "resolved", place: resolution.place });
     }
     const [label] = named;
-    if (label && named.length === 1 && (resolution.kind === "none" || resolution.kind === "parameter")) {
+    if (label && named.length === 1 && resolution.kind !== "found" && resolution.kind !== "ambiguous") {
       const [child] = children;
       const isOnlyId = label.title !== null && children.length === 1 && child?.type === "text" && child.text === query;
       return link({ target: null, status: "resolved", place: label.place }, isOnlyId ? [{ type: "text", text: label.title as string }] : children);
@@ -295,12 +310,28 @@ const nothing = (range: SourceRange): Documentation => ({
 
 const isEmpty = (docs: Documentation): boolean => same({ ...docs, range: null }, { ...nothing(docs.range), range: null });
 
-const typesOf = ({ main }: Entity): string =>
-  isCallable(main.kind) ? [...main.params.map(({ type }) => squeeze(textOf(type))), main.qualifiers.join(" ")].join() : "";
+const typesOf = ({ main }: Entity): string => [main.kind === "macro", ...main.params.map(({ type }) => squeeze(textOf(type))), main.qualifiers.join(" ")].join();
 
 /** The brief description, with its unit as text where there is no other place for it. */
 function briefWithUnit({ brief, unit }: Documentation): Inline[] {
   return unit ? [...brief, { type: "text", text: ` [${unit.source}]` }] : brief;
+}
+
+/** The description for some of its names; none if there are none. */
+function withNames(param: DocParam, isWanted: (name: string) => boolean): DocParam[] {
+  const names = param.names.filter(isWanted);
+  return names.length > 0 ? [{ ...param, names }] : [];
+}
+
+/** A comment next to a parameter always has the names of its declaration. */
+const shownName = ({ names }: Part, { name, isTemplate }: NonNullable<Part["param"]>): string =>
+  (names as Names)[isTemplate ? "tparams" : "params"].get(name) as string;
+
+/** Gives the parameters the names that the shown declaration has for them. */
+function renameParams(docs: Documentation, names: Names): Documentation {
+  const rename = (list: DocParam[], shown: ReadonlyMap<string, string>): DocParam[] =>
+    list.map((param) => ({ ...param, names: param.names.map((name) => shown.get(name) ?? name) }));
+  return { ...docs, params: rename(docs.params, names.params), tparams: rename(docs.tparams, names.tparams) };
 }
 
 /** What a comment next to a parameter says is the description of that parameter. */
@@ -312,9 +343,13 @@ function aboutParameter(docs: Documentation, { name, isTemplate }: NonNullable<P
   return { ...docs, brief: [], body: [], unit: null, [role]: [own, ...docs[role]] };
 }
 
-function insert(docs: Documentation, source: Documentation, { kind, at }: DocsEntry["copies"][number], entity: Entity | null): Documentation {
+/** Adds a copy to documentation. `own` is what the comment says itself, which comes after everything that is copied. */
+function insert(
+  docs: Documentation, source: Documentation, { kind, at }: Pick<DocsEntry["copies"][number], "kind" | "at">, own: Documentation, entity: Entity | null,
+): Documentation {
   // Each anchor has one place, and that is where it is written.
-  const copied = changeDocs(source, { inline: (node) => (node.type === "anchor" ? [] : [node]) });
+  const plain = changeDocs(source, { inline: (node) => (node.type === "anchor" ? [] : [node]) });
+  const copied = entity ? renameParams(plain, entity.names) : plain;
   const isBrief = kind !== "copydetails" && docs.brief.length === 0;
   const brief = briefWithUnit(copied);
   const added = [
@@ -328,14 +363,14 @@ function insert(docs: Documentation, source: Documentation, { kind, at }: DocsEn
   };
   if (kind === "copybrief") return result;
   // Another overload may not have all the parameters that the source describes.
-  const others = (own: DocParam[], all: DocParam[], existing: ReadonlySet<string> = new Set()): DocParam[] => {
-    const isNew = (name: string): boolean => existing.has(name) && !own.some(({ names }) => names.includes(name));
-    return [...all.filter(({ names }) => names.every(isNew)), ...own];
+  const params = (role: "params" | "tparams"): DocParam[] => {
+    const isNew = (name: string): boolean => entity !== null && entity[role].has(name) && !docs[role].some(({ names }) => names.includes(name));
+    return docs[role].toSpliced(docs[role].length - own[role].length, 0, ...copied[role].flatMap((param) => withNames(param, isNew)));
   };
   return {
     ...result,
-    params: others(docs.params, copied.params, entity?.params),
-    tparams: others(docs.tparams, copied.tparams, entity?.tparams),
+    params: params("params"),
+    tparams: params("tparams"),
     returns: docs.returns ?? copied.returns,
     retvals: docs.retvals.length > 0 ? docs.retvals : copied.retvals,
     throws: docs.throws.length > 0 ? docs.throws : copied.throws,
