@@ -1,4 +1,4 @@
-namespace f @2-11
+namespace f @2-19
   = namespace @f
 struct f::Box @3
   = template <class $T> struct @Box
@@ -22,8 +22,30 @@ conversion f::A::operator T* @8 decl
   = template <class $T> @operator $T*()
   t type T: class
   returns $T*
-conversion f::A::operator int @10
+struct f::Clock @10
+  = template <class $T, class $U> struct @Clock
+  t type T: class
+  t type U: class
+type-alias f::Local @11
+  = using @Local = {Clock -> f::Clock}<int, int>
+  type {Clock -> f::Clock}<int, int>
+struct f::Day @12-16
+  = struct @Day
+conversion f::Day::operator Clock<int, char> @14 decl
+  = @operator {Clock -> f::Clock}<int, char>() const
+  returns {Clock -> f::Clock}<int, char>
+  qualifiers const
+conversion f::Day::operator Local @15 decl
+  = @operator {Local -> f::Local}() const
+  returns {Local -> f::Local}
+  qualifiers const
+conversion f::A::operator int @17
   = inline {A -> f::A}::@operator int() const
   returns int
+  attributes inline
+  qualifiers const
+conversion f::Day::operator Local @18
+  = inline {Day -> f::Day}::@operator {Local -> f::Local}() const
+  returns {Local -> f::Local}
   attributes inline
   qualifiers const

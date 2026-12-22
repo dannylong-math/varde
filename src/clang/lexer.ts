@@ -18,7 +18,8 @@ export interface Span {
   end: number;
 }
 
-const CLOSERS: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
+/** Not an object, which would also have a `toString`. */
+const CLOSERS: ReadonlyMap<string, string> = new Map([["(", ")"], ["[", "]"], ["{", "}"]]);
 
 export class Lexemes {
   readonly list: readonly Lexeme[];
@@ -33,9 +34,9 @@ export class Lexemes {
     this.#end = { text: "", kind: "punctuation", start: end, end, gap: false };
     const open: number[] = [];
     list.forEach(({ text }, i) => {
-      if (text in CLOSERS) open.push(i);
+      if (CLOSERS.has(text)) open.push(i);
       const last = open.at(-1);
-      if (last !== undefined && CLOSERS[this.text(last)] === text) {
+      if (last !== undefined && CLOSERS.get(this.text(last)) === text) {
         open.pop();
         this.#partners.set(last, i).set(i, last);
       }

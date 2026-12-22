@@ -22,6 +22,9 @@ export interface MacroUse {
   target: Target;
   /** Whether it stands for attributes or specifiers only. */
   isSpecifier: () => boolean;
+  isTemplate: () => boolean;
+  /** Whether a new declaration starts after it. */
+  isBoundary: () => boolean;
 }
 
 export type ParameterKind = "function" | "type" | "value" | "template";
@@ -37,8 +40,8 @@ export class HeaderFacts {
   readonly parameters = new Map<number, { kind: ParameterKind; name: string }>();
   /** Names of variables, fields, functions and typedefs, where they are declared. */
   readonly declarators = new Set<number>();
-  /** Macros that whole declarations come out of. */
-  readonly generators = new Set<number>();
+  /** The tokens that a new declaration starts after: macros that whole declarations come out of, and `:` after `public`. */
+  readonly boundaries = new Set<number>();
   tokens = new Lexemes([]);
   readonly parser: () => Parser;
 
@@ -49,8 +52,11 @@ export class HeaderFacts {
     const start = (i: number): number => this.tokens.list[i]?.start as number;
     const names = {
       isValue: (i: number) => this.references.get(start(i))?.isValue ?? false,
+      isParameter: (i: number) => this.references.get(start(i))?.target === null,
+      isKnown: (i: number) => this.references.has(start(i)),
       isMacro: (i: number) => this.macros.has(start(i)),
       isSpecifierMacro: (i: number) => this.macros.get(start(i))?.isSpecifier() ?? false,
+      isTemplateMacro: (i: number) => this.macros.get(start(i))?.isTemplate() ?? false,
       isParameterName: (i: number) => this.parameters.get(start(i))?.name === this.tokens.text(i),
       isDeclarator: (i: number) => this.declarators.has(start(i)),
     };
@@ -116,7 +122,9 @@ function record(
     return;
   }
   if (!REFERENCES.has(kind) || facts.references.has(index)) return;
-  const referenced = kind === "OverloadedDeclRef" ? onlyOverload(unit, cursor) : unit.referenced(cursor);
+  // A variable template with dependent arguments refers to an `OverloadedDeclRef`.
+  const direct = kind === "OverloadedDeclRef" ? cursor : unit.referenced(cursor);
+  const referenced = direct && unit.kind(direct) === "OverloadedDeclRef" ? onlyOverload(unit, direct) : direct;
   if (!referenced) return;
   if (EXPRESSIONS.has(kind) && !facts.source.text.startsWith(unit.spelling(referenced), index)) return;
   const referencedKind = unit.kind(referenced);

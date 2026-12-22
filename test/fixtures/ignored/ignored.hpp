@@ -4,10 +4,13 @@ namespace f {
 struct Base {
   Base(int);
   void go();
+  void hidden();
 };
 struct Derived : Base {
   using Base::Base;
   using Base::go;
+ private:
+  using Base::hidden;
 };
 ;
 static_assert(sizeof(Base) == 1);

@@ -8,7 +8,7 @@ import type { Span } from "./lexer.ts";
 import { Probes } from "./probe.ts";
 import { collectReferences, isParameterKind, nameLocation, placeOf, targetOf } from "./references.ts";
 import type { HeaderFacts, Locate, Target } from "./references.ts";
-import { isSpecifierText } from "./syntax.ts";
+import { isBoundaryText, isSpecifierText, isTemplateText } from "./syntax.ts";
 import type { Fragment, ParamShape, Range, Shape } from "./syntax.ts";
 
 export interface UnitRequest {
@@ -85,6 +85,8 @@ class UnitReader {
   readonly #hidden = new Map<string, string>();
   /** The places and kinds of `#entries`. */
   readonly #spots = new Set<string>();
+  /** The last definition of each macro. */
+  readonly #macroDefinitions = new Map<string, Cursor>();
   /** How often each USR was used for a macro, and the ids by place. */
   readonly #macroCounts = new Map<string, number>();
   readonly #macroIds = new Map<string, string>();
@@ -99,7 +101,9 @@ class UnitReader {
   read(): UnitResult {
     const unit = this.#unit;
     const top = unit.children(unit.root());
-    const macros = top.filter((cursor) => unit.kind(cursor) === "macro definition" && this.#locateCursor(cursor));
+    const definitions = top.filter((cursor) => unit.kind(cursor) === "macro definition");
+    for (const cursor of definitions) this.#macroDefinitions.set(unit.spelling(cursor), cursor);
+    const macros = definitions.filter((cursor) => this.#locateCursor(cursor));
     for (const cursor of top) if (unit.kind(cursor) === "macro expansion") this.#macroUse(cursor);
     for (const cursor of top) this.#visit(cursor, false);
 
@@ -116,9 +120,9 @@ class UnitReader {
     }
     this.#parseShapes(found);
     // First, because declarations refer to them.
-    const definitions = macros.map((cursor) => this.#macro(cursor));
+    const macroDecls = macros.map((cursor) => this.#macro(cursor));
     return {
-      decls: [...found.map((entry) => this.#declaration(entry)), ...definitions],
+      decls: [...found.map((entry) => this.#declaration(entry)), ...macroDecls],
       unhandled: this.#unhandled,
       skipped,
       isRepeated: this.#isRepeated,
@@ -143,22 +147,37 @@ class UnitReader {
     const found = this.#locateCursor(cursor);
     const definition = found && unit.referenced(cursor);
     if (!definition) return;
-    let isSpecifier: boolean | undefined;
+    const texts = lazy(() => this.#expansion(definition));
     found.facts.macros.set(found.index, {
       target: targetOf(unit, this.#locate, definition),
-      isSpecifier: () => (isSpecifier ??= isSpecifierText(this.#replacement(definition))),
+      isSpecifier: lazy(() => isSpecifierText(texts())),
+      isTemplate: lazy(() => isTemplateText(texts())),
+      isBoundary: lazy(() => isBoundaryText(texts())),
     });
   }
 
-  /** The tokens that a macro stands for. */
+  /** The tokens that a macro stands for, with other macros in them replaced. Their arguments stay behind them. */
+  #expansion(definition: Cursor, within: readonly string[] = []): string[] {
+    const names = [...within, this.#unit.spelling(definition)];
+    return this.#replacement(definition).flatMap((text) => {
+      const nested = names.includes(text) ? undefined : this.#macroDefinitions.get(text);
+      return nested ? this.#expansion(nested, names) : [text];
+    });
+  }
+
+  /** The tokens in the definition of a macro. */
   #replacement(definition: Cursor): string[] {
     const unit = this.#unit;
     const { start, end } = unit.extent(definition);
     if (start.file === null) {
       // From the command line, as `-DNAME=text` or `-D NAME=text`, or built in.
-      const prefix = `${unit.spelling(definition)}=`;
-      const define = this.#request.args.map((arg) => arg.replace(/^-D/, "")).findLast((arg) => arg.startsWith(prefix));
-      return define ? define.slice(prefix.length).split(/(\W)/).filter((text) => text.trim() !== "") : ["1"];
+      // The name can have parameters: `NAME(x)=text`.
+      const name = unit.spelling(definition);
+      const texts = this.#request.args.flatMap((arg) => {
+        const [, defined, text] = /^(?:-D)?(\w+)(?:\([^)]*\))?=(.*)$/s.exec(arg) ?? [];
+        return defined === name ? [text as string] : [];
+      });
+      return (texts.at(-1) ?? "1").split(/(\W)/).filter((text) => text.trim() !== "");
     }
     const texts = unit.tokens({ file: start.file, start: start.offset, end: end.offset }).map(({ text }) => text);
     return texts.slice(unit.is(definition, "functionLikeMacro") ? texts.indexOf(")") + 1 : 1);
@@ -178,7 +197,9 @@ class UnitReader {
     }
     const { facts, index } = located;
     const expansion = facts.source.index(nameLocation(unit, cursor, "expansion").offset);
-    if (kind !== "macro definition" && kind !== "macro expansion" && facts.macros.has(expansion)) facts.generators.add(expansion);
+    if (kind !== "macro definition" && kind !== "macro expansion" && facts.macros.has(expansion)) facts.boundaries.add(expansion);
+    if (kind === "CXXAccessSpecifier") facts.boundaries.add(facts.source.index(unit.extent(cursor).end.offset) - 1);
+    if (kind === "UsingDeclaration" && unit.access(cursor) !== "private" && this.#isInClass(cursor)) this.#addUnhandled(kind, located);
     if (kind in IGNORED || kind === "macro definition" || unit.isPart(cursor)) return;
     if (TRANSPARENT.has(kind)) {
       this.#visitChildren(cursor, kind === "FriendDecl");
@@ -202,6 +223,15 @@ class UnitReader {
     if (isContainer || ["class", "struct", "union", "enum"].includes(this.#symbolKind(cursor, kind) ?? "")) {
       this.#visitChildren(cursor, false);
     }
+  }
+
+  #addUnhandled(kind: string, { facts: { source }, index }: Pick<Entry, "facts" | "index">): void {
+    this.#unhandled.push({ kind, file: source.path, line: source.line(index) });
+  }
+
+  #isInClass(cursor: Cursor): boolean {
+    const scope = this.#scope(cursor);
+    return scope !== null && this.#unit.kind(scope) !== "Namespace";
   }
 
   #visitChildren(cursor: Cursor, isFriend: boolean): void {
@@ -252,16 +282,15 @@ class UnitReader {
     if (kind === "EnumDecl" && tokens.text(first) === "using") return null;
     let symbol = this.#symbolKind(cursor, kind);
     if (symbol === null) {
-      if (tokens.text(first) in IGNORED_STATEMENTS) return null;
+      if (IGNORED_STATEMENTS.has(tokens.text(first))) return null;
       if (GUIDE.test(spelling)) symbol = "deduction-guide";
       else if (kind === "UnexposedDecl" && tokens.text(template) === "template") symbol = "variable";
       else {
-        this.#unhandled.push({ kind, file: facts.source.path, line: facts.source.line(index) });
+        this.#addUnhandled(kind, entry);
         return null;
       }
     }
-    const scope = this.#scope(cursor);
-    if (symbol === "variable" && scope && unit.kind(scope) !== "Namespace") symbol = "field";
+    if (symbol === "variable" && this.#isInClass(cursor)) symbol = "field";
     // Unnamed bit-fields are padding, which C++ doesn't count as members.
     if (symbol === "field" && this.#nameOf(cursor) === "") return null;
     const token = tokens.find(index);
@@ -276,10 +305,10 @@ class UnitReader {
     const parsers = new Map([...this.#headers].map((facts) => [facts, facts.parser()]));
     for (const entry of found) {
       entry.shape = this.#shape(entry, parsers);
-      if (!isGenerated(entry)) probes.add(entry.facts, entry.shape, [...entry.shape.fragments, ...this.#hiddenTemplate(entry)]);
+      if (!isGenerated(entry)) probes.add(entry.facts, entry.shape, [...entry.shape.fragments, ...this.#hiddenTemplate(entry)], TAGS.has(entry.symbol));
     }
     const { library, args, main, unsaved } = this.#request;
-    if (!probes.run(library, args, main, unsaved, this.#locate)) return;
+    if (!probes.run(library, args, unsaved, main, this.#locate)) return;
     const again = new Map([...this.#headers].map((facts) => [facts, facts.parser()]));
     for (const entry of found) entry.shape = this.#shape(entry, again);
   }
@@ -310,7 +339,10 @@ class UnitReader {
     // In libclang 18, the range can be empty.
     const extents = [this.#unit.extent(cursor)].filter(({ start, end }) => start.offset < end.offset);
     const first = Math.min(token, ...extents.map(({ start }) => tokens.find(source.index(start.offset))));
-    const isBoundary = (i: number): boolean => facts.generators.has(tokens.list[i]?.start as number);
+    const isBoundary = (i: number): boolean => {
+      const at = tokens.list[i]?.start as number;
+      return facts.boundaries.has(at) || (facts.macros.get(at)?.isBoundary() ?? false);
+    };
     const start = TAGS.has(symbol) || symbol === "enumerator" ? first : parser.statementStart(first, isBoundary);
     if (isGenerated(entry)) {
       const macro = tokens.find(entry.expansion);
@@ -318,7 +350,7 @@ class UnitReader {
       return parser.generated(Math.min(start, macro), macro, last, symbol === "namespace");
     }
     if (symbol === "namespace") return parser.namespace(start, name);
-    if (TAGS.has(symbol)) return parser.tag(start, name);
+    if (TAGS.has(symbol)) return parser.tag(start, name, symbol === "enum");
     if (symbol === "concept") return parser.concept(start, token);
     if (symbol === "enumerator") return parser.enumerator(token);
     if (FUNCTIONS.has(symbol)) return parser.function(start, token);
@@ -343,7 +375,8 @@ class UnitReader {
       // Redeclarations may be written differently, so the first one decides.
       const canonical = unit.canonical(entry.cursor);
       const first = (canonical && this.#at(canonical)) ?? entry;
-      const parent = unit.semanticParent(entry.cursor);
+      // Friends in two specialisations of a class can differ only in what those require.
+      const parent = first.isFriend ? unit.lexicalParent(first.cursor) : unit.semanticParent(entry.cursor);
       const enclosing = parent && this.#at(parent);
       const suffix = (enclosing ? this.#identity(enclosing).suffix : "") + this.#distinction(first);
       identity = { id: unit.usr(entry.cursor) + suffix, suffix };
@@ -353,8 +386,8 @@ class UnitReader {
   }
 
   /**
-   * Clang gives the same USR to overloads and partial specialisations that differ only in their constraints, and to
-   * all anonymous unions in one class. This tells them apart.
+   * Clang gives the same USR to overloads and partial specialisations that differ only in their constraints, to
+   * conversions to different instances of one template, and to all anonymous unions in one class. This tells them apart.
    */
   #distinction({ symbol, facts, shape, name }: Found): string {
     const { parser, tokens } = { parser: facts.parser(), tokens: facts.tokens };
@@ -367,6 +400,10 @@ class UnitReader {
         this.#parameterKind(facts, param) === "type" && tokens.at(param.range[0]).kind !== "keyword";
       for (const param of shape.templateParams) if (isConcept(param) || isConstrained(param)) texts.push(textOf(facts, param.type));
       for (const param of shape.params) if (isConstrained(param)) texts.push(textOf(facts, param.type));
+      const [start, end] = shape.name;
+      const type = list([start + 1, end]);
+      // The name of a conversion that comes out of a macro is that macro.
+      if (symbol === "conversion" && type.some((i) => tokens.at(i).kind === "identifier")) texts.push(textOf(facts, type));
       texts.push(...shape.constraints.map((range) => parser.join(range)));
     }
     return texts.length === 0 ? "" : `~${createHash("sha256").update(texts.join("\n")).digest("hex").slice(0, 8)}`;
@@ -438,7 +475,7 @@ class UnitReader {
       specializationArgs: shape.specializationArgs && facts.parser().join(shape.specializationArgs),
       qualifiedName: this.#qualifiedName(cursor, name),
       parent: scope && this.#idOf(scope),
-      access: (entry.isFriend ? null : unit.access(cursor)) ?? "public",
+      access: entry.isFriend ? "public" : this.#access(cursor),
       range: this.#range(facts, shape.range),
       nameRange: this.#range(facts, shape.name),
       isDefinition:
@@ -461,6 +498,12 @@ class UnitReader {
       isFriend: entry.isFriend,
       isAnonymous: name === "",
     };
+  }
+
+  /** Clang doesn't tell for partial specialisations, which can be used where their template can. */
+  #access(cursor: Cursor): RawDecl["access"] {
+    const template = this.#unit.specializedTemplate(cursor);
+    return this.#unit.access(cursor) ?? (template && this.#unit.access(template)) ?? "public";
   }
 
   /** The template that a specialisation belongs to. */
@@ -655,6 +698,12 @@ class UnitReader {
       ? { kind: "symbol", text: value, target: this.#resolve(reference.target) }
       : { kind: "param", text: value };
   }
+}
+
+/** Works something out when it is first needed. */
+function lazy<T>(work: () => T): () => T {
+  let result: { value: T } | undefined;
+  return () => (result ??= { value: work() }).value;
 }
 
 const text = (value: string): Token => ({ kind: "text", text: value });

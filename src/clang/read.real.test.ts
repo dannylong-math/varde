@@ -52,6 +52,7 @@ function checkInvariants({ files, decls }: RawProgram): void {
     for (const [i, token] of decl.signature.entries()) {
       expect(token.text).not.toBe("");
       expect(token.text).not.toMatch(/\s\s|\n/);
+      if (token.kind === "symbol") expect(token.target).not.toBe("");
       if (token.kind === "text") expect(decl.signature[i + 1]?.kind).not.toBe("text");
     }
     // Later declarators in a statement leave out earlier ones, and macros write their parameters in one way.
@@ -128,6 +129,28 @@ describe("ids", () => {
     expect(new Set(named(program, "f::Box::only").map(({ id }) => id)).size).toBe(2);
     const boxes = named(readFixture("class-specializations"), "f::Box");
     expect(new Set(boxes.map(({ id }) => id)).size).toBe(5);
+  });
+
+  it("differ for conversions to instances of one template", () => {
+    const program = readFixture("conversions");
+    const clock = named(program, "f::Day::operator Clock<int, char>");
+    const local = named(program, "f::Day::operator Local");
+    expect([clock.length, local.length]).toEqual([1, 2]);
+    expect(new Set([...clock, ...local].map(({ id }) => id)).size).toBe(2);
+  });
+
+  it("differ for friends in specialisations that differ only in constraints", () => {
+    const { decls, diagnostics } = readText(
+      [
+        "template <class T> concept Small = sizeof(T) < 4;",
+        "template <class T> struct Box { template <class U> friend bool same(const Box&, U) { return true; } };",
+        "template <class T> requires Small<T> struct Box<T> { template <class U> friend bool same(const Box&, U) { return false; } };",
+      ].join("\n"),
+    );
+    expect(diagnostics).toEqual([]);
+    const friends = decls.filter(({ name }) => name === "same");
+    expect(friends).toHaveLength(2);
+    expect(new Set(friends.map(({ id }) => id)).size).toBe(2);
   });
 
   it("differ for anonymous unions in one class, and for what is in them", () => {
@@ -229,6 +252,26 @@ describe("macros", () => {
     expect(read(`${array}extern Array<int, __CHAR_BIT__> x;`, compile).attributes).toEqual(["extern"]);
   });
 
+  it("knows those with parameters from the command line", () => {
+    const x = read("F_ALIGN(8) extern int x;", { defines: ["F_ALIGN(n)=__attribute__((aligned(n)))"] });
+    expect(x.attributes).toEqual(["F_ALIGN(8)", "extern"]);
+    expect(join(x.type ?? [])).toBe("int");
+  });
+
+  it("follows macros in the text of others, also when they refer to each other", () => {
+    const text = [
+      "#define F_ONE F_WITH(8) inline",
+      "#define F_WITH(n) __attribute__((aligned(n)))",
+      "#define F_LOOP F_BACK",
+      "#define F_BACK F_LOOP",
+      "struct F_LOOP {};",
+      "F_ONE F_LOOP x;",
+    ].join("\n");
+    const x = read(text, {});
+    expect(x.attributes).toEqual(["F_ONE"]);
+    expect(join(x.type ?? [])).toBe("F_LOOP");
+  });
+
   it("gives a second definition its own id where Clang doesn't", () => {
     const { decls } = readText(
       ["#pragma GCC system_header", "#define F_N 1", "#undef F_N", "#define F_N 2", "extern int a[F_N];"].join("\n"),
@@ -279,6 +322,44 @@ describe("other files", () => {
   });
 });
 
+describe("names that need a second look", () => {
+  it("are found when they come from an earlier header", () => {
+    const root = project({
+      "a.hpp": "#pragma once\nstruct Item {};\ntemplate <class T, class U> constexpr bool same = false;\n",
+      "b.hpp": "#pragma once\ntemplate <class T> void go() noexcept(same<Item, T>);\n",
+    });
+    const { decls, diagnostics } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), root);
+    expect(diagnostics).toEqual([]);
+    const id = (name: string): string | undefined => decls.find((decl) => decl.name === name)?.id;
+    expect(targets(decls.at(-1)?.signature ?? [])).toEqual([id("go"), id("same"), id("Item")]);
+  });
+
+  it("don't break a statement that declares a type and a name for it", () => {
+    const { decls } = readText(
+      "using Small = short;\ntypedef enum : Small { a } Kind;\ntemplate <class T> constexpr Kind first = Kind::a;\n",
+    );
+    const first = decls.at(-1) as RawDecl;
+    expect(targets(first.type ?? [])).toEqual([decls.find(({ name, kind }) => name === "Kind" && kind === "type-alias")?.id]);
+  });
+});
+
+it("links a name in an expression to what it names, not to an operator that is called there", () => {
+  const { decls, diagnostics } = readText(
+    [
+      "struct Flag { constexpr operator bool() const { return true; } };",
+      "inline constexpr Flag flag{};",
+      "inline int sized[flag ? 1 : 2];",
+      "constexpr Flag operator+(Flag a, Flag) { return a; }",
+      "using Sum = decltype(flag + flag);",
+    ].join("\n"),
+  );
+  expect(diagnostics).toEqual([]);
+  const id = decls.find(({ name }) => name === "flag")?.id;
+  const typeOf = (name: string): readonly Token[] => decls.find((decl) => decl.name === name)?.type ?? [];
+  expect(targets(typeOf("sized"))).toEqual([id]);
+  expect(targets(typeOf("Sum"))).toEqual([id, id]);
+});
+
 it("uses the libclang from the options", () => {
   const root = project({ "a.hpp": "int a;" });
   const options = parseOptions({ headers: ["a.hpp"], namespaces: ["f"], compile: {} });
@@ -306,6 +387,10 @@ describe("problems in the C++", () => {
         }
       }
     }
+  });
+
+  it("reads an attribute that stops halfway", () => {
+    expect(readText("enum E { a, b [").decls.map(({ name }) => name)).toEqual(["E", "a", "b"]);
   });
 
   it("keeps what it read when reading the headers apart doesn't help", () => {

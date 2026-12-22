@@ -1,0 +1,44 @@
+namespace f @2-17
+  = namespace @f
+class f::Closed @3-13
+  = class @Closed
+struct f::Closed::In @4 private
+  = template <class $T> struct @In
+  t type T: class
+struct f::Closed::In<T*> @5 private
+  = template <class $T> struct @In<$T*>
+  t type T: class
+  specializes f::Closed::In
+struct f::Closed::In<int> @6 private
+  = template <> struct @In<int>
+  specializes f::Closed::In
+field f::Closed::size @8 protected
+  = template <class $T> static constexpr int @size = 0
+  t type T: class
+  type int
+  attributes static | constexpr
+field f::Closed::size<T*> @9 protected
+  = template <class $T> static constexpr int @size<$T*> = 1
+  t type T: class
+  type int
+  attributes static | constexpr
+  specializes f::Closed::size
+struct f::Closed::Out @11
+  = template <class $T> struct @Out
+  t type T: class
+struct f::Closed::Out<T*> @12
+  = template <class $T> struct @Out<$T*>
+  t type T: class
+  specializes f::Closed::Out
+struct f::Call @14 decl
+  = template <class $T> struct @Call
+  t type T: class
+struct f::Call<R(A...)> @15
+  = template <class $R, class... $A> struct @Call<$R($A...)>
+  t type R: class
+  t type... A: class...
+  specializes f::Call
+struct f::Call<R (*)(int count)> @16
+  = template <class $R> struct @Call<$R (*)(int $count)>
+  t type R: class
+  specializes f::Call

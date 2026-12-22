@@ -30,7 +30,7 @@ export class Probes {
   #count = 0;
 
   /** Adds functions for the fragments of a declaration with names in them that are still unknown. */
-  add(facts: HeaderFacts, shape: Shape, fragments: readonly Fragment[]): void {
+  add(facts: HeaderFacts, shape: Shape, fragments: readonly Fragment[], isTag: boolean): void {
     // Outside the class, its members would not be found, or something else with the same name.
     if (shape.isQualified) return;
     const { tokens } = facts;
@@ -40,16 +40,16 @@ export class Probes {
     };
     for (const fragment of fragments) {
       // Of a variable template, not even the parameters are known.
-      if (fragment.kind === "variable" || list(fragment.range).some(isUnknown)) this.#insert(facts, shape, fragment);
+      if (fragment.kind === "variable" || list(fragment.range).some(isUnknown)) this.#insert(facts, shape, fragment, isTag);
     }
   }
 
-  #insert(facts: HeaderFacts, shape: Shape, { kind, range }: Fragment): void {
+  #insert(facts: HeaderFacts, shape: Shape, { kind, range }: Fragment, isTag: boolean): void {
     const { tokens } = facts;
     const [, end] = shape.range;
-    // After the statement, which may have more declarators.
+    // After the statement, which may have more declarators. Those of a class come after its `}`.
     let last = end - 1;
-    while (last < tokens.list.length - 1 && ![";", "}"].includes(tokens.text(last))) last = Math.max(tokens.partner(last), last) + 1;
+    while (last < tokens.list.length - 1 && tokens.text(last) !== ";" && (isTag || tokens.text(last) !== "}")) last = Math.max(tokens.partner(last), last) + 1;
     const insertion: Insertion = { at: tokens.at(last).end, text: " ", copies: [] };
     const copy = (indexes: readonly number[]): void => {
       for (const i of indexes) {
@@ -81,13 +81,15 @@ export class Probes {
     this.#insertions.set(facts, insertions);
   }
 
-  /** Parses the headers with the functions in them, and records what it learns in the `HeaderFacts`. False if there were none. */
-  run(library: Libclang, args: readonly string[], main: string, unsaved: Readonly<Record<string, string>>, locate: Locate): boolean {
+  /**
+   * Parses the headers with the functions in them, and records what it learns in the `HeaderFacts`. False if there were
+   * none. `main` includes the same headers as before, because one can need what an earlier one declares.
+   */
+  run(library: Libclang, args: readonly string[], unsaved: Readonly<Record<string, string>>, main: string, locate: Locate): boolean {
     if (this.#insertions.size === 0) return false;
     const changed = new Map([...this.#insertions].map(([facts, insertions]) => [facts, applyInsertions(facts, insertions)]));
     const texts = Object.fromEntries([...changed].map(([facts, { source }]) => [facts.clangPath, source.text]));
-    const includes = [...changed.keys()].map(({ clangPath }) => `#include ${JSON.stringify(clangPath)}\n`).join("");
-    library.parse({ file: main, args, unsaved: { ...unsaved, ...texts, [main]: includes }, preprocessing: false }, (unit) => {
+    library.parse({ file: main, args, unsaved: { ...unsaved, ...texts }, preprocessing: false }, (unit) => {
       const locateOriginal = (location: Location): ReturnType<Locate> => {
         const found = locate(location);
         const copy = found && changed.get(found.facts);
