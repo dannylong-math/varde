@@ -388,6 +388,7 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 
 - The first paragraph is the brief description, with or without `@brief`.
 - Everything else is ordinary Markdown, read by the same parser as your guides.
+- `$ ... $` is not a formula, as in Doxygen 1.18.0. When it contains TeX commands, or `\{`, which would else open a group, it is shown as written, and reported once as `malformed-command` with the right form.
 - An unknown command is shown as written, and reported with its file and line. In CI this is an error. New commands are added when a real project needs them.
 - When a symbol is declared more than once, all its comments count, in order of precedence: those inside its class or namespace first, then friends and definitions outside it. The first brief description stays the brief, later ones become paragraphs, and the first description of a parameter counts.
 - `@internal` hides the rest of its comment, and the symbol too when nothing comes before it, whatever its other comments say. With a template, its specialisations and deduction guides are hidden too. A namespace stays when another comment documents it.

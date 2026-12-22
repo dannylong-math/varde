@@ -139,7 +139,7 @@ describe("any comment", () => {
   it("needs no more time per command in a long comment", () => {
     const parts = [
       "@param x a [K].\n\n", "\\f$x\\f$ ", "` `` ", "<!-- ", "\\f[ ", "\\f{a}{ ", "@param[", "```\na\n```\n", "@{ @} ", "@see a,", "@copydoc f\n", "@bad ",
-      "@internal ", "@param x a\n\n    b\n", "@param x [a]\n\n[a]: b\n", "@c a/", "@throws ", "@code\n",
+      "@internal ", "@param x a\n\n    b\n", "@param x [a]\n\n[a]: b\n", "@c a/", "$a\\{ ", "$\\{$ ", "$", "$a \\b$", "@throws ", "@code\n",
     ];
     for (const part of parts) {
       const start = process.cpuUsage();

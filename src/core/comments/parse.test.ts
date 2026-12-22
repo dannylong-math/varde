@@ -630,6 +630,37 @@ describe("mistakes", () => {
     ]);
   });
 
+  describe("dollars, which are no formulas", () => {
+    const inDollars = (text: string) => {
+      const { entries, problems } = parse(lines(text));
+      return [entries.map((entry) => (entry.type === "docs" ? entry.docs?.brief : entry.type)), problems.map(({ rule, line, column, suggestion }) => [rule, line, column, suggestion])];
+    };
+    const [inline, block] = ["Write \\f$ ... \\f$", "Write \\f[ ... \\f]"];
+
+    it.each([
+      ["The set $\\{a\\}$ here.", [t("The set "), unknown("$\\{a\\}$"), t(" here.")], 13, inline],
+      ["A $x$ and $\\frac{a}{b} \\in \\{1\\}$", [t("A $x$ and "), unknown("$\\frac{a}{b} \\in \\{1\\}$")], 15, inline],
+      ["Go $$\\{a\\}$$", [t("Go "), unknown("$$\\{a\\}$$")], 8, block],
+    ])("explains %s", (text, brief, column, suggestion) => {
+      expect(inDollars(text)).toEqual([[brief], [["malformed-command", 1, column, suggestion]]]);
+    });
+
+    it("also over two lines, and for each formula", () => {
+      expect(inDollars("$\\{a,\n/// b\\}$ $\\{c\\}$")).toEqual([
+        [[unknown("$\\{a, b\\}$"), t(" "), unknown("$\\{c\\}$")]], [["malformed-command", 1, 5, inline], ["malformed-command", 2, 10, inline]],
+      ]);
+    });
+
+    it.each([
+      "\\{ a \\}", "Costs $5 \\{ or $6 \\}", "$a \\{\n///\n/// b$ \\}", "$a \\{ b \\f$x\\f$ \\}", "$a \\{ $$b \\}", "$x$\\{ a$ \\}", "$a @{ b$ @}",
+      "$a \\{ b\n/// @note c$ \\}",
+    ])("leaves the groups in %s", (text) => {
+      const { entries, problems } = parse(lines(text));
+      expect(entries.map(({ type }) => type)).toEqual(expect.arrayContaining(["open", "close"]));
+      expect(problems.filter(({ message }) => message.includes("formula in documentation"))).toEqual([]);
+    });
+  });
+
   it("reports \\n, which Doxygen reads as a line break, also after a word", () => {
     expect(complaints("One.\\n Two\\n", "C:\\n \\n")).toEqual([
       "1:9 unknown-command: Unknown command \\n", "1:15 unknown-command: Unknown command \\n", "2:10 unknown-command: Unknown command \\n",
