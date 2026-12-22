@@ -44,7 +44,7 @@ const GUIDES = {
   "src/content/docs/guides/first.md": guide("First steps", "## A `lib::Tree`\n\n:::note\nIt costs $5 or $10, says [the start](/docs/#_top).\n:::\n\n$$\nx\n$$", "slug: go/first\n"),
   "src/content/docs/more/index.md": guide("More", "[Trees](cpp:Tree)"),
   "src/content/docs/draft.md": guide("Draft", "`lib::Tree` and [gone](cpp:lib::Gone)", "draft: true\n"),
-  "src/content/docs/code.md": guide("Only code", "```cpp\nlib::Tree tree; // [x](cpp:lib::Tree)\n```"),
+  "src/content/docs/code.md": guide("Only code", "```cpp\nlib::Tree tree; // [x](cpp:lib::Tree)\n```\n\n```\nlib::Tree\n```"),
 };
 
 it("fills in links, formulas and embedded parts, and lists the guides on the API pages", () => {

@@ -252,7 +252,7 @@ describe("embedded symbols", () => {
 
 describe("example files", () => {
   const at = { file: "a.mdx", line: 3, column: 1 };
-  const text = "int a;\n//! [x]\n\n  //! [y]\n  int b;\n  //! [y]\n//! [x]\n//! [z]\n//! [z]\n//! [z]\n";
+  const text = "int a;\n//! [x]\n\n  //! [y]\n  int b;\n  //! [y]\n//! [x]\n//! [z]\n//! [z]\n//! [z]\nint c;\n";
   const example = { text, url: "https://a.b/x.cpp#L{line}" };
 
   it("are shown with the address of the first line", () => {
