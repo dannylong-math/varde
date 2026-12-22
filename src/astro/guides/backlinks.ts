@@ -43,7 +43,8 @@ function withoutTranslations(guides: readonly Guide[], { locales = [], defaultLo
   for (const guide of guides) {
     const [first = "", ...rest] = guide.id.split("/");
     const locale = locales.includes(first) ? first : undefined;
-    const key = locale === undefined ? guide.id : rest.join("/");
+    // The first page of a language has only that in its id.
+    const key = (locale === undefined ? guide.id : rest.join("/")).replace(/(^|\/)index$/, "");
     const rank = locale === defaultLocale ? 0 : locale === undefined ? 1 : 2;
     const other = chosen.get(key);
     if (!other || rank < other.rank) chosen.set(key, { guide, rank });

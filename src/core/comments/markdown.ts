@@ -6,9 +6,10 @@
  */
 import { markdownToMdast, mdxToMdast } from "satteri";
 import type { Block, Inline, SymbolRef } from "../model.ts";
-import { type GuideNode, type Mention, mentionsIn } from "../guides/mentions.ts";
+import { type GuideNode, type Mention, mentionsIn, readSource } from "../guides/mentions.ts";
 import { type Item, isSymbolName, pending, type Span } from "./commands.ts";
 
+export type Features = NonNullable<NonNullable<Parameters<typeof markdownToMdast>[1]>["features"]>;
 type Root = Exclude<ReturnType<typeof markdownToMdast>, Promise<unknown>>;
 type Node = Root["children"][number];
 type Definition = Extract<Node, { type: "definition" }>;
@@ -336,6 +337,10 @@ function tidy(inlines: Inline[]): Inline[] {
 
 /** What the source of a guide, without its front matter, says about C++. Throws for MDX that can't be read. */
 export function readMentions(source: string, { isMdx, math }: { isMdx: boolean; math: boolean }): Mention[] {
-  const features = { math, directive: true, frontmatter: false };
-  return mentionsIn((isMdx ? mdxToMdast(source, { features }) : markdownToMdast(source, { features })) as GuideNode, source);
+  const parse = guideParser(isMdx, { math, directive: true, frontmatter: false });
+  return math ? readSource(source, parse).mentions : mentionsIn(parse(source), source);
 }
+
+/** Reads guides with these features of Sätteri. */
+export const guideParser = (isMdx: boolean, features: Features) => (source: string): GuideNode =>
+  (isMdx ? mdxToMdast(source, { features }) : markdownToMdast(source, { features })) as GuideNode;

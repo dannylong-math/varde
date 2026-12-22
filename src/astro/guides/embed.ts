@@ -96,6 +96,8 @@ export interface EmbeddedSnippet {
 export function embedSnippet({ file, tag, lang }: SnippetProps, example: Example | null, position: Position): Embedded<EmbeddedSnippet> {
   const fail = (rule: Problem["rule"], message: string, suggestion: string) => ({ shown: null, problem: problemAt(position, { rule, severity: "error", message, suggestion }) });
   if (typeof (file as unknown) !== "string" || file.trim() === "") return fail("malformed-command", "<CppSnippet> needs a file", 'Write <CppSnippet file="examples/start.cpp" tag="state" />');
+  if (tag !== undefined && typeof (tag as unknown) !== "string") return fail("malformed-command", `The tag ${JSON.stringify(tag)} of <CppSnippet> is no text`, 'Write it as tag="state"');
+  if (lang !== undefined && typeof (lang as unknown) !== "string") return fail("malformed-command", `The lang ${JSON.stringify(lang)} of <CppSnippet> is no text`, 'Write it as lang="cpp"');
   if (example === null) return fail("missing-snippet", `There is no example file ${file}`, "Correct the name, or add its folder to `examples`");
   const found = findSnippet(example.text, tag ?? null);
   if (found === null) return fail("missing-snippet", `${file} has no region [${String(tag)}]`, "Mark the region with two lines //! [tag]");

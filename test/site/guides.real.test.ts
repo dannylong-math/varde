@@ -89,6 +89,54 @@ it("lists a guide in several languages once", () => {
   expect(content(read("fr/a/index.html"))).toContain('<a href="/api/lib/Tree/">');
 });
 
+it("has no false alarms on an ordinary site", () => {
+  const site = 'base: "/docs", redirects: { "/old": "/docs/guides/a/", "/away": "https://example.org" },';
+  const { build } = start(starlight('defaultLocale: "root", locales: { root: { label: "English", lang: "en" }, fr: { label: "Français", lang: "fr" } },', "", site), {
+    "public/file.pdf": "x", "public/.well-known/a.txt": "x", "public/raw/index.html": '<html><body><p id="q">x</p></body></html>',
+    "src/content/docs/index.md": guide("Start", `${["old/", "old", "away", "file.pdf", ".well-known/a.txt", "raw/#q", "sitemap-index.xml", "", "fr/", "fr/guides/a/", "my/page/", "guides/a/?x=1#two", "404", "café/", "caf%C3%A9/"].map((path) => `[x](/docs/${path})`).join(" ")} [root](/) [out](https://a.b/) [mail](mailto:a@b.c)`,
+      "template: splash\nhero:\n  tagline: Hi\n  actions:\n    - text: Go\n      link: /docs/guides/a/\n    - text: Tree\n      link: cpp:lib::Tree\n"),
+    "src/content/docs/guides/a.md": guide("A", '## Two\n\n<a name="place"></a>[x](#place) [y](#two) [z](../../) [top](#_top)\n\n[unused]: /docs/nowhere/\n\nNote[^1].\n\n[^1]: Hello `lib::Tree`.'),
+    "src/content/docs/café.md": guide("Café", "x"), "src/content/docs/c.md": guide("C", "[a](../../guides/a/)", "slug: my/page\n"), "src/content/docs/fr/b.md": guide("B", "[x](/docs/fr/guides/a/)"),
+  });
+  const { status, output, read } = build({ CI: "true" });
+  expect(status, output).toBe(0);
+  expect(read("index.html")).toMatch(/<a [^>]*href="\/docs\/api\/lib\/Tree\/"/);
+});
+
+it("resolves relative links as browsers do when addresses have no slash at the end", () => {
+  const { build } = start(starlight("", "", 'trailingSlash: "never",'), {
+    "src/content/docs/index.md": guide("Start", "[a](guides/a)"), "src/content/docs/guides/a.md": guide("A", "[b](b) [t](../api/lib/Tree) [gone](guides/b)"), "src/content/docs/guides/b.md": guide("B", "x"),
+  });
+  const { output, read } = build({ CI: "true" });
+  expect(output).toContain("varde found 1 problem:\nsrc/content/docs/guides/a.md:5: The link to guides/b leads nowhere");
+  expect(mentioned(read("api/lib/Tree/index.html"))).toEqual(["A /guides/a"]);
+});
+
+it("knows hidden names, which are not in what a server gets", () => {
+  const header = HEADER.replace("namespace lib {", "namespace lib {\nnamespace detail { struct Secret { int inner; }; }");
+  const { build } = start(starlight("", ", include: { undocumented: false }"), { "include/a.hpp": header, "src/content/docs/index.md": guide("Start", "`lib::detail::Secret` is ours.\n\n[x](cpp:lib::detail::Secret)") });
+  const { status, output } = build({ CI: "true" });
+  expect(status).not.toBe(0);
+  expect(output).toContain("varde found 1 problem:\nsrc/content/docs/index.md:7: lib::detail::Secret is hidden, so nothing can link to it (unresolved-link)");
+});
+
+it("leaves the rest of a guide alone, in Markdown and in MDX", () => {
+  const body = '## The $x_i$ axis\n\n"q" **$5** to **$10** and $a*b*c$, `$5`, `a{b}`.\n\n```sh\necho $HOME $PATH\n```';
+  const { build } = start(starlight(), { "src/content/docs/index.md": guide("A", body), "src/content/docs/m.mdx": guide("B", body) });
+  const { status, output, read } = build({ CI: "true" });
+  expect(status, output).toBe(0);
+  for (const path of ["index.html", "m/index.html"]) {
+    const html = content(read(path));
+    // As without varde: the address of a heading must not change.
+    expect(html).toContain('<h2 id="the-x_i-axis">');
+    expect(html).toContain("“q” <strong>$5</strong> to <strong>$10</strong> and <span");
+    expect(html).toContain('<annotation encoding="application/x-tex">a*b*c</annotation>');
+    expect(html).toContain('<code dir="auto">$5</code>, <code dir="auto">a{b}</code>');
+    expect(html.replace(/<[^>]*>/g, "")).toContain("echo $HOME $PATH");
+    expect(read(path)).toMatch(/<a href="#the-x_i-axis"[^>]*><span[^>]*>The x_i axis</);
+  }
+});
+
 describe("mistakes", () => {
   it.each([
     ["a link to a name that does not exist", "[x](cpp:lib::Bush)", "lib::Bush matches nothing (unresolved-link)"],
@@ -108,6 +156,8 @@ describe("mistakes", () => {
     ["a part that does not exist", '<CppSymbol name="lib::cut" show={["parms"]} />', '<CppSymbol> can\'t show "parms" (malformed-command)'],
     ["an overload that does not exist", '<CppSymbol name="lib::cut" overload={3} />', "lib::cut has no overload 3 (unresolved-link)"],
     ["an example file that does not exist", '<CppSnippet file="b.cpp" />', "There is no example file b.cpp (missing-snippet)"],
+    ["an embedded example without a file", "<CppSnippet />", "<CppSnippet> needs a file (malformed-command)"],
+    ["a file that is not the project's own", '<CppSnippet file="../../../../package.json" />', "There is no example file ../../../../package.json (missing-snippet)"],
     ["a region that does not exist", '<CppSnippet file="a.cpp" tag="saw" />', "a.cpp has no region [saw] (missing-snippet)"],
   ])("stop every build: %s", (_, text, message) => {
     const { build } = start(starlight("", ', strict: "never"'), { "src/content/docs/index.mdx": guide("Start", `${COMPONENTS}\n\n${text}`) });

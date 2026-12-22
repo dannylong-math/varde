@@ -2,6 +2,7 @@
  * Finds what the source of a hand-written page says about C++: SPEC.md section 8. The Markdown plugin and the search for
  * backlinks both use this, so that they agree. Code blocks are not looked into.
  */
+import { escapePrices } from "./money.ts";
 
 /** The part of Sätteri's tree that counts here. It is `mdast`, with the additions for MDX and formulas. */
 export interface GuideNode {
@@ -19,7 +20,7 @@ export interface GuideNode {
   attributes?: unknown;
 }
 
-interface Point {
+export interface Point {
   line: number;
   column: number;
   offset?: number;
@@ -35,11 +36,9 @@ export type Mention<N extends GuideNode = GuideNode> = { node: N; line: number; 
   | { kind: "symbol"; name: string | null; overload: number | null }
   | { kind: "snippet" }
   | { kind: "math"; tex: string; display: boolean }
-  /** `$` as a currency, as in "from $5 to $10", which Sätteri takes for a formula. */
-  | { kind: "money"; source: string }
 );
 
-/** @param source The text that the tree was made from, for the offsets in it. */
+/** @param source The text that the tree was made from, for the offsets in it. Prices are formulas here: see `money.ts`. */
 export function mentionsIn<N extends GuideNode>(root: N, source: string): Mention<N>[] {
   const nodes: { node: N; inLink: boolean }[] = [{ node: root, inLink: false }];
   // The list grows while it is read.
@@ -65,9 +64,8 @@ export function mentionsIn<N extends GuideNode>(root: N, source: string): Mentio
       case "math":
         return [{ ...at, kind: "math", tex: node.value as string, display: true }];
       case "inlineMath": {
-        const { start, end } = node.position as { start: { offset: number }; end: { offset: number } };
-        const written = source.slice(start.offset, end.offset);
-        return [isMoney(written, source.charAt(end.offset)) ? { ...at, kind: "money", source: written } : { ...at, kind: "math", tex: node.value as string, display: written.startsWith("$$") }];
+        const display = source.startsWith("$$", node.position?.start.offset ?? source.length);
+        return [{ ...at, kind: "math", tex: node.value as string, display }];
       }
       case "mdxJsxFlowElement":
       case "mdxJsxTextElement": {
@@ -80,6 +78,17 @@ export function mentionsIn<N extends GuideNode>(root: N, source: string): Mentio
         return [];
     }
   });
+}
+
+/** The same, but with prices told from formulas. `source` is changed for that; the positions are those in the original. */
+export function readSource(original: string, parse: (source: string) => GuideNode): { source: string; mentions: Mention[] } {
+  const { source, root, added } = escapePrices(original, parse);
+  const mentions = mentionsIn(root, source).map((mention): Mention => {
+    const { offset = 0, column } = mention.node.position?.start ?? { column: 1 };
+    const lineStart = offset - column + 1;
+    return { ...mention, column: mention.column - added.filter((place) => lineStart <= place && place < offset).length };
+  });
+  return { source, mentions };
 }
 
 /** The scheme of links to a C++ name. */
@@ -95,12 +104,6 @@ export function linkTo(url: string): { kind: "link"; name: string } | { kind: "u
     return { kind: "link", name: name.trim() };
   }
 }
-
-/**
- * As Pandoc does it: a formula doesn't end before a digit, nor after a space. But one that has spaces on both sides is
- * meant to be a formula.
- */
-const isMoney = (written: string, next: string): boolean => !written.startsWith("$$") && (/\d/.test(next) || /^\$\S[^]*\s\$$/.test(written));
 
 /** A string or number that is written as such. Null for other expressions, and undefined for no such attribute. */
 function attributeOf({ attributes }: GuideNode, name: string): string | null | undefined {

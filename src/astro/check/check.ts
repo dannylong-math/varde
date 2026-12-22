@@ -110,7 +110,7 @@ export function checkOutput({ model, base, urls, html, files, fragments, guides 
     }
     for (const [id, count] of countOf(scan.ids)) if (count > 1) problems.push(mistake(`${address} has ${count} elements with the id ${id}`));
   }
-  problems.push(...checkLinks({ byAddress, known, scans, own, index, start, urls, guides, flexible }));
+  problems.push(...checkLinks({ byAddress, known, scans, own, index, start, urls, guides, flexible, listed: new Set([...backlinks.values()].flat().map(({ url }) => urls.written(url))) }));
   problems.push(...checkHidden(model, own, fragments, start, urls));
   return problems;
 }
@@ -164,6 +164,8 @@ interface Pages {
   urls: Urls;
   guides: readonly Guide[];
   flexible: readonly RegExp[];
+  /** Addresses of the guides that API pages list. */
+  listed: ReadonlySet<string | null>;
 }
 
 /**
@@ -171,7 +173,7 @@ interface Pages {
  * in guides. What a layout or component adds is not varde's business, and neither is what is outside `base`: that can
  * be put on the server in another way.
  */
-function checkLinks({ byAddress, known, scans, own, index, start, urls, guides, flexible }: Pages): Problem[] {
+function checkLinks({ byAddress, known, scans, own, index, start, urls, guides, flexible, listed }: Pages): Problem[] {
   const problems: Problem[] = [];
   const linked = new Set<string>();
   const api = index.replace(/(\/|\.html)$/, "");
@@ -199,25 +201,28 @@ function checkLinks({ byAddress, known, scans, own, index, start, urls, guides, 
     const reported = new Set<string>();
     // Compared with the links in the HTML, as another plugin may change them, for example to add `base`.
     const guide = addresses.map((one) => guidesByAddress.get(one)).find((one) => one !== undefined);
+    // Where relative addresses start, which depends on the slash at the end.
+    const from = ORIGIN + (guide ? (urls.written(guide.address) as string) : address);
     const inGuide = new Map(guide?.mentions.flatMap((mention) => (
-      mention.kind === "url" && URL.canParse(mention.url, ORIGIN + address) ? [[new URL(mention.url, ORIGIN + address).href, mention]] : []
+      mention.kind === "url" && URL.canParse(mention.url, from) ? [[new URL(mention.url, from).href, mention]] : []
     )));
     for (const { url, isOwn } of scan.links) {
-      if (!URL.canParse(url, ORIGIN + address)) continue;
-      const target = new URL(url, ORIGIN + address);
+      if (!URL.canParse(url, from)) continue;
+      const target = new URL(url, from);
       if (target.origin !== ORIGIN) continue;
       const path = normal(target.pathname);
       if (mine && isOwn && byAddress.get(path) !== scan) linked.add(path);
       const mention = inGuide.get(target.href);
       // Someone who forgets `base` leaves the site, but there is a page if it is added.
-      const lacksBase = mention !== undefined && start !== "" && !path.startsWith(`${start}/`) && known.has(start + path);
+      // Only `/` itself can well be meant.
+      const lacksBase = mention !== undefined && start !== "" && path !== "/" && !path.startsWith(`${start}/`) && known.has(start + path);
       const isChecked = (mine && isOwn) || isApi(path) || (mention !== undefined && (path.startsWith(`${start}/`) || path === start || lacksBase));
       if (!isChecked || reported.has(target.href)) continue;
-      if (!isApi(path) && (!mine || written.has(target.href)) && flexible.some((pattern) => pattern.test(path.slice(start.length) || "/"))) continue;
+      if (!isApi(path) && (!mine || written.has(target.href) || listed.has(url)) && flexible.some((pattern) => pattern.test(path.slice(start.length) || "/"))) continue;
       // `#:~:text=` marks words on a page.
       const id = normal(target.hash.slice(1).replace(/:~:.*$/, ""));
       const page = byAddress.get(path);
-      const isFound = known.has(path) && (id === "" || id === "top" || !page || page.ids.includes(id));
+      const isFound = known.has(path) && (id === "" || id === "top" || !page || page.ids.includes(id) || page.names.includes(id));
       const author = written.get(target.href);
       const canonical = page && canonicals.get(page);
       if (isFound) {
@@ -235,6 +240,11 @@ function checkLinks({ byAddress, known, scans, own, index, start, urls, guides, 
         blamed.add(target.href);
         const { file: header, line, column } = author.docs.range;
         problems.push({ rule: "unresolved-link", severity: "warning", message: `The link to ${author.url} leads nowhere: ${why}`, suggestion: "Addresses that start with / mean the root of the site, without `base`", file: header, line, column });
+      } else if (mine && isOwn && listed.has(url)) {
+        if (blamed.has(target.href)) continue;
+        blamed.add(target.href);
+        const file = guides.find((one) => urls.written(one.address) === url)?.file ?? null;
+        problems.push({ rule: "unresolved-link", severity: "warning", message: `The site has no page ${url} for this guide, but API pages list it`, suggestion: "Give it `draft: true` if it is not to be shown, or set `path` in the option `guides`", file, line: 0, column: 0 });
       } else if (mine && isOwn) problems.push(mistake(`${address} links to ${url}, but ${why}`));
       else if (mention) {
         const suggestion = lacksBase ? `Write ${start}${path}: the site is served from ${start}` : null;

@@ -31,6 +31,10 @@ enum Old { gold };
 union { int left; float right; } both;
 namespace g { struct Box {}; void deep(); }
 namespace h { void deep(); }
+using Matrix = out::Other;
+struct Path : out::Other { int own; };
+struct Longer : Path {};
+struct Known : Base {};
 namespace detail { struct Hidden { int inner; }; template <class T> struct Trick {}; template <> struct Trick<int> { struct In {}; }; union { int nameless; }; }
 }
 `;
@@ -94,6 +98,12 @@ describe("inline code", () => {
 
   it("is left alone when it could be anything", () => {
     for (const code of ["Box", "area()", "x = f::area(1)", "f::area_*", "std::vector", "F::Box", "a::b::c", "f::detail::Hidden", "f::detail::gone", "f::Box{1}", "f", ""]) expect(guess(code), code).toBeNull();
+  });
+
+  it("is left alone when it can be in a class that the model doesn't have", () => {
+    for (const code of ["f::Matrix::Scalar", "f::Path::push_back", "f::Longer::push_back(1)", "f::area::x"]) expect(guess(code), code).toBeNull();
+    expect(guess("f::Path::own")).toBe("f/Path#own");
+    expect(guess("f::Known::nope")).toContain("matches nothing");
   });
 
   it("is a mistake when only its beginning exists", () => {

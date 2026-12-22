@@ -1,6 +1,6 @@
 /** What the components need to know besides the data that they show. Made once per build, by the route. */
 import { bundledLanguages, codeToHtml, createCssVariablesTheme } from "shiki";
-import type { Model, Problem, Symbol, SymbolRef } from "../core/model.ts";
+import type { Model, Problem, Suppressed, Symbol, SymbolRef } from "../core/model.ts";
 import { Names } from "../core/guides/names.ts";
 import type { SourceRange } from "../core/raw.ts";
 import { formulaHtml } from "./formula.ts";
@@ -17,6 +17,8 @@ export interface SiteOptions {
   ending?: Ending;
   /** The `namespaces` option, for names in guides. */
   namespaces?: string[];
+  /** What the model has left out, when it isn't in it: names in guides must not lead past it to something else. */
+  hidden?: readonly Suppressed[];
   /** The `math.macros` option. */
   macros?: Record<string, string>;
   /** Address of a place in the source code, for the links to it. Default: no such links. */
@@ -76,7 +78,7 @@ export function createSite(options: SiteOptions): Site {
     model,
     urls,
     get names() {
-      return (names ??= new Names(model, options.namespaces ?? []));
+      return (names ??= new Names(options.hidden ? { ...model, suppressed: [...options.hidden] } : model, options.namespaces ?? []));
     },
     home,
     from: (address) => siteAt(range, address),

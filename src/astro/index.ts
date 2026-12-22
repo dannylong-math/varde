@@ -87,6 +87,8 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
         // style sheet, which depends on the colours, into it. Astro ignores this key, but notices the change.
         updateConfig({ varde: { theme, math: options.math, format: FORMAT } } as object);
         updateConfig({ vite: { plugins: [virtualModules(modules)] } });
+        // At the end of the list: Starlight's sitemap comes after its plugins.
+        updateConfig({ integrations: [check] });
         injectRoute({ pattern: `${options.route}/[...path]`, entrypoint: new URL("./Route.astro", import.meta.url) });
 
         if (!addLinks(config.markdown.processor, options.math.guides)) {
@@ -102,19 +104,26 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
         const run = currentRun();
         if (run) run.flexible = routes.filter(({ isPrerendered, type }) => !isPrerendered || type === "redirect").map(({ patternRegex }) => patternRegex);
       },
-      "astro:build:done": async ({ dir, logger }) => {
-        const run = currentRun();
-        if (!run?.loaded) throw new Error('The C++ pages have no content. Add `cpp: defineCollection({ loader: cppLoader() })` to src/content.config.ts, with cppLoader from "varde/loader"');
-        // Loaded only now: a development server has no use for it.
-        const { checkBuild, finishBuild } = await import("./report.ts");
-        const started = performance.now();
-        run.problems.set("check", checkBuild(fileURLToPath(dir), run.loaded, run));
-        logger.info(`Checked the pages in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-        finishBuild(run, isCI(process.env), logger);
-      },
     },
   };
 }
+
+/** Checks a finished build. An integration of its own, because it has to come after those that still add files to it. */
+const check: AstroIntegration = {
+  name: "varde/check",
+  hooks: {
+    "astro:build:done": async ({ dir, logger }) => {
+      const run = currentRun();
+      if (!run?.loaded) throw new Error('The C++ pages have no content. Add `cpp: defineCollection({ loader: cppLoader() })` to src/content.config.ts, with cppLoader from "varde/loader"');
+      // Loaded only now: a development server has no use for it.
+      const { checkBuild, finishBuild } = await import("./report.ts");
+      const started = performance.now();
+      run.problems.set("check", checkBuild(fileURLToPath(dir), run.loaded, run));
+      logger.info(`Checked the pages in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+      finishBuild(run, isCI(process.env), logger);
+    },
+  },
+};
 
 const beside = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 

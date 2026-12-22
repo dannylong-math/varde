@@ -187,9 +187,18 @@ describe("hand-written pages", () => {
     expect(run(words.mentions.map(({ url }) => `<a href="${url}">a</a>`).join(""), { guides: [words] })).toEqual([]);
   });
 
+  it("can have links to places with only a name", () => {
+    expect(run(HTML.replace("/elsewhere/", "/other/"), {}, [["other/index.html", `${other}<a name="nope"></a>`]])).toEqual([]);
+  });
+
+  it("have relative links that start where the site has the page", () => {
+    const guides = [{ ...guide, address: "/guide", mentions: [link("other", 1), link("./other#yes", 2)] }];
+    expect(run('<a href="other">a</a><a href="./other#yes">b</a>', { guides, urls: createUrls("/", "/api") })).toEqual([]);
+  });
+
   it("are told when they forget the base, but not about what else is on the server", async () => {
-    const html = new Map([...await renderAll(demoModel, "/docs"), ["guide/index.html", '<a href="/other/">a</a><a href="/elsewhere/">b</a>'], ["other/index.html", other]] as const);
-    const mentions = [link("/other/", 8), link("/elsewhere/", 9)];
+    const html = new Map([...await renderAll(demoModel, "/docs"), ["guide/index.html", '<a href="/other/">a</a><a href="/elsewhere/">b</a><a href="/">c</a>'], ["other/index.html", other]] as const);
+    const mentions = [link("/other/", 8), link("/elsewhere/", 9), link("/", 10)];
     const found = checkOutput({ model: demoModel, base: "/docs", urls: createUrls("/docs", "/api"), html, files: [...html.keys(), "index.html"], fragments: null, guides: [{ ...guide, mentions }] });
     expect(found.filter(({ file }) => file === "guide.md").map(({ line, suggestion }) => [line, suggestion])).toEqual([[8, "Write /docs/other/: the site is served from /docs"]]);
   });
@@ -200,5 +209,11 @@ describe("hand-written pages", () => {
     const page = pages.get(PR)?.replace("</div>\n", "</div>") ?? "";
     const listed = page.replace(/<\/div>(?=[^]*$)(?![^]*<\/div>)/, '<ul class="varde-backlinks"><li><a href="/guide/">Guide</a></li></ul></div>');
     expect(run("", { backlinks }, [["other/index.html", other], [PR, listed]])).toEqual([]);
+    // A server makes that page, or the site has decided not to show it.
+    const all = new Map([...pages, [PR, listed]]);
+    const without = (more: object) => checkOutput({ model: demoModel, base: "/", urls, html: all, files: [...all.keys(), "index.html"], fragments: null, guides: [guide], backlinks, ...more })
+      .filter(({ message }) => message.includes("/guide/")).map(({ severity, file, message }) => `${severity} ${file ?? ""} ${message}`);
+    expect(without({ flexible: [/^\/guide\/?$/] })).toEqual([]);
+    expect(without({})).toEqual(["warning guide.md The site has no page /guide/ for this guide, but API pages list it"]);
   });
 });

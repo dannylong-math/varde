@@ -10,6 +10,7 @@ import { formatProblem } from "../../core/format.ts";
 import type { Problem } from "../../core/model.ts";
 import { parseOptions } from "../../core/options.ts";
 import type { VardeOptions } from "../../core/options.ts";
+import { formulaHtml } from "../formula.ts";
 import { Problems, startRun } from "../run.ts";
 import type { Run } from "../run.ts";
 import { createSite } from "../site.ts";
@@ -73,6 +74,29 @@ describe("links to names", () => {
     for (const kept of [`<script>"${link}"</script>`, `<!-- ${link} -->`, '<a title="a > b" href="/y/">y</a></a>']) expect(fill(kept)).toBe(kept);
   });
 
+  it("are filled in after a place without an end, but not inside a link that is still open", () => {
+    const fill = (html: string): string => fillGuide(html, site, "/", () => undefined);
+    const [link, filled] = ['<a href="cpp:PengRobinson">x</a>', `<a href="${PR}">x</a>`];
+    for (const before of ['<a id="usage"/>', '<p><a name="usage"></p>', '<a id="usage"></a>', '<p><a href="/x/">a</p>', "<a\nid='u'>", '<img src="a"><br/>', "</a>"]) {
+      expect(fill(`${before}${link}`)).toBe(`${before}${filled}`);
+    }
+    expect(fill(`<a href="/x/"><h3>${link}</h3></a>${link}`)).toBe(`<a href="/x/"><h3>x</h3></a>${filled}`);
+    expect(fill('<a href="cpp:nope"><b>x</b></a>')).toBe("<b>x</b>");
+  });
+
+  it("change nothing but the address", () => {
+    const fill = (html: string): string => fillGuide(html, site, "/", () => undefined);
+    expect(fill('<a title="see href=cpp:x data-varde-link=y z" HREF = "cpp:PengRobinson" download>x</a>')).toBe(`<a title="see href=cpp:x data-varde-link=y z" download href="${PR}">x</a>`);
+    expect(fill('<a title=" href=\'cpp:PengRobinson\'" href="/y/">x</a>')).toBe('<a title=" href=\'cpp:PengRobinson\'" href="/y/">x</a>');
+  });
+
+  it("and problems without a place are reported with the page", () => {
+    const problems: string[] = [];
+    const problem = writeProblem({ rule: "unresolved-link", severity: "error", message: "f::A matches nothing", suggestion: null, file: null, line: 0, column: 0 });
+    fillGuide(`<code class="x" data-varde-problem="${problem.replaceAll('"', "&quot;")}">a</code>`, site, "/docs/a/", (one) => problems.push(one.message));
+    expect(problems).toEqual(["On the page /docs/a/, f::A matches nothing"]);
+  });
+
   it("have marks in MDX, also on components", () => {
     const { code: js } = mdxToJs('<CppSymbol name="a" />\n\n<a href="cpp:b">c</a> <CppSnippet file="x" /> `n::d`', { mdastPlugins: [cppLinks()], fileURL: pathToFileURL(join(root, "none.mdx")) }) as { code: string };
     expect(js).toContain('"data-varde-at": "1:1:none.mdx"');
@@ -93,10 +117,37 @@ describe("formulas", () => {
     expect(html).toMatch(/<p>a <span class="varde-equation.*<\/span> b<\/p>/);
   });
 
+  it("are not read as Markdown again", () => {
+    start();
+    const plain = (html: string) => html.replaceAll("&quot;", '"').replaceAll("&#x27;", "'");
+    for (const tex of ["a*b*c", "x_i y_j", "\\{a\\}", "`a`", "[a](b)", "\\text{at http://a.b or a@b.cc}", "a\\\\b", "\\backslash", "\\text{\"q\" 'r'...}", "~a~", "a\\_b\\_c", "a<b"]) {
+      expect(plain(show(`k $${tex}$ m`).html), tex).toBe(plain(`<p>k ${formulaHtml(tex, false).html ?? ""} m</p>`));
+      expect(plain(show(`$$\n${tex}\n\n+ 2\n$$`).html), tex).toBe(plain(`<div class="varde-equation varde-scroll" data-label="Equation">${formulaHtml(`${tex}\n\n+ 2`, true).html ?? ""}</div>`));
+    }
+    expect(show("$\\frac{a*b*`c`$").html).toContain(">\\frac{a*b*`c`</code>");
+  });
+
+  it("are in the text of a heading once", () => {
+    start();
+    const texts: string[] = [];
+    const headings = { name: "headings", element: { filter: ["h2"], visit: (node: object, context: { textContent: (node: never) => string }) => { texts.push(context.textContent(node as never)); } } };
+    const options = { mdastPlugins: [cppLinks()], hastPlugins: [headings as never], features: { math: true } };
+    void markdownToHtml("## Height $h_i$ of a tree", options);
+    void mdxToJs("## Height $h_i$ of a tree", options);
+    expect(texts).toEqual(["Height h_i of a tree", "Height h_i of a tree"]);
+  });
+
+  it("keep the rest of a line with a price in it", () => {
+    start();
+    const { html, problems } = show("Text\n\n**$5** to **$10** for `fugacity::Pen` and `fugacity::PengRobinson`", { before: "---\nt: 1\n---\n" });
+    expect(html).toBe(`<p>Text</p>\n<p><strong>$5</strong> to <strong>$10</strong> for <code>fugacity::Pen</code> and <a href="${PR}"><code>fugacity::PengRobinson</code></a></p>`);
+    expect(problems).toEqual(["a.md:6: fugacity::Pen matches nothing (unresolved-link)"]);
+  });
+
   it("are reported when KaTeX can't read them", () => {
     start();
     const { html, problems } = show("\n$\\frac{a<b$");
-    expect(html).toBe('<p><code class="varde-invalid" title="KaTeX can\'t read this formula">\\frac{a&lt;b</code></p>');
+    expect(html).toBe('<p><code class="varde-invalid" title="KaTeX can&#x27;t read this formula">\\frac{a&lt;b</code></p>');
     expect(problems).toEqual([expect.stringMatching(/^a\.md:2: KaTeX can't read this formula: .* \(math-invalid\)$/)]);
   });
 
@@ -151,6 +202,8 @@ describe("backlinks", () => {
     const all = [guide("fr/a", "A (fr)", mentions), guide("a", "A", mentions), guide("fr/b", "B (fr)", mentions), guide("de/b", "B (de)", mentions)];
     expect(titles(all, { locales: ["fr", "de"] })).toEqual(["A", "B (fr)"]);
     expect(titles(all, { locales: ["fr", "de"], defaultLocale: "de" })).toEqual(["A", "B (de)"]);
+    // Astro calls `fr/index.md` only `fr`.
+    expect(titles([guide("index", "Start", mentions), guide("fr", "Accueil", mentions)], { locales: ["fr"] })).toEqual(["Start"]);
   });
 
   it("have the addresses that Starlight gives its pages", () => {
@@ -209,6 +262,8 @@ describe("example files", () => {
 
   it("must have the file and the region, whose name should be used once", () => {
     expect(embedSnippet({} as never, null, at).problem).toMatchObject({ severity: "error", message: "<CppSnippet> needs a file", ...at });
+    expect(embedSnippet({ file: "x.cpp", tag: 1 } as never, example, at).problem).toMatchObject({ severity: "error", message: "The tag 1 of <CppSnippet> is no text" });
+    expect(embedSnippet({ file: "x.cpp", lang: true } as never, example, at).problem).toMatchObject({ severity: "error", message: "The lang true of <CppSnippet> is no text" });
     expect(embedSnippet({ file: "n.cpp" }, null, at).problem).toMatchObject({ rule: "missing-snippet", severity: "error", message: "There is no example file n.cpp" });
     expect(embedSnippet({ file: "x.cpp", tag: "w" }, example, at).problem).toMatchObject({ rule: "missing-snippet", severity: "error", message: "x.cpp has no region [w]" });
     expect(embedSnippet({ file: "x.cpp", tag: "z" }, example, at).problem).toMatchObject({ severity: "warning", message: expect.stringContaining("has the mark [z] 3 times") as string });

@@ -349,9 +349,9 @@ export const FAULTS = [
   {
     name: "take the prices in a guide for a formula",
     noticedBy: "formulas are shown with the macros of the options, and money stays money",
-    file: "src/core/guides/mentions.ts",
-    from: "isMoney(written, source.charAt(end.offset)) ?",
-    to: "isMoney(written, source.charAt(end.offset)) && written === \"\" ?",
+    file: "src/core/guides/money.ts",
+    from: "    if (starts.length === 0) return",
+    to: "    if (starts.length === 0 || text === source) return",
   },
   {
     name: "say nothing about a link from one guide to another that leads nowhere",
@@ -359,6 +359,34 @@ export const FAULTS = [
     file: "src/astro/check/check.ts",
     from: "const mention = inGuide.get(target.href);",
     to: "const mention = isApi(path) ? inGuide.get(target.href) : undefined;",
+  },
+  {
+    name: "show any file of the computer in a guide",
+    noticedBy: "mistakes stop every build: a file that is not the project's own",
+    file: "src/load/examples.ts",
+    from: "return way !== ",
+    to: "return way === way || way !== ",
+  },
+  {
+    name: "read formulas in guides as Markdown again",
+    noticedBy: "formulas are not read as Markdown again",
+    file: "src/astro/guides/plugin.ts",
+    from: ': { type: "html", value });\n',
+    to: ': { raw: value, mdxExpressions: false });\n',
+  },
+  {
+    name: "look up names in guides without knowing what is hidden",
+    noticedBy: "knows hidden names, which are not in what a server gets",
+    file: "src/astro/data.ts",
+    from: "currentRun()?.loaded?.model.suppressed ?? NONE",
+    to: "NONE",
+  },
+  {
+    name: "wait for the end of each page that a server makes",
+    noticedBy: "does not wait for the end of a page that a server still makes",
+    file: "src/astro/guides/middleware.ts",
+    from: "      hasMark = isMarked(text);\n",
+    to: "      hasMark = isMarked(text) || text !== \"\";\n",
   },
   // ------------------------------------------------------------ what only a browser can see
   {

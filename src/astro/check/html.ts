@@ -9,6 +9,8 @@ export interface Link {
 
 export interface Scan {
   ids: string[];
+  /** Names of places without an id: `<a name="x">` is old, but works. */
+  names: string[];
   /** Those in `content`. */
   contentIds: string[];
   links: Link[];
@@ -27,7 +29,7 @@ export interface Scan {
 const TAG = /<!--[^]*?-->|<!doctype[^>]*>|<(script|style|template)\b[^]*?<\/\1\s*>|<(\/?)([a-z][a-z\d-]*)((?:[^"'>]|"[^"]*"|'[^']*')*)>/gi;
 /** These don't end a word. */
 const INLINE = new Set(["a", "abbr", "b", "code", "del", "em", "i", "s", "small", "span", "strong", "sub", "sup", "u", "wbr"]);
-const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+export const VOID: ReadonlySet<string> = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
 
 export const decode = (text: string): string =>
@@ -40,6 +42,13 @@ export const attribute = (attributes: string, name: string): string | null => {
   const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(attributes);
   return match ? decode(match[1] ?? match[2] ?? match[3] ?? "") : null;
 };
+
+/** An attribute with the space before it. Values are taken whole, so that nothing inside them looks like one. */
+export const ATTRIBUTE = /\s+([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+
+/** All attributes, by their names in lower case. */
+export const attributesOf = (attributes: string): Map<string, string> =>
+  new Map([...attributes.matchAll(ATTRIBUTE)].reverse().map(([, name = "", ...values]) => [name.toLowerCase(), decode(values.join(""))]));
 
 /** Parts of a page that are treated in a special way, with everything inside them. */
 type Area = "content" | "math" | "list" | "heading" | "annotation";
@@ -55,7 +64,7 @@ function areasOf(tag: string, classes: string[], isInContent: boolean): Area[] {
 }
 
 export function scanHtml(html: string): Scan {
-  const scan: Scan = { ids: [], contentIds: [], links: [], text: "", headings: [], content: "", labels: [], formulas: [] };
+  const scan: Scan = { ids: [], names: [], contentIds: [], links: [], text: "", headings: [], content: "", labels: [], formulas: [] };
   const open: { tag: string; areas: Area[] }[] = [];
   const depth: Record<Area, number> = { content: 0, math: 0, list: 0, heading: 0, annotation: 0 };
   let heading = "";
@@ -100,6 +109,8 @@ export function scanHtml(html: string): Scan {
     if (id !== null) scan.ids.push(id);
     if (id !== null && depth.content > 0) scan.contentIds.push(id);
     if (depth.content > 0 && depth.math === 0) scan.labels.push(...["title", "aria-label"].flatMap((name) => attribute(attributes, name) ?? []));
+    const place = tag === "a" && depth.math === 0 ? attribute(attributes, "name") : null;
+    if (place !== null) scan.names.push(place);
     const url = tag === "a" ? attribute(attributes, "href") : tag === "img" ? attribute(attributes, "src") : null;
     if (url !== null) {
       const found = { url, text: "", isOwn: depth.content > 0 };

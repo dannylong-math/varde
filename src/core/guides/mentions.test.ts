@@ -37,8 +37,7 @@ describe("a guide in Markdown", () => {
 describe("formulas", () => {
   it("are told from money", () => {
     expect(markdown("$x_i$ and $ y $ or $$z$$\n\n$$\na\n$$")).toEqual(["3:1 math a true", "1:1 math x_i false", "1:11 math y false", "1:20 math z true"]);
-    expect(markdown("From $5 to $10.")).toEqual(["1:6 money $5 to $"]);
-    expect(markdown("From $5 to $ten.")).toEqual(["1:6 money $5 to $"]);
+    for (const text of ["From $5 to $10.", "From $5 to $ten."]) expect(readMentions(text, { isMdx: false, math: true })).toEqual([]);
     expect(markdown("$5$ is five.")).toEqual(["1:1 math 5 false"]);
   });
 });

@@ -2,7 +2,7 @@
 import { getCollection, getEntry } from "astro:content";
 import { base, ending, guides as settings, macros, namespaces, route } from "virtual:varde/config";
 import { formatProblem } from "../core/format.ts";
-import type { Problem } from "../core/model.ts";
+import type { Problem, Suppressed } from "../core/model.ts";
 import { COLLECTION } from "./collection.ts";
 import { backlinksOf, guideAddress } from "./guides/backlinks.ts";
 import type { Backlink, Guide } from "./guides/backlinks.ts";
@@ -19,7 +19,8 @@ function log(problems: readonly Problem[]): void {
   else if (run.command !== "build") logProblems(problems, run.options.strict, isCI(process.env), console);
 }
 
-let current: { json: string; site: Site } | null = null;
+let current: { json: string; hidden: readonly Suppressed[]; site: Site } | null = null;
+const NONE: readonly Suppressed[] = [];
 
 /** Reads the model again only when it has changed, which it does while the development server runs. */
 export async function loadSite(): Promise<Site> {
@@ -31,7 +32,9 @@ export async function loadSite(): Promise<Site> {
     );
   }
   const { json } = entry.data;
-  if (current?.json === json) return current.site;
+  // The store doesn't have their names, so that no server gets them. Guides are checked where the headers are read.
+  const hidden = currentRun()?.loaded?.model.suppressed ?? NONE;
+  if (current?.json === json && current.hidden === hidden) return current.site;
   const { model, sources } = JSON.parse(json) as Loaded;
   const site = createSite({
     model,
@@ -40,12 +43,13 @@ export async function loadSite(): Promise<Site> {
     ending,
     macros,
     namespaces,
+    hidden,
     sourceUrl: ({ file, line }) => sources[file]?.replace("{line}", String(line)) ?? null,
     onProblem(problem) {
       if (currentRun()?.problems.add("pages", problem) ?? true) log([problem]);
     },
   });
-  current = { json, site };
+  current = { json, hidden, site };
   return site;
 }
 
@@ -57,8 +61,12 @@ export function reportGuide(page: string, problems: readonly Problem[]): void {
   log(problems.filter((problem) => !known.has(formatProblem(problem))));
 }
 
-/** For `<CppSnippet>`. */
-export const loadExample = async (file: string): Promise<Example | null> => (await currentRun()?.readExample(file)) ?? null;
+/** For `<CppSnippet>`. Null if there is no such file, or if `file` is no name at all. */
+export async function loadExample(file: unknown): Promise<Example | null> {
+  const run = currentRun();
+  if (!run) throw new Error("<CppSnippet> reads example files while the site is built, so it can't be on a page that a server makes. Add `export const prerender = true` to that page");
+  return typeof file === "string" ? run.readExample(file) : null;
+}
 
 /** What each guide says, by its id. Reading Markdown takes longer than anything else here. */
 const read = new Map<string, { body: string; mentions: GuideMention[] }>();
