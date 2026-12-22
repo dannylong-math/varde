@@ -15,7 +15,7 @@ export const PROBLEM = "data-varde-problem";
 export const PLACE = "data-varde-at";
 
 /** Changes when what the plugin makes of the same guide does, so that Astro reads all guides again. */
-export const FORMAT = 1;
+export const FORMAT = 2;
 
 export interface Position {
   file: string | null;

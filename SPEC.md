@@ -423,11 +423,11 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 | Example code | `<CppSnippet file="examples/tutorial.cpp" tag="state" />` | Missing file or tag: error |
 
 - Example files mark regions with Doxygen's own `//! [tag]` comments, so the same region also works with `@snippet` in a header comment.
-- A name in backticks is a guess. It becomes a link only if it is a full name with `::`, also of a call such as `f::area(x)`. The warning is only for a name whose beginning is a visible namespace or class; hidden names, `std::` and anything that is no name are left alone.
+- A name in backticks is a guess. It becomes a link only if it is a full name with `::`, also of a call such as `f::area(x)`. The warning is only for a name whose beginning is a visible namespace or class; hidden names, `std::`, members that an alias or a base class from another library may have, and anything that is no name are left alone.
 - `cpp:` links and embedded names are looked up as in a comment outside any namespace (7.1). `f(void)` is the overload without parameters, because `f()` means the function whatever its parameters are. MDX has no `<…>` around addresses, so a name with spaces is written there as `<a href="cpp:f(int, double)">`.
 - `<CppSymbol>` shows all overloads unless the name has parameter types or `overload={2}` chooses one, in the order of the API page. `show` takes `signature`, `summary`, `description`, `params`, `returns`, `conditions`, `throws` and `source`. A part that the comment doesn't have is a warning, and an unknown one an error.
-- `<CppSnippet>` links its first line to the source. A mark that occurs more than twice is a warning: only the first two count.
-- Formulas in guides, `$x$` and `$$` around a block, use the same KaTeX and macros as the API pages. `$5 or $10` stays money: a formula doesn't end before a digit, nor after a space unless it starts with one.
+- `<CppSnippet>` shows only files of the project and of the folders in `examples`, and `@snippet` too. It reads them during a build, so it can't be on a page that a server makes. It links its first line to the source. A mark that occurs more than twice is a warning: only the first two count.
+- Formulas in guides, `$x$` and `$$` around a block, use the same KaTeX and macros as the API pages. `$5 or $10` stays money: a formula doesn't end before a digit, nor after a space unless it starts with one, nor inside of code. What comes after a price is read as if the price were not there. A heading's address and its entry in the contents list have the TeX of its formulas.
 - The tool only extracts example code. Compiling and running it is a job for your CMake tests, so the examples shown are the examples tested.
 - **Backlinks:** each API page lists the guides that link to it or embed it. They are collected by scanning guide source files before pages render, using the same name resolver. Links in code blocks, drafts and pages that are not built do not count, and a translated guide is listed once.
 
@@ -556,7 +556,7 @@ Checked on every build, not only in tests:
 - The number of formulas rendered equals the number in the visible comments.
 - Every word of every visible comment appears in the final HTML. Units and formulas are compared separately, because their form changes.
 - Every internal link and anchor in the final HTML exists, both at `/` and under a subfolder.
-- So does every link that is written in a guide, except to addresses outside `base`, redirects and pages that a server makes. What a layout or a component adds is not checked.
+- So does every link that is written in a guide, except to addresses outside `base`, redirects and pages that a server makes. An address that only lacks `base` is reported, but not `/` itself. What a layout or a component adds is not checked.
 - Each guide that mentions a symbol is listed on its page.
 
 ### 11.5 Randomised tests

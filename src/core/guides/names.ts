@@ -25,6 +25,7 @@ type Failed = Exclude<Resolution, { kind: "found" }>;
 export class Names {
   readonly #model: Model;
   readonly #lookup: Lookup;
+  readonly #entities: ReadonlyMap<string, Entity>;
   readonly #visible: Entity[];
   /** A guide is in no namespace, like the comment about a file. */
   readonly #anywhere: Place;
@@ -35,6 +36,7 @@ export class Names {
   constructor(model: Model, namespaces: readonly string[]) {
     const entities = entitiesOf(model);
     this.#model = model;
+    this.#entities = entities;
     this.#lookup = new Lookup(entities, new Map(Object.entries(model.placements)));
     this.#visible = Object.keys(model.symbols).map((id) => entities.get(id) as Entity);
     this.#full = { scopes: [null], fallback: [], params: new Set() };
@@ -63,6 +65,7 @@ export class Names {
       const known = this.#lookup.resolve(parts.slice(0, count).join("::"), this.#full);
       if (known.kind === "none") continue;
       if (known.kind === "found" && count === parts.length) return known;
+      if (known.kind === "found" && !this.#isWhole(known.target)) return null;
       // What is hidden exists, so nobody has made a mistake.
       return known.kind === "hidden" ? null : this.#unclear(code, exact);
     }
@@ -84,6 +87,18 @@ export class Names {
     const chosen = ordered[overload - 1];
     if (chosen !== undefined) return { kind: "found", ids: [chosen] };
     return { kind: "missing", message: `${name} has no overload ${overload}`, suggestion: ordered.length > 1 ? `Choose one from 1 to ${ordered.length}` : "Leave the number out" };
+  }
+
+  /** Whether the model has everything that can be named inside of this. */
+  #isWhole({ main: { kind, bases } }: Entity, seen = new Set<string>()): boolean {
+    // An alias can stand for a class of another library.
+    if (!["namespace", "class", "struct", "union", "enum"].includes(kind)) return false;
+    return bases.every(({ target }) => {
+      if (target === null || seen.has(target)) return target !== null;
+      seen.add(target);
+      // Of a hidden one, only its own members are known.
+      return target in this.#model.symbols && this.#isWhole(this.#entities.get(target) as Entity, seen);
+    });
   }
 
   /** Someone who writes about what is gone, or is still to come, can say so. */

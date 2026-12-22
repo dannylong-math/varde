@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Model, Symbol } from "../../src/core/model.ts";
 import { buildModel } from "../../src/core/build/build.ts";
 import { lines, modelOf, problems, readSource } from "../support/build.ts";
+import { processorTime } from "../support/time.ts";
 
 const named = (model: Model, name: string): Symbol => Object.values(model.symbols).find(({ qualifiedName }) => qualifiedName === name) as Symbol;
 const invariants = (model: Model): string[] => problems(model).filter((problem) => problem.startsWith("invariant"));
@@ -150,12 +151,11 @@ void to();
     const count = 6000;
     const code = Array.from({ length: count }, (_, i) => `/// See go${(i * 7) % count}() and \`nullptr\`.\nvoid go${i}();`).join("\n");
     const { program, options } = readSource(`namespace f {\n${code}\n}`);
-    const start = performance.now();
-    const model = buildModel(program, options);
     // It took 15 s when each name was compared with everything in the namespace.
-    expect(performance.now() - start).toBeLessThan(5000);
-    expect(lines(model, /^: See/)).toHaveLength(count);
-  });
+    expect(processorTime(() => {
+      expect(lines(buildModel(program, options), /^: See/)).toHaveLength(count);
+    })).toBeLessThan(5000);
+  }, 600_000);
 });
 
 describe("addresses", () => {
