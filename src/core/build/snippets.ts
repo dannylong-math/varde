@@ -31,6 +31,10 @@ export function findSnippet(text: string, tag: string | null): Snippet | null {
   return { text: trimCode(region.replace(MARK, "")), line, marks: marks.length };
 }
 
+/** What is wrong when a tag is used again, and what to do. */
+const tooManyMarks = (file: string, tag: string, marks: number): [message: string, suggestion: string] =>
+  [`${file} has the mark [${tag.replace(/^\[(.*)\]$/, "$1")}] ${marks} times, and only the lines between the first two are shown`, "Give each region a name of its own"];
+
 /** Where the command stands in the header. The start of the comment if it is not there, for example when it was copied. */
 function placeOf({ file, tag }: Extract<Block, { type: "snippet" }>, { start, end, line, column }: SourceRange, header: string | null): Omit<Position, "offset"> {
   const words = [file, ...(tag === null ? [] : [tag])].map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
@@ -51,13 +55,18 @@ export function fillSnippets(model: Model, read: (file: string) => string | null
     const block = (node: Block): Block => {
       if (node.type !== "snippet") return node;
       const content = read(node.file);
-      const text = content === null ? null : (findSnippet(content, node.tag)?.text ?? null);
-      if (text !== null) return { ...node, text };
+      const found = content === null ? null : findSnippet(content, node.tag);
       const { file } = docs.range;
       const { line, column } = placeOf(node, docs.range, headers.get(file) ?? null);
+      const report = (message: string, suggestion: string): unknown =>
+        problems.set(`${file}:${line}:${column} ${message}`, { rule: "missing-snippet", severity: "warning", message, suggestion, file, line, column });
+      if (found) {
+        if (found.marks > 2) report(...tooManyMarks(node.file, node.tag as string, found.marks));
+        return { ...node, text: found.text };
+      }
       const message = content === null ? `There is no example file ${node.file}` : `${node.file} has no region [${String(node.tag)}]`;
       const suggestion = content === null ? "Correct the name, or add its folder to `examples`" : "Mark the region with two lines //! [tag]";
-      problems.set(`${file}:${line}:${column} ${message}`, { rule: "missing-snippet", severity: "warning", message, suggestion, file, line, column });
+      report(message, suggestion);
       return node;
     };
     return changeDocs(docs, { block }) as T;
