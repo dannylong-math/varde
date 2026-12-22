@@ -58,7 +58,7 @@ const include = z.strictObject({
   protected: z.boolean().default(true),
   /** Show private members. Default: true. */
   private: z.boolean().default(true),
-  /** Names of namespaces to hide, at any depth. Default: `detail` and `impl`. */
+  /** Namespaces to hide: by name, at any depth, or by full name such as `a::detail`. Default: `detail` and `impl`. */
   internalNamespaces: z.array(z.string().min(1)).default(["detail", "impl"]),
 });
 
@@ -73,7 +73,7 @@ const units = z.strictObject({
   /** Recognise `[unit]` at the end of a description. Default: true. */
   enabled: z.boolean().default(true),
   /** Unit symbols to accept besides the built-in ones. Default: none. */
-  extraSymbols: z.array(z.string().min(1)).default([]),
+  extraSymbols: z.array(z.string().regex(/^[^\s\d^*·/()⁻⁰¹²³⁴⁵⁶⁷⁸⁹][^\s^*·/()⁻⁰¹²³⁴⁵⁶⁷⁸⁹]*$/, "Expected a single symbol such as bar, without powers, products or fractions")).default([]),
 });
 
 const math = z.strictObject({

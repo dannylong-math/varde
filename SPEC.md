@@ -426,7 +426,7 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 | Example code | `<CppSnippet file="examples/tutorial.cpp" tag="state" />` | Missing file or tag: error |
 
 - Example files mark regions with Doxygen's own `//! [tag]` comments, so the same region also works with `@snippet` in a header comment.
-- A name in backticks is a guess. It becomes a link only if it is a full name with `::`, also of a call such as `f::area(x)`. The warning is only for a name whose beginning is a visible namespace or class; hidden names, `std::`, members that an alias or a base class from another library may have, and anything that is no name are left alone.
+- A name in backticks is a guess. It becomes a link only if it is a full name with `::`, also of a call such as `f::area(x)`, or the name of a documented macro. The warning is only for a name whose beginning is a visible namespace or class; hidden names, `std::`, members that an alias or a base class from another library may have, and anything that is no name are left alone.
 - `cpp:` links and embedded names are looked up as in a comment outside any namespace (7.1). `f(void)` is the overload without parameters, because `f()` means the function whatever its parameters are. MDX has no `<…>` around addresses, so a name with spaces is written there as `<a href="cpp:f(int, double)">`.
 - `<CppSymbol>` shows all overloads unless the name has parameter types or `overload={2}` chooses one, in the order of the API page. `show` takes `signature`, `summary`, `description`, `params`, `returns`, `conditions`, `throws` and `source`. A part that the comment doesn't have is a warning, and an unknown one an error.
 - `<CppSnippet>` shows only files of the project and of the folders in `examples`, and `@snippet` too. It reads them during a build, so it can't be on a page that a server makes. It links its first line to the source. A mark that occurs more than twice is a warning: only the first two count.
@@ -487,7 +487,7 @@ theme: {
 
 | Rule | Finds |
 | --- | --- |
-| `unresolved-link` | A symbol reference that matches nothing, or several things |
+| `unresolved-link` | A symbol reference that matches nothing, or several things; also an option that names a namespace or group that the headers don't have. A missing one of `namespaces` is an error |
 | `param-mismatch` | Documented parameters that don't match the signature |
 | `param-missing` | A documented function with undocumented parameters or return value |
 | `family-first-member` | No blank line after `@{`; this tool copes, but Doxygen doesn't |

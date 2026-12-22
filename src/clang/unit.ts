@@ -472,6 +472,12 @@ class UnitReader {
     return names.filter((text) => text !== "").join("::");
   }
 
+  /** The arguments of a specialisation that comes out of a macro, as Clang writes them. */
+  #hiddenArgs({ cursor, symbol }: Found): string | null {
+    if (!TAGS.has(symbol) || !this.#unit.specializedTemplate(cursor)) return null;
+    return /<.*>$/s.exec(this.#unit.displayName(cursor))?.[0] ?? null;
+  }
+
   /** Newer versions describe what has no name, as in `(anonymous union at a.hpp:1:2)`. */
   #nameOf(cursor: Cursor): string {
     const spelling = this.#unit.spelling(cursor);
@@ -506,7 +512,7 @@ class UnitReader {
       id,
       kind: symbol,
       name,
-      specializationArgs: shape.specializationArgs && facts.parser().join(shape.specializationArgs),
+      specializationArgs: shape.specializationArgs ? facts.parser().join(shape.specializationArgs) : this.#hiddenArgs(entry),
       qualifiedName: this.#qualifiedName(cursor, name),
       parent: scope && this.#idOf(scope),
       access: entry.isFriend ? "public" : this.#access(cursor),

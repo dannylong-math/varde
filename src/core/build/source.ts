@@ -72,6 +72,28 @@ export class SourceText {
     return end > 2 || this.nextCode(own.end) < last.start ? own : null;
   }
 
+  /**
+   * The condition that decides about the lines from here on. For an `#else`, that is the one before it, and `words` say
+   * so. Skipped directives are no directives for the preprocessor, but this counts them, to find the right one.
+   */
+  conditionBefore(line: number): { condition: string; words: string } {
+    const end = this.startOfLine(line);
+    const open: string[][] = [];
+    for (const { 0: found, index } of this.uncommented.matchAll(/^[ \t]*#[ \t]*(?:if|el|endif)(?:\\\r?\n|[^\n])*/gm)) {
+      if (index >= end) break;
+      const text = found.replace(/\\\r?\n/g, " ").replace(/\s+/g, " ").replace(/^ ?# ?/, "#").trim();
+      if (text.startsWith("#if")) open.push([text]);
+      else if (text.startsWith("#endif")) open.pop();
+      else open.at(-1)?.push(text);
+    }
+    const all = open.at(-1) ?? [];
+    const last = all.at(-1) ?? "";
+    if (!/^#else\b/.test(last)) return { condition: last, words: last };
+    // To get into the other half, the condition must not hold, so there is nothing to define.
+    const condition = all.at(-2) as string;
+    return { condition: `not ${condition}`, words: `the #else of ${condition}` };
+  }
+
   /** Index of the first piece of code from here on; the length of the text if there is none. */
   nextCode(from: number): number {
     const pattern = /\S|$(?![^])/g;

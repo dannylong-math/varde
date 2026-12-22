@@ -7,7 +7,7 @@
 import { type Entity, textOf } from "../build/entities.ts";
 import { namespaceNames, namespacesCalled } from "../build/inline.ts";
 import { Lookup, parseQuery, type Place, type Resolution } from "../build/lookup.ts";
-import { MISSES, suggestName } from "../build/misses.ts";
+import { describeMiss, suggestName } from "../build/misses.ts";
 import { push } from "../build/tree.ts";
 import type { Model, Page, Suppressed, Symbol, SymbolRef } from "../model.ts";
 import type { RawDecl, SourceRange } from "../raw.ts";
@@ -54,11 +54,16 @@ export class Names {
 
   /**
    * For inline code, which can be anything. Null unless it is the full name of something, or clearly meant to be:
-   * then its beginning is a visible namespace or class.
+   * then its beginning is a visible namespace or class. A single word counts only when it is a macro.
    */
   guess(code: string): NamedPlace | null {
-    const query = parseQuery(code);
-    if (!query || (query.parts.length < 2 && !query.isGlobal)) return null;
+    const query = parseQuery(code) ?? parseQuery(code.replace(/\(.*\)$/s, ""));
+    if (!query) return null;
+    const [{ name: word, args: brackets }] = query.parts as [{ name: string; args: string }];
+    if (query.parts.length < 2 && !query.isGlobal) {
+      const macro = brackets === "" ? this.#lookup.resolve(word, this.#full) : null;
+      return macro?.kind === "found" && macro.target.main.kind === "macro" ? macro : null;
+    }
     const exact = this.#lookup.resolve(code, this.#full);
     if (exact.kind === "found") return exact;
     if (exact.kind === "ambiguous") return this.#unclear(code, exact);
@@ -70,7 +75,7 @@ export class Names {
       if (known.kind === "found" && count === parts.length) return known;
       if (known.kind === "found" && !this.#isWhole(known.target)) return null;
       // What is hidden exists, so nobody has made a mistake.
-      return known.kind === "hidden" ? null : this.#unclear(code, exact);
+      return ["hidden", "outside", "macro"].includes(known.kind) ? null : this.#unclear(code, exact);
     }
     return null;
   }
@@ -106,14 +111,14 @@ export class Names {
 
   /** Someone who writes about what is gone, or is still to come, can say so. */
   #unclear(code: string, resolution: Failed): Miss {
-    const miss = this.#miss(code, resolution);
-    return miss.suggestion.startsWith("Write") ? miss : { ...miss, suggestion: `Correct the name, or write <code>${code}</code> if it is right` };
+    return this.#miss(code, resolution, `write <code>${code}</code> if it is right`, this.#full);
   }
 
-  #miss(name: string, resolution: Failed): Miss {
-    const message = resolution.kind === "ambiguous" ? `${name} means several things: ${resolution.names.join(", ")}` : `${name} ${MISSES[resolution.kind]}`;
-    const parts = parseQuery(name)?.params ? this.#overloads(name) : [];
-    return { kind: "missing", message, suggestion: parts.length > 0 ? `Write one of these: ${parts.join(", ")}` : suggestName(name, this.#visible) };
+  #miss(name: string, resolution: Failed, otherwise = "write it without a link", place = this.#anywhere): Miss {
+    const resolve = (other: string): Resolution => this.#lookup.resolve(other, place);
+    const parts = parseQuery(name)?.params ? this.#overloads(name).filter((other) => resolve(other).kind === "found") : [];
+    const suggestion = parts.length > 0 ? `Write one of these: ${parts.join(", ")}` : suggestName(name, resolution, this.#visible, resolve, otherwise);
+    return { kind: "missing", message: describeMiss(name, resolution), suggestion };
   }
 
   /** The functions with this name, whatever their parameters are. */
@@ -147,7 +152,7 @@ function entitiesOf({ symbols, suppressed, inlineNamespaces = [] }: Model): Map<
     const parent = scopes.get(parts.slice(0, -1).map(({ name, args }) => name + args).join("::"))?.[0] ?? null;
     const isLeftOut = leftOut.some(({ id }) => id === one.id);
     const decl = { ...hiddenDecl(one), name: own.name, specializationArgs: own.args || null, parent, attributes: isLeftOut ? ["inline"] : [] };
-    entities.set(one.id, { ...entityOf(one.id, decl, one.qualifiedName), isLeftOut });
+    entities.set(one.id, { ...entityOf(one.id, decl, one.qualifiedName), isLeftOut, rule: "rule" in one ? one.rule : null });
   }
   for (const entity of entities.values()) {
     entity.scope = entities.get(entity.main.parent ?? "") ?? null;
@@ -187,5 +192,5 @@ const hiddenDecl = ({ id, qualifiedName, kind }: Pick<Suppressed, "id" | "qualif
 
 const entityOf = (id: string, main: RawDecl, fullName: string): Entity => ({
   id, main, included: main, decls: [{ ...main, qualifiedName: fullName }], parts: [], isDocumented: false, isInternal: false, location: main.range, groups: [], section: null,
-  children: [], scope: null, isLeftOut: false, params: new Set(), tparams: new Set(), names: { params: new Map(), tparams: new Map() },
+  children: [], scope: null, isLeftOut: false, rule: null, params: new Set(), tparams: new Set(), names: { params: new Map(), tparams: new Map() },
 });

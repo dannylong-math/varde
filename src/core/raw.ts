@@ -173,6 +173,8 @@ export interface RawFile {
 export interface RawDiagnostic {
   severity: "warning" | "error" | "fatal";
   message: string;
+  /** What to do about it, for a problem that is not one of the code. */
+  suggestion?: string;
   /** The `RawFile.path` of a configured file, or an absolute path. Null, with line 0, for problems with no place. */
   file: string | null;
   line: number;

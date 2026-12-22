@@ -20,4 +20,4 @@ page namespace global "Global scope"
     = macro F_FLAG @30
       : After a macro.
 hidden outside-namespaces F_BARE
-skipped-code a.hpp:11 The preprocessor skips lines 11 to 12, which contain a documentation comment
+skipped-code a.hpp:11 The preprocessor skips lines 11 to 12, which contain a documentation comment, because of #ifdef NOPE

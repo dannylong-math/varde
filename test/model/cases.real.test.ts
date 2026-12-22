@@ -45,7 +45,7 @@ struct B { union { int y;
   });
 
   it("report `///<` with nothing before it", () => {
-    expect(problems(modelOf("///< Nothing.\nnamespace f {}"))).toEqual([
+    expect(problems(modelOf("///< Nothing.\nnamespace f { int a; }"))).toEqual([
       "orphan-comment a.hpp:1 There is no declaration before this comment that it can document",
     ]);
   });
@@ -124,7 +124,7 @@ describe("problems", () => {
       "a.hpp": '#include "other.h"\n#warning "careful"\nnamespace f { Missing x; }', "other.h": "int y = nothing;",
     }, { namespaces: ["f", "g"] });
     expect(model.problems.map(({ rule, severity, file, line }) => [rule, severity, file?.replace(/^.*\//, "") ?? null, line])).toEqual([
-      ["unresolved-link", "warning", null, 0],
+      ["unresolved-link", "error", null, 0],
       ["clang-error", "warning", "a.hpp", 2],
       ["clang-error", "error", "a.hpp", 3],
       ["clang-error", "error", "other.h", 1],
@@ -133,7 +133,7 @@ describe("problems", () => {
 
   it("count the comments in skipped code", () => {
     expect(problems(modelOf("namespace f {\n#if 0\n/// A.\nint a;\n/// B.\nint b;\n#endif\n#if 0\n// Ordinary.\n#endif\n}\n#if 0\nint c;"))).toContain(
-      "skipped-code a.hpp:3 The preprocessor skips lines 3 to 6, which contain 2 documentation comments",
+      "skipped-code a.hpp:3 The preprocessor skips lines 3 to 6, which contain 2 documentation comments, because of #if 0",
     );
   });
 

@@ -217,9 +217,9 @@ describe("files", () => {
     const options = parseOptions({ headers: ["a.hpp", "none/*.hpp"], docs: ["*.dox"], namespaces: ["f"], compile: {} });
     const { diagnostics, decls } = readProgram(options, root);
     expect(diagnostics).toEqual([
-      { severity: "error", message: "No files match none/*.hpp", file: null, line: 0, column: 0 },
-      { severity: "error", message: "No files match *.dox", file: null, line: 0, column: 0 },
-      { severity: "warning", message: "The file is not valid UTF-8", file: "a.hpp", line: 0, column: 0 },
+      { severity: "error", message: "No files match none/*.hpp", suggestion: `Correct \`headers\`: patterns are relative to ${root}`, file: null, line: 0, column: 0 },
+      { severity: "error", message: "No files match *.dox", suggestion: `Correct \`docs\`: patterns are relative to ${root}`, file: null, line: 0, column: 0 },
+      { severity: "warning", message: "The file is not valid UTF-8", suggestion: "Save it as UTF-8", file: "a.hpp", line: 0, column: 0 },
     ]);
     expect(decls.map(({ range }) => range.line)).toEqual([2]);
   });

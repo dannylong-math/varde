@@ -19,7 +19,7 @@ import type { SourceRange } from "../raw.ts";
 import type { Part } from "./attach.ts";
 import { type Entity, isCallable, isMeasured, type Names, squeeze, textOf } from "./entities.ts";
 import type { Lookup, Place } from "./lookup.ts";
-import { MISSES, suggestName } from "./misses.ts";
+import { describeMiss, suggestName } from "./misses.ts";
 import { isLineOf, type SourceText } from "./source.ts";
 import { changeDocs } from "./tree.ts";
 
@@ -262,9 +262,12 @@ export class Documents {
     // The standard library is not linked: SPEC.md section 7.1.
     if (this.#isShown(subject.entity) && !/^(::)?std::/.test(query)) {
       const position = (sources.get(range.file) as SourceText).find(range, query, /[@\\](?:ref|see|sa)\b/);
-      const names = resolution.kind === "ambiguous" ? `: ${resolution.names.join(", ")}` : "";
-      const message = isAmbiguous || resolution.kind === "found" ? `${query} means several things${names}` : `${query} ${MISSES[resolution.kind]}`;
-      this.#problem("unresolved-link", message, suggestName(query, [...entities.values()].filter(isVisible)), range.file, position);
+      const report = (message: string, suggestion: string): void => this.#problem("unresolved-link", message, suggestion, range.file, position);
+      if (resolution.kind === "found" || (isAmbiguous && resolution.kind !== "ambiguous")) report(`${query} means several things`, "Give the group or anchor a name of its own");
+      else {
+        const suggestion = suggestName(query, resolution, [...entities.values()].filter(isVisible), (name) => lookup.resolve(name, subject.place), "put it in backticks if it needs no link");
+        report(describeMiss(query, resolution), suggestion);
+      }
     }
     return link({ target: null, status: isAmbiguous ? "ambiguous" : "unresolved" });
   }

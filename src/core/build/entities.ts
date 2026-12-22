@@ -33,6 +33,8 @@ export interface Entity {
   scope: Entity | null;
   /** An inline namespace that has no page, because everything in it is shown in the scope around it. */
   isLeftOut: boolean;
+  /** Why it is hidden; null when it isn't. */
+  rule: SuppressionRule | null;
   /** Names of its parameters, in any of its declarations. */
   params: Set<string>;
   /** Names of its template parameters. */
@@ -104,6 +106,7 @@ function merge(id: string, written: readonly RawDecl[], attached: Attachments): 
     children: [],
     scope: null,
     isLeftOut: false,
+    rule: null,
     params: new Set(decls.flatMap(({ params }) => params.flatMap(({ name }) => name ?? []))),
     tparams: new Set(decls.flatMap(({ templateParams }) => templateParams.flatMap(({ name }) => name ?? []))),
     names: namesIn([main, ...decls], main),
@@ -169,7 +172,7 @@ export function suppress(entities: ReadonlyMap<string, Entity>, { namespaces, in
     if (parent !== undefined && parent !== "outside-namespaces") return "hidden-parent";
     if (main.kind === "namespace") {
       if (main.isAnonymous) return "anonymous";
-      if (include.internalNamespaces.includes(main.name)) return "internal-namespace";
+      if (include.internalNamespaces.includes(main.name) || include.internalNamespaces.includes(main.qualifiedName)) return "internal-namespace";
     }
     if (isInternal) return "internal-command";
     if (main.access === "private" && !include.private) return "private";
@@ -209,6 +212,7 @@ export function suppress(entities: ReadonlyMap<string, Entity>, { namespaces, in
     top.forEach(keep);
     top.forEach(hideRest);
   }
+  for (const entity of entities.values()) entity.rule = rules.get(entity.id) ?? null;
   return rules;
 }
 

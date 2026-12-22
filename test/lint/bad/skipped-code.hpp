@@ -6,4 +6,7 @@ namespace f {
   void extra();
 #endif
 
+/// Always.
+void always();
+
 } // namespace f

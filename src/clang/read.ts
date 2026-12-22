@@ -45,11 +45,14 @@ export function readProgram(
     const bytes = readFileSync(path);
     const text = bytes.toString("utf8");
     const source = new Source(relative(root, path).replaceAll(sep, "/"), text);
-    if (!bytes.equals(Buffer.from(text))) problems.push(problem("warning", "The file is not valid UTF-8", source.path));
+    if (!bytes.equals(Buffer.from(text))) problems.push(problem("warning", "The file is not valid UTF-8", source.path, "Save it as UTF-8"));
     return { path, source };
   };
-  for (const pattern of [...options.headers, ...options.docs]) {
-    if (findFiles([pattern], root).length === 0) problems.push(problem("error", `No files match ${pattern}`, null));
+  for (const name of ["headers", "docs"] as const) {
+    for (const pattern of options[name]) {
+      if (findFiles([pattern], root).length > 0) continue;
+      problems.push(problem("error", `No files match ${pattern}`, null, `Correct \`${name}\`: patterns are relative to ${root}`));
+    }
   }
   const headerPaths = findFiles(options.headers, root);
   const headers = headerPaths.map(load);
@@ -151,8 +154,8 @@ function convertDiagnostic(
   return { severity, message, file, line, column };
 }
 
-const problem = (severity: RawDiagnostic["severity"], message: string, file: string | null): RawDiagnostic => ({
-  severity, message, file, line: 0, column: 0,
+const problem = (severity: RawDiagnostic["severity"], message: string, file: string | null, suggestion?: string): RawDiagnostic => ({
+  severity, message, file, line: 0, column: 0, ...(suggestion === undefined ? {} : { suggestion }),
 });
 
 const countErrors = ({ diagnostics }: Reading): number => diagnostics.filter(({ severity }) => severity !== "warning").length;

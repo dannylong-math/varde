@@ -23,9 +23,10 @@ import { checkMath, checkParams, checkReading, checkUndocumented, sortProblems }
 import { Documents, type Label } from "./documents.ts";
 import { type Entity, listSuppressed, mergeDeclarations, suppress } from "./entities.ts";
 import { findFamilies } from "./families.ts";
-import { leaveOutInline, type NamespaceNames, namespaceNames, namespacesCalled, shownScope } from "./inline.ts";
+import { isInline, leaveOutInline, type NamespaceNames, namespaceNames, namespacesCalled, shownScope } from "./inline.ts";
 import { checkInvariants } from "./invariants.ts";
 import { Lookup } from "./lookup.ts";
+import { listNames } from "./misses.ts";
 import { anchorsIn, type PageInput, type PagePlan, planPages } from "./pages.ts";
 import { SourceText } from "./source.ts";
 import { push } from "./tree.ts";
@@ -49,7 +50,8 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   const namespaces = options.namespaces.flatMap((name) => (name === "::" ? [name] : namespacesCalled(name, names)));
   redirectNamespaces(attached.namespaces, names);
   const entities = mergeDeclarations(program, attached);
-  const rules = suppress(entities, { ...options, namespaces });
+  const internalNamespaces = options.include.internalNamespaces.flatMap((name) => [name, ...namespacesCalled(name, names)]);
+  const rules = suppress(entities, { namespaces, include: { ...options.include, internalNamespaces } });
   leaveOutInline(entities, rules, namespaces);
   const isVisible = ({ id, isLeftOut }: Entity): boolean => !rules.has(id) && !isLeftOut;
   const visible = [...entities.values()].filter(isVisible);
@@ -103,7 +105,7 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
     ...checkReading(program, sources.values()),
     ...files.flatMap(({ parsed }) => parsed.flatMap((comment) => comment.problems)),
     ...attached.problems,
-    ...checkNamespaces(attached.namespaces, names, options),
+    ...checkNamespaces(attached.namespaces, { names, entities, isVisible }, options),
     ...checkGroups(entities, attached.groups),
     ...families.problems,
     ...documents.problems,
@@ -224,15 +226,41 @@ function redirectNamespaces(named: Map<string, Part[]>, names: NamespaceNames): 
   }
 }
 
-function checkNamespaces(named: ReadonlyMap<string, Part[]>, names: NamespaceNames, { namespaces }: ModelOptions): Problem[] {
+function checkNamespaces(
+  named: ReadonlyMap<string, Part[]>,
+  { names, entities, isVisible }: { names: NamespaceNames; entities: ReadonlyMap<string, Entity>; isVisible: (entity: Entity) => boolean },
+  { namespaces, include }: ModelOptions,
+): Problem[] {
   const existing = new Set([...names.values()].map(({ full }) => full));
-  const missing = namespaces.filter((name) => name !== "::" && namespacesCalled(name, names).length === 0).map((name): Problem => ({
-    rule: "unresolved-link", severity: "warning", message: `There is no namespace ${name} in the headers`,
-    suggestion: "Correct `namespaces` or `headers` in the options", file: null, line: 0, column: 0,
-  }));
+  const others = [...new Set([...names].flatMap(([id, { short }]) => {
+    const { main } = entities.get(id) as Entity;
+    const isInternal = main.isAnonymous || isInline(main) || short.split("::").some((name) => include.internalNamespaces.includes(name));
+    return isInternal ? [] : [short];
+  }))];
+  const about = (severity: Problem["severity"], message: string, suggestion: string): Problem => ({ rule: "unresolved-link", severity, message, suggestion, file: null, line: 0, column: 0 });
+  const isMissing = (name: string): boolean => name !== "::" && namespacesCalled(name, names).length === 0;
+  const missing = namespaces.flatMap((name): Problem[] => {
+    if (isMissing(name)) {
+      // Whatever its author wanted to show is not there, so no page can be trusted to be complete.
+      return [about("error", `There is no namespace ${name} in the headers`, others.length > 0
+        ? `Correct \`namespaces\`: the headers have ${listNames(others, 8)}` : 'Write "::" in `namespaces` for what is in no namespace')];
+    }
+    const called = namespacesCalled(name, names);
+    const isUseful = name === "::" || [...entities.values()].some((entity) => isVisible(entity) && isIn(entity, called) &&
+      (entity.main.kind !== "namespace" || entity.isDocumented));
+    return isUseful ? [] : [about("warning", `The namespace ${name} has nothing to document`, "Correct `namespaces`, or `include` if what it has is hidden")];
+  });
+  const internal = include.internalNamespaces.filter((name) => name.includes("::") && isMissing(name))
+    .map((name) => about("warning", `There is no namespace ${name} in the headers`, "Correct `include.internalNamespaces`"));
   const orphans = [...named].filter(([name]) => !existing.has(name)).flatMap(([name, parts]) => parts.map(({ entry }): Problem => ({
     rule: "orphan-comment", severity: "warning", message: `There is no namespace ${name} in the headers`,
     suggestion: "Write its full name after @namespace", file: entry.range.file, line: entry.range.line, column: entry.range.column,
   })));
-  return [...missing, ...orphans];
+  return [...missing, ...internal, ...orphans];
+}
+
+/** Whether something is one of these namespaces, or in one. */
+function isIn({ decls }: Entity, namespaces: readonly string[]): boolean {
+  const { qualifiedName, kind } = decls[0] as RawDecl;
+  return namespaces.some((name) => qualifiedName.startsWith(`${name}::`) || (kind === "namespace" && qualifiedName === name));
 }

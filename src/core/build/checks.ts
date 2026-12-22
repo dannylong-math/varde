@@ -21,9 +21,9 @@ function collect(check: (report: Report) => void): Problem[] {
 
 /** What Clang and the reader reported, and code that they did not see. */
 export function checkReading({ diagnostics, unhandled }: RawProgram, sources: Iterable<SourceText>): Problem[] {
-  const problems: Problem[] = diagnostics.map(({ severity, message, file, line, column }) => ({
+  const problems: Problem[] = diagnostics.map(({ severity, message, file, line, column, suggestion }) => ({
     rule: "clang-error", severity: severity === "warning" ? "warning" : "error", message, file, line, column,
-    suggestion: severity === "warning" ? "Correct the code, or turn off the warning in `compile.arguments`" : "Correct the code or the `compile` options, because types may be wrong until then",
+    suggestion: suggestion ?? (severity === "warning" ? "Correct the code, or turn off the warning in `compile.arguments`" : "Correct the code or the `compile` options, because types may be wrong until then"),
   }));
   for (const { kind, file, line, column } of unhandled) {
     // Common in classes, and not a mistake in the header.
@@ -36,17 +36,29 @@ export function checkReading({ diagnostics, unhandled }: RawProgram, sources: It
     });
   }
   const skipped = collect((report) => {
-    for (const { path, skipped: ranges } of sources) {
+    for (const source of sources) {
+      const { path, skipped: ranges } = source;
       for (const { startLine, endLine, comments } of ranges) {
         const [first] = comments;
         if (!first) continue;
         const many = comments.length === 1 ? "a documentation comment" : `${comments.length} documentation comments`;
-        const message = `The preprocessor skips lines ${startLine} to ${endLine}, which contain ${many}`;
-        report("skipped-code", message, "Define the macro in `compile.defines` to document this code", path, startOf(first));
+        const lines = startLine === endLine ? `line ${startLine}, which contains` : `lines ${startLine} to ${endLine}, which contain`;
+        const { condition, words } = source.conditionBefore(startLine);
+        report("skipped-code", `The preprocessor skips ${lines} ${many}, because of ${words}`, adviseSkipped(condition), path, startOf(first));
       }
     }
   });
   return [...problems, ...skipped];
+}
+
+/** Set by compilers, or for a platform. C++ reserves names with `__`, or `_` and a capital, for them. */
+const FOREIGN = /\b(?:\w*__\w*|_[A-Z]\w*|WIN32|WIN64|WINAPI_FAMILY|NOMINMAX|unix|linux|ANDROID)\b/;
+
+function adviseSkipped(condition: string): string {
+  if (FOREIGN.test(condition)) return "Describe this elsewhere, or write an ordinary comment with //: the condition depends on the compiler, the platform or the standard";
+  const macro = /^#(?:ifdef\s+|if\s+(?:defined\s*)?\(?\s*)([A-Za-z_]\w*)\s*\)?$/.exec(condition)?.[1];
+  if (macro !== undefined) return `Define ${macro} in \`compile.defines\` to document this code`;
+  return "Choose `compile.defines` so that the condition holds, or write an ordinary comment with //";
 }
 
 /** Formulas that KaTeX can't read. */
@@ -124,12 +136,14 @@ function checkComplete(entity: Entity, docs: Documentation, report: Report): voi
   const result = textOf(main.returnType ?? []);
   // Nothing says whether `auto` is `void`.
   const hasResult = main.kind !== "conversion" && !["", "void", "auto", "decltype(auto)"].includes(result);
+  const hasNoResult = hasResult && !docs.returns && docs.retvals.length === 0;
   const parts = [
     ...(missing.length > 0 ? [`the parameter${missing.length > 1 ? "s" : ""} ${missing.join(", ")}`] : []),
-    ...(hasResult && !docs.returns && docs.retvals.length === 0 ? ["the return value"] : []),
+    ...(hasNoResult ? ["the return value"] : []),
   ];
+  const commands = [...(missing.length > 0 ? ["@param"] : []), ...(hasNoResult ? ["@return"] : [])];
   if (parts.length === 0) return;
-  report("param-missing", `The comment of ${main.qualifiedName} does not describe ${parts.join(" and ")}`, "Add @param and @return", docs.range.file, docs.range);
+  report("param-missing", `The comment of ${main.qualifiedName} does not describe ${parts.join(" and ")}`, `Add ${commands.join(" and ")}`, docs.range.file, docs.range);
 }
 
 /** Public symbols without documentation. An overload is covered by the documentation of another one. */

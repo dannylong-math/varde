@@ -108,7 +108,7 @@ describe("a comment never goes to what opened before it", () => {
     ["a class", "#define F_OPEN(n) struct n {\nnamespace f { F_OPEN(A)\n/// Of nothing.\n}; }", "This comment is inside f::A, but not next to a declaration"],
     ["a function", "#define F_OPEN(n) inline void n() {\nnamespace f { F_OPEN(go)\n/// Of nothing.\n} }", "This comment is inside f::go, but not next to a declaration"],
   ])("%s", (_, code, message) => {
-    const model = modelOf(MACROS + code);
+    const model = modelOf(`${MACROS}${code}\nnamespace f { int other; }`);
     expect(Object.values(model.symbols).filter(({ docs }) => docs)).toEqual([]);
     expect(problems(model).map((problem) => problem.replace(/^(\S+) \S+ /, "$1 "))).toEqual([`orphan-comment ${message}`]);
   });
