@@ -300,7 +300,8 @@ it("says that new options need a restart, until the old ones are back", () => {
   }
 });
 
-it("keeps no old model in memory", async () => {
+// Bun decides by itself when it collects.
+it.skipIf("bun" in process.versions)("keeps no old model in memory", async () => {
   setFlagsFromString("--expose-gc");
   const collect = runInNewContext("gc") as () => void;
   const site = start();

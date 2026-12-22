@@ -80,12 +80,3 @@ setInterval(() => {}, 1000);
   };
   await expect.poll(() => children.some(isAlive), { timeout: 10_000 }).toBe(false);
 });
-
-it("lets a process end that has nothing else to do", () => {
-  const parent = join(root, "parent.mjs");
-  writeFileSync(parent, `
-import { createReader } from ${JSON.stringify(fileURLToPath(new URL("reader.ts", import.meta.url)))};
-console.log((await createReader().read(${JSON.stringify(request())})).inputs.length);
-`);
-  expect(execFileSync("node", [parent], { encoding: "utf8", timeout: 30_000 })).toBe("1\n");
-});

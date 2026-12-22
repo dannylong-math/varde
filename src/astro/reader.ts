@@ -2,7 +2,7 @@
  * Reads the headers in another process, for the development server. Reading keeps a process busy for a second or
  * more, in which the server would not answer, and a crash of libclang would end it.
  *
- * The process stays for the next reading, which is faster than the first. It ends with this one.
+ * The process stays for the next reading, which is faster than the first, until `close` or the end of this one.
  */
 import { fork } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -38,9 +38,6 @@ export function createReader(module: URL = MODULE): Reader {
   const start = (): ChildProcess => {
     // Without this process's own arguments, such as the port of a debugger.
     const started = fork(fileURLToPath(module), [], { execArgv: [], stdio: ["ignore", "inherit", "inherit", "ipc"] });
-    // An idle one keeps nobody waiting.
-    started.unref();
-    started.channel?.unref();
     started.once("exit", () => {
       if (child === started) child = null;
     });
@@ -53,7 +50,6 @@ export function createReader(module: URL = MODULE): Reader {
         const worker = (child ??= start());
         const finish = (): void => {
           worker.off("message", onMessage).off("exit", onExit).off("error", onError);
-          worker.channel?.unref();
         };
         const onMessage = (answer: Answer): void => {
           finish();
@@ -72,7 +68,6 @@ export function createReader(module: URL = MODULE): Reader {
           reject(error);
         };
         worker.on("message", onMessage).on("exit", onExit).on("error", onError);
-        worker.channel?.ref();
         worker.send(request);
       }),
     close: () => void child?.kill(),

@@ -273,7 +273,8 @@ export const FAULTS = [
     name: "leave the process that reads the headers behind",
     file: "src/astro/reader-process.ts",
     from: 'process.on("disconnect", () => process.exit());\n',
-    to: "setInterval(() => {}, 1000);\n",
+    // Not forever, because it would keep this script waiting too.
+    to: "setTimeout(() => process.exit(), 40_000);\n",
   },
   {
     name: "read again but leave the pages as they are",
