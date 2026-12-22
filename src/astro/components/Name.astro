@@ -4,8 +4,13 @@ import { splitName } from "../outline.ts";
 
 interface Props {
   name: string;
+  /** For the title of a page: break after `::` first, and within a part only when it is too long for a line. */
+  isTitle?: boolean;
 }
-const parts = splitName(Astro.props.name);
+const { name, isTitle = false } = Astro.props;
+const parts = isTitle ? name.split(/(?<=::)/) : splitName(name);
 ---
 
-{parts.map((part, index) => <Fragment>{index > 0 && <wbr />}{part}</Fragment>)}
+{isTitle
+  ? parts.map((part) => <span class="varde-name-part"><Astro.self name={part} /></span>)
+  : parts.map((part, index) => <Fragment>{index > 0 && <wbr />}{part}</Fragment>)}

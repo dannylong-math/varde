@@ -6,7 +6,7 @@
 import "virtual:varde/theme";
 import "./varde.css";
 import type { Page } from "../../core/model.ts";
-import { arrange, constrainedBy, derivedFrom, documentedRequirements, indexOf, outline, specializationsOf } from "../outline.ts";
+import { arrange, constrainedBy, derivedFrom, documentedRequirements, indexOf, outerClass, outline, partId, specializationsOf } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Blocks from "./Blocks.astro";
 import Documentation from "./Documentation.astro";
@@ -20,7 +20,7 @@ import Tokens from "./Tokens.astro";
 interface Props {
   site: Site;
   page: Page;
-  /** Hand-written pages that mention this one. */
+  /** Hand-written pages that mention this one. Addresses that start with `/` mean the root of the site, as in comments. */
   backlinks?: { title: string; url: string }[];
 }
 const { site, page, backlinks = [] } = Astro.props;
@@ -28,18 +28,19 @@ const { model } = site;
 const symbol = page.symbol === null ? null : site.symbol(page.symbol);
 const isType = page.kind === "class" || page.kind === "concept";
 const groups = outline(model, page);
-const open = groups.filter(({ collapsed }) => !collapsed);
-const collapsed = groups.filter((group) => group.collapsed);
+const open = groups.filter(({ access }) => access === "public");
+const collapsed = groups.filter(({ access }) => access !== "public");
 const requirements = page.kind === "concept" && symbol ? documentedRequirements(symbol) : [];
 // The summary comes first, then the declaration, then the rest of the comment.
 const { docs } = page;
 const place = docs ? site.at(docs.range) : site;
 const { first } = docs ? arrange(docs) : { first: [] };
 const rest = docs && { ...docs, brief: [], body: docs.body.filter((block) => !first.some((note) => note === block)) };
+const outer = page.kind === "class" && symbol ? outerClass(model, symbol) : null;
 const relations = [
-  { id: "constrained-by", title: "Used by", list: page.kind === "concept" && symbol ? constrainedBy(model, symbol.id) : [] },
-  { id: "specializations", title: "Specializations", list: page.kind === "class" && symbol ? specializationsOf(model, symbol.id) : [] },
-  { id: "derived", title: "Derived classes", list: page.kind === "class" && symbol ? derivedFrom(model, symbol.id) : [] },
+  { id: partId("constrained-by"), title: "Used by", list: page.kind === "concept" && symbol ? constrainedBy(model, symbol.id) : [] },
+  { id: partId("specializations"), title: "Specializations", list: page.kind === "class" && symbol ? specializationsOf(model, symbol.id) : [] },
+  { id: partId("derived"), title: "Derived classes", list: page.kind === "class" && symbol ? derivedFrom(model, symbol.id) : [] },
 ].filter(({ list }) => list.length > 0);
 ---
 
@@ -55,12 +56,15 @@ const relations = [
     </div>
   )}
   {rest && <Documentation site={site} docs={rest} level={1} />}
+  {symbol && outer && (
+    <p class="varde-bases">{symbol.access === "public" ? "Member" : symbol.access === "private" ? "Private member" : "Protected member"} of <code><a href={site.symbolUrl(outer.id)}>{outer.name}</a></code>.</p>
+  )}
   {symbol && symbol.bases.length > 0 && (
     <p class="varde-bases">Inherits from {symbol.bases.map((base, at) => <Fragment>{at > 0 && ", "}<code><Tokens site={site} tokens={base.type} /></code>{base.access !== "public" && ` (${base.access})`}</Fragment>)}.</p>
   )}
   {requirements.length > 0 && (
     <Fragment>
-      <h2 id="requirements" class="varde-group-heading">Requirements</h2>
+      <h2 id={partId("requirements")} class="varde-group-heading">Requirements</h2>
       <ol class="varde-requirements">
         {requirements.map(({ tokens, docs }) => (
           <li>
@@ -92,8 +96,8 @@ const relations = [
   ))}
   {backlinks.length > 0 && (
     <Fragment>
-      <h2 id="backlinks" class="varde-group-heading">Mentioned in</h2>
-      <ul class="varde-backlinks">{backlinks.map(({ title, url }) => <li><a href={url}>{title}</a></li>)}</ul>
+      <h2 id={partId("backlinks")} class="varde-group-heading">Mentioned in</h2>
+      <ul class="varde-backlinks">{backlinks.map(({ title, url }) => <li><a href={site.written(url)}>{title}</a></li>)}</ul>
     </Fragment>
   )}
 </div>

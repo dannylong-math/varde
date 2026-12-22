@@ -134,6 +134,11 @@ export const page = (source: PageText): Page => ({
   ...source,
 });
 
+/** An `@name` block, in a class or not. */
+export const namedBlock = (id: string, title: string, brief?: string): NamedSection => ({
+  id, title, parent: null, isFamily: false, location: place("a.hpp", 1), docs: brief === undefined ? null : docs({ brief }, place("a.hpp", 1)),
+});
+
 /** Puts everything together. Placements follow from the pages; `anchors` are those of single overloads and members. */
 export function model(
   parts: { symbols: Symbol[]; pages: Page[]; groups?: Group[]; namedSections?: NamedSection[] },

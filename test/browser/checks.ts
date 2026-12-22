@@ -127,11 +127,14 @@ export async function names(page: Page, { contents }: { contents: boolean }): Pr
         .filter((part) => getComputedStyle(part).position === "fixed")
         .map((part) => part.getBoundingClientRect().bottom);
       if (!bar) return null;
-      const hit = document.elementFromPoint(bar.left + 30, bar.top + bar.height / 2);
-      return { offset: bar.top - Math.max(0, ...fixed), isOnTop: Boolean(hit?.closest(".varde-symbol__bar")) };
+      // Only the end of a very long name stays.
+      const top = Math.max(0, ...fixed);
+      const shown = bar.bottom - Math.max(top, bar.top);
+      const hit = document.elementFromPoint(bar.left + 30, bar.bottom - Math.min(shown, bar.height) / 2);
+      return { offset: bar.top - top, shown, height: bar.height, isOnTop: Boolean(hit?.closest(".varde-symbol__bar")) };
     });
-    // Starlight's own bars overlap by one pixel.
-    if (!seen || Math.abs(seen.offset) > 1.5 || !seen.isOnTop) problems.push(`The name ${title} is not at the top: ${JSON.stringify(seen)}`);
+    // Starlight's own bars overlap by one pixel. Two lines are 65 pixels high, and 57 without the space above.
+    if (!seen || seen.offset > 1.5 || seen.shown < Math.min(seen.height, 57) - 1.5 || seen.shown > 66 || !seen.isOnTop) problems.push(`The name ${title} is not at the top: ${JSON.stringify(seen)}`);
     if (!contents) continue;
     const isMarked = async () => {
       const marked = await page.locator(':is(starlight-toc, mobile-starlight-toc) a[aria-current="true"]').allTextContents();

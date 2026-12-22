@@ -1,6 +1,6 @@
 ---
 // Development only: the same pages without Starlight, to see that the components don't need it.
-import { ApiPage } from "varde/components";
+import { ApiPage, Name } from "varde/components";
 import type { Page } from "../../src/core/model.ts";
 import { paths, site } from "./site.ts";
 
@@ -21,7 +21,7 @@ const { page } = Astro.props;
   </head>
   <body>
     <main>
-      <h1>{page.title}</h1>
+      <h1><Name name={page.title} isTitle /></h1>
       <ApiPage site={site} page={page} />
     </main>
   </body>

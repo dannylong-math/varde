@@ -9,7 +9,7 @@ interface Props {
   page: Page;
 }
 const { page } = Astro.props;
-const backlinks = page.path === "fugacity/PengRobinson" ? [{ title: "Writing on a page", url: `${import.meta.env.BASE_URL.replace(/\/$/, "")}/dev/guide/` }] : [];
+const backlinks = page.path === "fugacity/PengRobinson" ? [{ title: "Writing on a page", url: "/dev/guide/" }] : [];
 ---
 
 <VardePage site={site} page={page} backlinks={backlinks} />

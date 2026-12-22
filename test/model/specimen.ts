@@ -90,6 +90,14 @@ const everyBlock: Block[] = [
   { type: "note", kind: "par", title: text("Convergence for $N > 2$"), children: [p("A paragraph with its own title.")] },
 ];
 
+/** A table inside the table of members. */
+const LEVELS: Block = {
+  type: "table",
+  align: [null, null, null],
+  header: [text("Level"), text("Value"), text("Steps")],
+  rows: [[text("fast"), text("1e-6"), text("5")], [text("exact"), text("1e-10"), text("20")]],
+};
+
 const member = (name: string) => `${ID}::${name}`;
 const self = (name: string, id = member(name)) => `{${name}|${id}}`;
 
@@ -148,11 +156,27 @@ export const symbols: Symbol[] = [
     id: member("tolerance_for_the_equality_of_chemical_potentials"), kind: "field", parent: ID, at: [FILE, 40],
     name: "tolerance_for_the_equality_of_chemical_potentials",
     signature: `<<Number>> ${self("tolerance_for_the_equality_of_chemical_potentials")} = 1e-8`,
-    docs: { brief: "Largest difference between two phases.", unit: "J/(mol K^2)", body: [note("warning", "Values below `1e-12` never converge."), equation(String.raw`\left|\mu_i^\alpha - \mu_i^\beta\right| < \varepsilon`)] },
+    docs: { brief: "Largest difference between two phases.", unit: "J/(mol K^2)", body: [note("warning", "Values below `1e-12` never converge."), LEVELS, equation(String.raw`\left|\mu_i^\alpha - \mu_i^\beta\right| < \varepsilon`)] },
   }),
   symbol({
     id: member("undocumented"), kind: "field", name: "undocumented", parent: ID, at: [FILE, 41],
     signature: `int ${self("undocumented")}`,
+  }),
+  symbol({
+    id: member("(union)"), kind: "union", name: "", isAnonymous: true, parent: ID, at: [FILE, 43], signature: "union",
+    docs: { brief: "The last error, in one of two forms." },
+  }),
+  symbol({
+    id: member("as_number"), kind: "field", name: "as_number", parent: member("(union)"), at: [FILE, 44],
+    signature: `int ${self("as_number")}`, docs: { brief: "As a number." },
+  }),
+  symbol({
+    id: member("as_text"), kind: "field", name: "as_text", parent: member("(union)"), at: [FILE, 45],
+    signature: `const char* ${self("as_text")}`, docs: { brief: "As text." },
+  }),
+  symbol({
+    id: member("Workspace"), kind: "class", name: "Workspace", parent: ID, access: "private", at: [FILE, 46],
+    signature: `class ${self("Workspace")}`, docs: { brief: "Memory that is used again in each step." },
   }),
   symbol({
     id: member("~"), kind: "destructor", name: `~${NAME}`, parent: ID, at: [FILE, 50],
@@ -226,7 +250,7 @@ export const symbols: Symbol[] = [
     docs: { brief: "Starts again from a level.", params: [["level", "Where to start."]] },
   }),
   symbol({
-    id: member("on_step"), kind: "method", name: "on_step", parent: ID, access: "protected", at: [FILE, 130],
+    id: member("on_step"), kind: "method", name: "on_step", parent: ID, access: "protected", section: "extension", at: [FILE, 130],
     signature: `virtual void ${self("on_step")}(<<Number>> <<residual>>) = 0`,
     docs: { brief: "Called after each step.", params: [["residual", "Size of the residual.", "J/mol"]] },
   }),
@@ -261,8 +285,13 @@ export const namedSections: NamedSection[] = [
     id: "iteration", title: "Iteration", parent: ID, isFamily: false, location: place(FILE, 98),
     docs: docs({ brief: "Going through the phases one by one." }, place(FILE, 98)),
   },
+  {
+    id: "extension", title: "Extension points", parent: ID, isFamily: false, location: place(FILE, 128),
+    docs: docs({ brief: "What a derived class can change." }, place(FILE, 128)),
+  },
 ];
 
+const ENUMERATORS = ["converged", "did_not_converge_within_the_maximum_number_of_iterations", "failed"];
 const section = (id: string, title: string, anchor = title) => ({ anchor, title, symbols: [id] });
 
 export const pages: Page[] = [
@@ -272,7 +301,10 @@ export const pages: Page[] = [
     title: ID,
     symbol: ID,
     sections: [
-      section(member("Status"), "Status"),
+      { anchor: "Status", title: "Status", symbols: [member("Status"), ...ENUMERATORS.map((name) => member(`Status::${name}`))] },
+      { anchor: "union-as_number", title: "(union)", symbols: [member("(union)")] },
+      section(member("as_number"), "as_number"),
+      section(member("as_text"), "as_text"),
       section(member("value_type"), "value_type"),
       section(member("tolerance_for_the_equality_of_chemical_potentials"), "tolerance_for_the_equality_of_chemical_potentials"),
       section(member("undocumented"), "undocumented"),
@@ -286,6 +318,9 @@ export const pages: Page[] = [
       { anchor: "reset", title: "reset", symbols: [`${member("reset")}~public`, `${member("reset")}~protected`] },
       section(member("on_step"), "on_step"),
     ],
+  }),
+  page({
+    kind: "class", path: "specimen/everything/Workspace", title: member("Workspace"), symbol: member("Workspace"),
   }),
   page({
     kind: "class", path: "specimen/everything-double", title: `${ID}<double>`, symbol: `${ID}<double>`,
@@ -302,7 +337,7 @@ export const pages: Page[] = [
 ];
 
 export const anchors = Object.fromEntries(
-  ["converged", "did_not_converge_within_the_maximum_number_of_iterations", "failed"].map((name) => [
+  ENUMERATORS.map((name) => [
     member(`Status::${name}`),
     { page: "specimen/everything", anchor: `Status-${name}` },
   ]),

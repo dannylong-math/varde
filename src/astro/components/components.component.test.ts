@@ -1,15 +1,17 @@
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import { beforeAll, describe, expect, it } from "vitest";
 import { cpp, docs, equation, note, p, place, resolved, text, unresolved } from "../../../test/model/build.ts";
+import { model as makeModel, namedBlock, page as makePage, symbol } from "../../../test/model/build.ts";
 import { demoModel } from "../../../test/model/index.ts";
-import type { Block, Page, Problem } from "../../core/model.ts";
-import { headings, outline } from "../outline.ts";
+import type { Block, Page, Problem, Symbol } from "../../core/model.ts";
+import { constrainedBy, derivedFrom, headings, outline } from "../outline.ts";
 import { createSite } from "../site.ts";
 import type { SiteOptions } from "../site.ts";
 import ApiPage from "./ApiPage.astro";
 import Blocks from "./Blocks.astro";
 import Documentation from "./Documentation.astro";
 import Inlines from "./Inlines.astro";
+import SymbolList from "./SymbolList.astro";
 import Signature from "./Signature.astro";
 import SymbolSection from "./SymbolSection.astro";
 
@@ -66,7 +68,7 @@ describe("signatures", () => {
       site: siteWith({ base: "/fugacity" }),
       symbol: site.symbol("fugacity::PengRobinson::PengRobinson~array"),
     });
-    expect(html).toContain('href="/fugacity/api/fugacity/PengRobinson/#SpeciesInput"');
+    expect(html).toContain('href="/fugacity/api/fugacity/PengRobinson/SpeciesInput/"');
   });
 });
 
@@ -106,6 +108,38 @@ describe("running text", () => {
   });
 });
 
+describe("links", () => {
+  const known = resolved("EoS", "fugacity::EoS");
+  const link = (url: string, children = text("here")) => ({ type: "link", url, title: null, children }) as const;
+
+  it("never puts a link inside another one", async () => {
+    const code = { type: "code", text: "EoS", ref: known } as const;
+    const deep = { type: "strong", children: [{ type: "symbol", ref: known, children: [code, link("/b/")] }] } as const;
+    const html = await render(Inlines, { inlines: [link("/guide/", [code, deep] as never)] });
+    expect(count(html, /<a /g)).toBe(1);
+    expect(html).toMatch(/^<a href="\/guide\/">/);
+    expect(visible(html)).toBe("EoSEoShere");
+    expect(count(await render(Inlines, { inlines: [{ type: "symbol", ref: known, children: [code] }] }), /<a /g)).toBe(1);
+  });
+
+  it("keeps the links of a summary right when an index on another page shows it", async () => {
+    const id = "fugacity::EoS";
+    const brief = [link("#notes"), link("../start/"), link("/guide/"), link("https://example.org/"), { type: "anchor", id: "mine" } as const];
+    const changed = { ...demoModel, symbols: { ...demoModel.symbols, [id]: { ...site.symbol(id), docs: docs({ brief }, place("a.hpp", 1)) } } };
+    const html = await render(SymbolList, { site: siteWith({ model: changed, base: "/lib" }), items: [changed.symbols[id]], label: "x" });
+    expect([...html.matchAll(/<a href="([^"]*)"/g)].map((match) => match[1])).toEqual([
+      "/lib/api/fugacity/EoS/", "/lib/api/fugacity/EoS/#notes", "/lib/api/fugacity/start/", "/lib/guide/", "https://example.org/",
+    ]);
+    expect(html).not.toContain('id="mine"');
+  });
+
+  it("reports an address that it refuses", async () => {
+    const problems: Problem[] = [];
+    await render(Inlines, { site: siteWith({ onProblem: (one) => problems.push(one) }).at(place("a.hpp", 7)), inlines: [link("javascript:alert(1)")] });
+    expect(problems).toMatchObject([{ rule: "unresolved-link", severity: "warning", file: "a.hpp", line: 7 }]);
+  });
+});
+
 describe("formulas", () => {
   const wrong = docs({ brief: String.raw`Bad $\frac{1$.`, body: [equation(String.raw`\nope`)] }, place("a.hpp", 12));
 
@@ -132,6 +166,15 @@ describe("formulas", () => {
     );
   });
 
+  it.each([String.raw`\href{https://a.org}{p_c}`, String.raw`\includegraphics{https://a.org/b.png}`, String.raw`\htmlId{a}{b}`])(
+    "reports %s, which KaTeX would drop without an error", (tex) => {
+      const problems: Problem[] = [];
+      expect(siteWith({ onProblem: (one) => problems.push(one) }).math(tex, false)).toBeNull();
+      expect(problems.map(({ message }) => message)).toEqual([expect.stringContaining("is not allowed in formulas")]);
+      expect(() => siteWith({ strict: true }).math(tex, false)).toThrow("is not allowed");
+    },
+  );
+
   it("knows the macros of the options, and keeps those that a formula defines to that formula", () => {
     const macros = { "\\R": "\\mathbb{R}" };
     const custom = siteWith({ strict: true, macros });
@@ -149,11 +192,14 @@ describe("blocks", () => {
     const html = await block([
       { type: "heading", level: 1, children: text("Title") },
       { type: "heading", level: 6, children: text("Deep") },
+      note("note", { type: "heading", level: 6, children: text("Also deep") }),
+      { type: "heading", level: 2, children: text("Up again") },
       { type: "list", ordered: true, start: 3, items: [[p("three")], [p("four")]] },
       { type: "table", align: ["right"], header: [text("H")], rows: [[text("1")], [text("2")]] },
     ]);
     expect(html).toMatch(/<h3[^>]*>Title<\/h3>/);
-    expect(html).toMatch(/<h6[^>]*>Deep<\/h6>/);
+    // No level is left out, whatever the author wrote.
+    expect(html).toMatch(/<h4[^>]*>Deep<\/h4>[^]*<h4[^>]*>Also deep<\/h4>[^]*<h4[^>]*>Up again<\/h4>/);
     expect(html).toMatch(/<ol start="3">\s*<li>\s*<p>three<\/p>/);
     expect(count(html, /<tr/g)).toBe(3);
     expect(html).toMatch(/<td data-align="right">1<\/td>/);
@@ -163,10 +209,13 @@ describe("blocks", () => {
     const html = await block([
       { type: "code", lang: "cpp", text: "\n\n  int a = 1; // <one>\n\n" },
       { type: "code", lang: "klingon", text: "a < b" },
+      { type: "code", lang: "constructor", text: "c" },
     ]);
+    // The box around it gets a tab stop in the browser, if it needs one.
+    expect(html).not.toContain("tabindex");
     expect(html).toMatch(/color:var\(--varde-shiki-token-/);
     expect(html).not.toMatch(/#[\da-f]{3,6}\b/i);
-    expect([...html.matchAll(/<pre[^]*?<\/pre>/g)].map(([pre]) => visible(pre))).toEqual(["  int a = 1; // <one>", "a < b"]);
+    expect([...html.matchAll(/<pre[^]*?<\/pre>/g)].map(([pre]) => visible(pre))).toEqual(["  int a = 1; // <one>", "a < b", "c"]);
   });
 
   it("names each kind of note", async () => {
@@ -220,6 +269,129 @@ describe("a function's section", () => {
   });
 });
 
+describe("what is where on a class page", () => {
+  const FILE = "a.hpp";
+  const box = symbol({ id: "Box", kind: "class", name: "Box", signature: "class {Box|Box}", at: [FILE, 1], docs: { brief: "A box." } });
+  const part = (name: string, extra: Partial<Symbol> & { signature?: never; docs?: never } = {}, comment?: Parameters<typeof symbol>[0]["docs"]) =>
+    symbol({ kind: "method", name, parent: "Box", at: [FILE, 2], ...extra, id: extra.id ?? `Box::${name}`, signature: `void {${name}|${extra.id ?? `Box::${name}`}}()`, ...(comment ? { docs: comment } : {}) });
+  const show = async (symbols: Symbol[], extra: { pages?: Page[]; blocks?: ReturnType<typeof namedBlock>[]; anchors?: Parameters<typeof makeModel>[1]; sections?: Page["sections"] } = {}) => {
+    const onPages = (extra.pages ?? []).map((one) => one.symbol);
+    const sections = extra.sections ?? symbols.filter(({ id }) => !onPages.includes(id)).map(({ id, name }) => ({ anchor: name, title: name, symbols: [id] }));
+    const home = makePage({ kind: "class", path: "Box", title: "Box", symbol: "Box", sections });
+    const made = makeModel({ symbols: [box, ...symbols], pages: [home, ...(extra.pages ?? [])], namedSections: extra.blocks ?? [] }, extra.anchors);
+    const html = await render(ApiPage, { site: siteWith({ model: made }), page: home });
+    const ids = [...html.matchAll(/\sid="([^"]*)"/g)].map((match) => match[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    const groups = outline(made, home).map((group) => [group.title, group.access]);
+    return { html, text: visible(html), ids, groups, model: made };
+  };
+  const split = (html: string) => ({ open: html.replace(/<details[^]*?<\/details>/g, ""), closed: (html.match(/<details[^]*?<\/details>/g) ?? []).join() });
+
+  it("gives its own headings ids that no member can have", () => {
+    const child = symbol({ id: "Child", kind: "class", name: "Child", signature: "class {Child|Child}", at: [FILE, 9], bases: [{ access: "public", isVirtual: false, type: [], target: "Box" }] });
+    const members = ["derived", "related"].map((name) => part(name));
+    const home = makePage({ kind: "class", path: "Box", title: "Box", symbol: "Box", sections: members.map(({ id, name }) => ({ anchor: name, title: name, symbols: [id] })) });
+    const made = makeModel({ symbols: [box, child, ...members], pages: [home, makePage({ kind: "class", path: "Child", title: "Child", symbol: "Child" })] });
+    const slugs = headings(made, home).map(({ slug }) => slug);
+    expect(slugs).toEqual(["part--member-functions", "derived", "related", "part--derived"]);
+  });
+
+  it("tells blocks with the same title, or with none in letters, apart", async () => {
+    const blocks = [namedBlock("a", "Operators"), namedBlock("b", "Operators"), namedBlock("c", "+"), namedBlock("d", "-")];
+    const { ids } = await show(blocks.map(({ id }) => part(`f_${id}`, { section: id })), { blocks });
+    expect(ids).toEqual(expect.arrayContaining(["part--named-operators", "part--named-operators--2", "part--named-", "part--named---2"]));
+  });
+
+  it("keeps the description of a block with only protected members, and shows it once", async () => {
+    const blocks = [namedBlock("a", "Hooks", "Change these."), namedBlock("b", "Mixed", "Both kinds.")];
+    const { html, groups, text: shown } = await show([
+      part("on_step", { section: "a", access: "protected" }), part("open", { section: "b" }), part("inner", { section: "b", access: "private" }),
+    ], { blocks });
+    expect(split(html).closed).toContain("Change these.");
+    expect(groups).toEqual([["Mixed", "public"], ["Protected members: Hooks", "protected"], ["Private members: Mixed", "private"]]);
+    expect(shown.split("Both kinds.")).toHaveLength(2);
+  });
+
+  it("keeps the description of a block whose overloads are shown with those of another", async () => {
+    const blocks = [namedBlock("a", "First", "One."), namedBlock("b", "Second", "Two.")];
+    const { text: shown } = await show([part("f", { id: "f1", section: "a" }), part("f", { id: "f2", section: "b" })], {
+      blocks, sections: [{ anchor: "f", title: "f", symbols: ["f1", "f2"] }], anchors: { f2: { page: "Box", anchor: "f-2" } },
+    });
+    expect(shown).toMatch(/First[^]*One\.[^]*Second[^]*Two\./);
+  });
+
+  it("lists nested classes by their access, and their pages say whose they are", async () => {
+    const nested = [part("Open", { kind: "class" }, { brief: "Everyone's." }), part("Closed", { kind: "class", access: "private" }, { brief: "Ours." })];
+    const pages = nested.map(({ id, name }) => makePage({ kind: "class", path: `Box/${name}`, title: id, symbol: id }));
+    const { html, model: made } = await show(nested, { pages });
+    expect(split(html).open).toMatch(/<a href="\/api\/Box\/Open\/"><code>Open<\/code>/);
+    expect(split(html).open).not.toContain("Closed");
+    expect(split(html).closed).toContain('href="/api/Box/Closed/"');
+    const own = await render(ApiPage, { site: siteWith({ model: made }), page: pages[1] });
+    expect(visible(own)).toContain("Private member of Box.");
+    expect(own).toContain('<a href="/api/Box/">Box</a>');
+  });
+
+  it("has a box for an enum, with its values in one table, however the model lists them", async () => {
+    const symbols = [part("Color", { kind: "enum" }, { brief: "A colour." }), part("red", { kind: "enumerator", parent: "Box::Color" }, { brief: "Like blood." }), part("blue", { kind: "enumerator", parent: "Box::Color" })];
+    const anchors = Object.fromEntries(["red", "blue"].map((name) => [`Box::${name}`, { page: "Box", anchor: `Color-${name}` }]));
+    for (const sections of [
+      [{ anchor: "Color", title: "Color", symbols: symbols.map(({ id }) => id) }],
+      symbols.map(({ id, name }) => ({ anchor: name, title: name, symbols: [id] })),
+    ]) {
+      const { html, text: shown } = await show(symbols, { sections, anchors });
+      expect(count(html, /<section/g)).toBe(1);
+      expect(count(html, /<tr role="row" id="Color-(red|blue)"/g)).toBe(2);
+      expect(shown).not.toMatch(/overload/);
+      expect(shown.split("Like blood.")).toHaveLength(2);
+    }
+  });
+
+  it("loses nothing that is inside something without a name", async () => {
+    const symbols = [
+      part("", { id: "u", kind: "union", isAnonymous: true }), part("number", { kind: "field", parent: "u" }, { brief: "A number." }),
+      part("", { id: "s", kind: "struct", isAnonymous: true, parent: "u" }), part("low", { kind: "field", parent: "s" }, { brief: "The low half." }),
+      part("Kind", { kind: "enum", parent: "s" }), part("small", { kind: "enumerator", parent: "Box::Kind" }, { brief: "Under ten." }),
+    ];
+    const { text: shown } = await show(symbols, { sections: symbols.map(({ id, name }) => ({ anchor: name || `${id}-anonymous`, title: name || "(union)", symbols: [id] })) });
+    for (const part of ["A number.", "The low half.", "Under ten."]) expect(shown.split(part)).toHaveLength(2);
+  });
+
+  it("has the anchor of a name that several variables share, and of each of them", async () => {
+    const anchors = { v1: { page: "Box", anchor: "size-1" }, v2: { page: "Box", anchor: "size-2" } };
+    const { ids, text: shown } = await show([part("size", { id: "v1", kind: "variable" }), part("size", { id: "v2", kind: "variable", specializationArgs: "<int>" })], {
+      sections: [{ anchor: "size", title: "size", symbols: ["v1", "v2"] }], anchors,
+    });
+    expect(ids).toEqual(expect.arrayContaining(["size", "size-1", "size-2"]));
+    expect(shown).toContain("size<int>");
+  });
+
+  it("doesn't skip a level for a heading in the comment of a member", async () => {
+    const { html } = await show([part("size", { kind: "field" }, { brief: "x", body: [{ type: "heading", level: 1, children: text("Why") }] })]);
+    expect(html).toMatch(/<h3[^>]*>Why<\/h3>/);
+  });
+
+  it("shows a unit that is all there is in a comment", async () => {
+    const limit = docs({ brief: [], unit: "Pa" }, place(FILE, 1));
+    expect(visible(await render(Documentation, { docs: limit, level: 2 })).trim()).toBe("Unit: Pa");
+  });
+
+  it("shows the blocks of a namespace that are no family", async () => {
+    const limit = part("limit", { kind: "variable", parent: null, section: "a" }, { brief: "The limit." });
+    const home = makePage({ kind: "namespace", path: "n", title: "n", sections: [{ anchor: "limit", title: "limit", symbols: [limit.id] }] });
+    const made = makeModel({ symbols: [limit], pages: [home], namedSections: [namedBlock("a", "Limits", "All in SI units.")] });
+    expect(visible(await render(ApiPage, { site: siteWith({ model: made }), page: home }))).toMatch(/Limits[^]*All in SI units\.[^]*The limit\./);
+  });
+
+  it("finds every way to use a concept, and leaves out what has no page", () => {
+    const uses = (id: string, signature: string) => symbol({ id, kind: "function", name: id, signature, at: [FILE, 1], bases: [{ access: "public", isVirtual: false, type: [], target: "C" }] });
+    const list = [uses("a", "void a(const {C|C} auto& x)"), uses("b", "template<{C|C} T> void b()"), uses("c", "void c()"), uses("hidden", "template<{C|C} T> void hidden()")];
+    const made = makeModel({ symbols: list, pages: [makePage({ kind: "namespace", path: "n", title: "n", sections: ["a", "b", "c"].map((id) => ({ anchor: id, title: id, symbols: [id] })) })] });
+    expect(constrainedBy(made, "C").map(({ id }) => id)).toEqual(["a", "b"]);
+    expect(derivedFrom(made, "C").map(({ id }) => id)).not.toContain("hidden");
+  });
+});
+
 describe("pages", () => {
   const pages = Object.values(demoModel.pages);
 
@@ -268,8 +440,9 @@ describe("pages", () => {
     const concept = visible(await render(ApiPage, { page: pageAt("fugacity/IdealEoS") }));
     expect(concept.slice(concept.indexOf("Used by"))).toContain("calc_pressure_dx");
     expect(visible(await render(ApiPage, { page: pageAt("fugacity/BaseCubic") }))).toMatch(/Derived classes[^]*PengRobinson/);
-    const html = await render(ApiPage, { page: pageAt("core"), backlinks: [{ title: "Start", url: "/start/" }] });
-    expect(html).toMatch(/Mentioned in<\/h2><ul[^>]*><li><a href="\/start\/">Start<\/a>/);
+    const html = await render(ApiPage, { page: pageAt("core"), site: siteWith({ base: "/lib" }), backlinks: [{ title: "Start", url: "/start/" }, { title: "Bad", url: "javascript:x" }] });
+    expect(html).toMatch(/Mentioned in<\/h2><ul[^>]*><li><a href="\/lib\/start\/">Start<\/a>/);
+    expect(html).not.toContain("javascript:");
   });
 
   it("links to the source when it knows where that is", async () => {

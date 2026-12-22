@@ -20,10 +20,16 @@ export function cppDocs(options: VardeOptions): StarlightPlugin {
         const adapter = fileURLToPath(new URL("./starlight.css", import.meta.url));
         updateConfig({ customCss: [THEME_MODULE, adapter, ...(config.customCss ?? [])] });
 
+        // Long C++ names need places to break. A site with a title component of its own keeps that.
+        if (!config.components?.PageTitle) {
+          const PageTitle = fileURLToPath(new URL("./PageTitle.astro", import.meta.url));
+          updateConfig({ components: { ...config.components, PageTitle } });
+        }
+
         // Someone who has chosen other colours for code, or has turned Expressive Code off, keeps that.
-        const code = config.expressiveCode ?? {};
+        const code = config.expressiveCode === true ? {} : (config.expressiveCode ?? {});
         const themes = codeThemes(theme);
-        if (themes && typeof code === "object" && !code.themes) {
+        if (themes && code !== false && !code.themes) {
           updateConfig({ expressiveCode: { useStarlightUiThemeColors: true, ...code, themes } });
         }
       },
