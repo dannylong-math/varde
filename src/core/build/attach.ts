@@ -217,14 +217,16 @@ class FileAttacher {
   #close(position: Position, scope: RawDecl | null): void {
     this.#leave(position.offset);
     this.#endName(position.offset, scope);
-    const block = this.#open.pop();
-    if (!block) {
+    const block = this.#open.at(-1);
+    // Without a brace, it is an @name in another scope, which goes on.
+    if (!block?.brace) {
       this.#problem("group-unbalanced", "@} without @{", "Remove it, or open the block with /// @{", position);
       return;
     }
+    this.#open.pop();
     block.end = position.offset;
     if (block.scope === scope) return;
-    const { line } = block.brace ?? this.#file.source.position(block.start);
+    const { line } = block.brace;
     this.#problem("group-unbalanced", `@} closes the @{ of line ${line}, which is in another scope`, "Put both in the same scope", position);
   }
 

@@ -181,6 +181,17 @@ using f::B;`);
   expect(model.problems.filter((problem) => isFailure(problem, true)).map(({ line }) => line)).toEqual([8, 10, 13]);
 });
 
+it("does not say that @} closes an @name without braces", () => {
+  const model = modelOf("namespace f {\n/// @name N\n\nstruct A {\n  /// @}\n  int x;\n};\n}");
+  expect(problems(model)).toEqual(["group-unbalanced a.hpp:5 @} without @{"]);
+});
+
+it("shows the blocks of an undocumented namespace, but not those of hidden classes and other namespaces", () => {
+  const block = (name: string): string => `/// @name ${name}\n/// @{\n\n/// Go.\nvoid go();\n/// @}\n`;
+  const model = modelOf(`namespace f {\n${block("Open")}/// @internal\nstruct A {\n${block("Hidden")}};\n}\nnamespace other {\n${block("Elsewhere")}}`, { include: { undocumented: false } });
+  expect(Object.values(model.namedSections).map(({ title }) => title)).toEqual(["Open"]);
+});
+
 it("can handle names that every JavaScript object has", () => {
   const model = modelOf(`/// @defgroup constructor Group
 /// @defgroup __proto__ Other
