@@ -62,8 +62,6 @@ export interface Run {
   settings: { base: string; route: string; ending: Ending };
   /** What the pages are made from, once it has been read. */
   loaded: Loaded | null;
-  /** Called with each new model. See `onModelChange`. */
-  listeners: Set<(loaded: Loaded) => void>;
   /** Follows the files while the development server runs. Null in builds. */
   live: Live | null;
   /** The hand-written pages, as they were when their links to the API were last collected. */
@@ -118,16 +116,6 @@ export const currentRun = (): Run | undefined => shared[KEY];
 export function showModel(run: Run, loaded: Loaded): void {
   run.loaded = loaded;
   run.problems.set("model", loaded.model.problems);
-  for (const listener of run.listeners) listener(loaded);
-}
-
-/**
- * Calls `listener` with each new model: the first, and in the development server each one that differs from the one
- * before. What is computed from the model and kept has to be computed again then. Returns what ends that.
- */
-export function onModelChange(run: Run, listener: (loaded: Loaded) => void): () => void {
-  run.listeners.add(listener);
-  return () => void run.listeners.delete(listener);
 }
 
 /** CI services set `CI`, usually to `true`. */

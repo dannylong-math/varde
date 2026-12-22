@@ -13,7 +13,7 @@ const problem = (rule: RuleName, extra: Partial<Problem> = {}): Problem =>
   ({ rule, severity: "warning", message: `About ${rule}`, suggestion: null, file: "a.hpp", line: 3, column: 1, ...extra });
 const runWith = (command: Run["command"], strict: "ci" | "always" | "never" = "ci"): Run => ({
   options: parseOptions({ headers: ["a.hpp"], namespaces: ["a"], strict }), root: "/", command, problems: new Problems(),
-  settings: { base: "/", route: "/api", ending: "/" }, loaded: null, listeners: new Set(), live: null, load: vi.fn(),
+  settings: { base: "/", route: "/api", ending: "/" }, loaded: null, live: null, load: vi.fn(),
   guides: [], guideSettings: null, flexible: [], readGuide: vi.fn(), readExample: vi.fn(),
 });
 const read = () => ({ model: { ...demoModel, suppressed: [{ id: "s", qualifiedName: "a::secret_", kind: "field" as const, rule: "private" as const }], problems: [problem("param-missing")] }, sources: {} });

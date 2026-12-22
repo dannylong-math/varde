@@ -35,8 +35,8 @@ export interface UnitResult {
 }
 
 export interface Inclusion {
-  /** The file with the directive. */
-  from: string;
+  /** The file with the directive. Null for `-include` among the arguments. */
+  from: string | null;
   /** As it is written, without quotes. */
   name: string;
   /** Null when Clang did not find it. */
@@ -138,7 +138,7 @@ class UnitReader {
       skipped,
       repeated: this.#repeated,
       includes: top.filter((cursor) => unit.kind(cursor) === "inclusion directive" && !unit.isInSystemHeader(cursor)).map((cursor) => (
-        { from: unit.location(cursor).file as string, name: unit.spelling(cursor), path: unit.includedFile(cursor) }
+        { from: unit.location(cursor).file, name: unit.spelling(cursor), path: unit.includedFile(cursor) }
       )),
     };
   }

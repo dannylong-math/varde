@@ -173,7 +173,7 @@ const includeFolders = (args: readonly string[]): string[] =>
 
 /** Where an included file is, or where it could be when it is missing. */
 const includedPlaces = ({ from, name, path }: Inclusion, args: readonly string[]): string[] =>
-  path === null ? [dirname(from), ...includeFolders(args)].map((folder) => resolve(folder, name)) : [resolve(path)];
+  path === null ? [from === null ? "." : dirname(from), ...includeFolders(args)].map((folder) => resolve(folder, name)) : [resolve(path)];
 
 /** The path below the innermost include folder that the header is in; null when it is in none. */
 function includeName(path: string, args: readonly string[]): string | null {
