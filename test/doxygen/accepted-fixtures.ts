@@ -336,9 +336,6 @@ export const causes: Cause[] = [
       "unusual-parts": [
         ["f::A::operator Fn<void(int)>() const", "exists", "conversion", null],
         ["f::A::operator decltype(1+(2))() const", "exists", "conversion", null],
-        ["f::A::operator!() const", "exists", "method", null],
-        ["f::A::operator&&(A) const", "exists", "method", null],
-        ["f::A::operator&=(A)", "exists", "method", null],
         ["f::Box", "exists", "struct", null],
         ["f::Bag", "exists", "struct", null],
         ["f::pick(int, int)", "exists", "function", null],
@@ -359,9 +356,6 @@ export const causes: Cause[] = [
         ["f::load(int)", "exists", "function", null],
         ["f::A::operator Fn<void(int) const", "exists", null, "conversion"],
         ["f::A::operator decltype(1+2) const", "exists", null, "conversion"],
-        ["f::A::operator not() const", "exists", null, "method"],
-        ["f::A::operator and(A) const", "exists", null, "method"],
-        ["f::A::operator and_eq(A)", "exists", null, "method"],
       ],
       "variable-templates": [
         ["f::later", "constraints[0]", "lib::number<T>", null],
@@ -474,6 +468,15 @@ export const causes: Cause[] = [
       "packs": [
         ["f::sizes(Holders<int>...)", "exists", "function", null],
         ["f::sizes(Holders<int>)", "exists", null, "function"],
+      ],
+      // `not`, `and` and `and_eq` are other spellings of these operators.
+      "unusual-parts": [
+        ["f::A::operator!() const", "exists", "method", null],
+        ["f::A::operator&&(A) const", "exists", "method", null],
+        ["f::A::operator&=(A)", "exists", "method", null],
+        ["f::A::operator not() const", "exists", null, "method"],
+        ["f::A::operator and(A) const", "exists", null, "method"],
+        ["f::A::operator and_eq(A)", "exists", null, "method"],
       ],
     },
   },
