@@ -141,6 +141,7 @@ describe("mistakes", () => {
   it.each([
     ["a link to a name that does not exist", "[x](cpp:lib::Bush)", "lib::Bush matches nothing (unresolved-link)"],
     ["a name in backticks that does not exist", "`lib::Bush`", "lib::Bush matches nothing (unresolved-link)"],
+    ["a link that Markdown does not take for one", "[x](<cpp:f(B<int>)>)", "This link to a C++ name is shown as text, because Markdown does not take it for a link (unresolved-link)"],
     ["a formula that KaTeX can't read", "$\\frac{1$", "KaTeX can't read this formula: Unexpected end of input in a macro argument, expected '}' (math-invalid)"],
     ["a link to a missing page", "[x](/nowhere/)", "The link to /nowhere/ leads nowhere: there is no such page (unresolved-link)"],
     ["a link to a missing part of a page", "[x](/#nope)", "The link to /#nope leads nowhere: there is no #nope on that page (unresolved-link)"],

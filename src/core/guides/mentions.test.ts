@@ -29,6 +29,15 @@ describe("a guide in Markdown", () => {
     expect(linkTo("cpp:operator%")).toEqual({ kind: "link", name: "operator%" });
   });
 
+  it("has links to names that Markdown takes for text, because of spaces or `<` in them", () => {
+    for (const text of ["[a](cpp:f(int, double))", "[a](<cpp:f(B<int>)>)", "[*a*](cpp:lib::f(int, double))", "[a](CPP:1 2)", "[a](<cpp:f(A<B<int>>)>)"]) {
+      expect(markdown(text).map((line) => line.replace(/^\S+ /, "")), text).toEqual(["lost"]);
+    }
+    expect(markdown("One\n[a](cpp:f(int, double)), two and `x`\n[b](cpp:g(int, double))")).toEqual(["2:3 lost", "2:34 code x", "3:3 lost"]);
+    expect(markdown("[a](cpp :) and [b](cppreference.com x) \\](cpp and more, [a](<cpp:f(B\\<int\\>, int)>)").map((line) => line.replace(/^\S+ /, ""))).toEqual(["link f(B<int>, int)"]);
+    expect(mdx("[a](<cpp:f(B\\<int\\>, int)>) [b](cpp:f(int, double))").map((line) => line.replace(/^\S+ /, ""))).toEqual(["link f(B<int>, int)", "lost"]);
+  });
+
   it("is read inside notes and tables", () => {
     expect(markdown(":::note[See `f::A`]\nAnd `f::B`.\n:::\n\n| a |\n| - |\n| `f::C` |").map((line) => line.replace(/^\S+ /, "")).sort()).toEqual(["code f::A", "code f::B", "code f::C"]);
   });

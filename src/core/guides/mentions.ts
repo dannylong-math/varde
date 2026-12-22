@@ -35,8 +35,13 @@ export type Mention<N extends GuideNode = GuideNode> = { node: N; line: number; 
   /** `<CppSymbol>`. Null for what is only known when the page is rendered, or is missing. */
   | { kind: "symbol"; name: string | null; overload: number | null }
   | { kind: "snippet" }
+  /** `[text](cpp:f(int, double))`, which is no link in Markdown. */
+  | { kind: "lost" }
   | { kind: "math"; tex: string; display: boolean }
 );
+
+/** What is left of a link to a C++ name when it is text. */
+const LOST = /\]\(\s*<?\s*cpp(?::|$)/gi;
 
 /** @param source The text that the tree was made from, for the offsets in it. Prices are formulas here: see `money.ts`. */
 export function mentionsIn<N extends GuideNode>(root: N, source: string): Mention<N>[] {
@@ -58,6 +63,14 @@ export function mentionsIn<N extends GuideNode>(root: N, source: string): Mentio
       case "linkReference": {
         const url = definitions.get(node.identifier);
         return url === undefined ? [] : [{ ...at, ...linkTo(url) }];
+      }
+      case "text": {
+        const text = node.value as string;
+        // What comes after the colon can be another node: `:f` is a directive.
+        return [...text.matchAll(LOST)].map(({ index }): Mention<N> => {
+          const lines = text.slice(0, index).split("\n");
+          return { node, line: line + lines.length - 1, column: (lines.at(-1) as string).length + (lines.length === 1 ? column : 1), kind: "lost" };
+        });
       }
       case "inlineCode":
         return inLink ? [] : [{ ...at, kind: "code", name: node.value as string }];

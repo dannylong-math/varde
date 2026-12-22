@@ -4,7 +4,7 @@ import { linkTo } from "../../core/guides/mentions.ts";
 import type { NamedPlace } from "../../core/guides/names.ts";
 import { ATTRIBUTE, attributesOf, VOID } from "../check/html.ts";
 import type { Site } from "../site.ts";
-import { LINK, PROBLEM, readLink, readProblem } from "./marks.ts";
+import { LINK, PROBLEM, readLink, readProblems } from "./marks.ts";
 import type { LinkMark } from "./marks.ts";
 
 const TAG = /<!--[^]*?-->|<(script|style|textarea)\b[^]*?<\/\1\s*>|<(\/?)([a-z][a-z\d-]*)((?:[^"'>]|"[^"]*"|'[^']*')*)>/gi;
@@ -56,10 +56,16 @@ export function fillGuide(html: string, site: Pick<Site, "names" | "urls" | "mod
       if (name !== "code") return tag;
       const problem = attributesOf(text).get(PROBLEM);
       if (problem === undefined) return tag;
-      reportAt(readProblem(problem));
+      readProblems(problem).forEach(reportAt);
       return `<${element}${without(text, PROBLEM)}>`;
     }
     const attributes = attributesOf(text);
+    const lost = attributes.get(PROBLEM);
+    if (lost !== undefined) {
+      readProblems(lost).forEach(reportAt);
+      open.push({ tag: name, isLink: false, isWritten: false });
+      return "";
+    }
     const mark = nameIn(attributes);
     const url = mark && urlOf(mark);
     // HTML has no links inside links, such as in the title of a card.
