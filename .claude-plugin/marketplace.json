@@ -1,0 +1,14 @@
+{
+  "name": "varde",
+  "description": "The Claude Code plugin of varde, from a copy of its repository",
+  "owner": {
+    "name": "Danny Long"
+  },
+  "plugins": [
+    {
+      "name": "varde",
+      "description": "Write and check C++ documentation comments for varde",
+      "source": "./claude-plugin"
+    }
+  ]
+}

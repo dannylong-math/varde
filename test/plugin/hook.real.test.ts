@@ -1,0 +1,155 @@
+/** Runs the hook of the Claude Code plugin the way Claude Code does, in projects in a temporary folder. */
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { VardeOptions } from "../../src/core/options.ts";
+
+const PLUGIN = fileURLToPath(new URL("../../claude-plugin/", import.meta.url));
+const MAIN = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
+const BAD = "namespace shop {\n/// Sells.\n/// @parm x\nvoid sell();\n}\n";
+const GOOD = "namespace shop {\n/// Sells.\nvoid sell();\n}\n";
+
+let root: string;
+beforeEach(() => {
+  // Not the best of names, on purpose.
+  root = mkdtempSync(join(tmpdir(), "varde hook $(x) "));
+  write("repo/.git", "");
+  write("repo/include/shop.hpp", BAD);
+  configure("repo/docs/site");
+  install(`await import(${JSON.stringify(pathToFileURL(MAIN).href)});`);
+});
+afterEach(() => rmSync(root, { recursive: true }));
+
+function write(path: string, text: string): string {
+  const file = join(root, path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  return file;
+}
+
+function configure(folder: string, options: Partial<VardeOptions> = {}): void {
+  write(`${folder}/varde.config.mjs`, `export default ${JSON.stringify({ headers: ["../../include/**/*.hpp"], namespaces: ["shop"], ...options })};`);
+}
+
+/** Puts a program in the place where npm puts varde. */
+function install(program: string): void {
+  write("repo/node_modules/varde/package.json", '{ "type": "module", "bin": { "varde": "./cli.js" } }');
+  write("repo/node_modules/varde/cli.js", program);
+}
+
+interface HookFile {
+  hooks: { PostToolUse: [{ matcher: string; hooks: [{ command: string; args: string[]; timeout: number }] }] };
+}
+const [{ matcher, hooks: [hook] }] = (JSON.parse(readFileSync(`${PLUGIN}hooks/hooks.json`, "utf8")) as HookFile).hooks.PostToolUse;
+
+interface Result {
+  context: string | undefined;
+  user: string | undefined;
+}
+
+function edit(file: string, input: unknown = { tool_name: "Edit", cwd: join(root, "repo"), tool_input: { file_path: file } }): Result {
+  const args = hook.args.map((arg) => arg.replace("${CLAUDE_PLUGIN_ROOT}/", PLUGIN));
+  const { status, stdout, stderr } = spawnSync(hook.command, args, {
+    encoding: "utf8", input: typeof input === "string" ? input : JSON.stringify(input),
+    env: { ...process.env, NODE_NO_WARNINGS: "1", CLAUDE_PROJECT_DIR: join(root, "repo") },
+  });
+  // Never an error, because that is shown as one.
+  expect([status, stderr]).toEqual([0, ""]);
+  if (stdout === "") return { context: undefined, user: undefined };
+  const { systemMessage, hookSpecificOutput } = JSON.parse(stdout) as {
+    systemMessage?: string; hookSpecificOutput: { hookEventName: string; additionalContext: string };
+  };
+  expect(hookSpecificOutput.hookEventName).toBe("PostToolUse");
+  return { context: hookSpecificOutput.additionalContext, user: systemMessage };
+}
+const nothing: Result = { context: undefined, user: undefined };
+
+it("runs after the two tools that change files", () => {
+  expect(["Edit", "Write", "Read"].map((tool) => new RegExp(`^(?:${matcher})$`).test(tool))).toEqual([true, true, false]);
+});
+
+it("tells Claude what is wrong in the header, and nothing about others", () => {
+  write("repo/include/other.hpp", "namespace shop {\n/// @frob\nvoid buy();\n}\n");
+  const { context, user } = edit(join(root, "repo/include/shop.hpp"));
+  expect(context?.split("\n").slice(0, 2)).toEqual([
+    "varde lint found a problem in include/shop.hpp:", "- 3:5 unknown-command: Unknown command @parm. Write @param",
+  ]);
+  expect(context).not.toContain("frob");
+  expect(user).toBeUndefined();
+});
+
+it("says nothing when the header is fine", () => {
+  expect(edit(write("repo/include/shop.hpp", GOOD))).toEqual(nothing);
+});
+
+it("says nothing about files that are not documented headers", () => {
+  expect(edit(write("repo/tests/helper.hpp", BAD))).toEqual(nothing);
+  install("process.exit(3);");
+  // The program is not even started.
+  expect(edit(write("repo/include/shop.cpp", BAD))).toEqual(nothing);
+  expect(edit("", { tool_name: "Edit", cwd: root, tool_input: {} })).toEqual(nothing);
+});
+
+it("does nothing in a project without a config", () => {
+  rmSync(join(root, "repo/docs"), { recursive: true });
+  install("process.exit(3);");
+  // This one belongs to another project.
+  configure("site");
+  expect(edit(join(root, "repo/include/shop.hpp"))).toEqual(nothing);
+});
+
+it("finds the config next to the header, and without a repository", () => {
+  rmSync(join(root, "repo/docs"), { recursive: true });
+  rmSync(join(root, "repo/.git"));
+  configure("repo/site", { headers: ["../include/*.hpp"] });
+  expect(edit(join(root, "repo/include/shop.hpp")).context).toContain("@parm");
+});
+
+it("takes the config that knows the header when there are several", () => {
+  configure("repo/include", { headers: ["none.hpp"] });
+  expect(edit(join(root, "repo/include/shop.hpp")).context).toContain("@parm");
+});
+
+it.each(["-rf $(touch pwned) `x`.hpp", "--help.hpp", "a;b 'c' \"d\" & %PATH%.hpp", "é\n漢.hpp"])("can handle a file called %j", (name) => {
+  const file = write(`repo/include/${name}`, BAD);
+  const { context } = edit(file);
+  expect(context).toContain(`in include/${basename(file)}:`);
+  expect(context).toContain("- 3:5 unknown-command");
+});
+
+it("shows only the first of many problems", () => {
+  const { context } = edit(write("repo/include/shop.hpp", `namespace shop {\n${"/// @parm x\n".repeat(30)}void sell();\n}\n`));
+  expect(context?.match(/^- \d/gm)).toHaveLength(20);
+  expect(context).toContain("- and 10 more.");
+});
+
+it("keeps its message short enough to be shown", () => {
+  const { context } = edit(write("repo/include/shop.hpp", `namespace shop {\n${`/// @${"x".repeat(4_000)}\n`.repeat(5)}void sell();\n}\n`));
+  expect(context?.length).toBeLessThan(10_000);
+  expect(context).toContain("more. Run varde lint");
+});
+
+describe("a failure of its own", () => {
+  it.each<[string, () => void, string]>([
+    ["varde is not installed", () => rmSync(join(root, "repo/node_modules"), { recursive: true }), "is not installed for"],
+    ["varde is not built", () => rmSync(join(root, "repo/node_modules/varde/cli.js")), "needs `bun run build`"],
+    ["the config is wrong", () => configure("repo/docs/site", { namespaces: [] }), "Invalid varde options"],
+    ["varde crashes", () => install("throw new TypeError('Oops');"), "Oops"],
+    ["varde says nothing", () => install("process.kill(process.pid);"), "stopped without a result"],
+    ["varde prints something else", () => install("console.log('Hello');"), "Hello"],
+    ["the report has another form", () => install("console.log('{\"version\": 2}');"), "Update both"],
+  ])("says so when %s", (_, breakIt, reason) => {
+    breakIt();
+    const { context, user } = edit(join(root, "repo/include/shop.hpp"));
+    expect(user).toContain("could not check the documentation comments");
+    expect(user).toContain(reason);
+    expect(context).toContain(user);
+  });
+});
+
+it("says so when it does not understand its input", () => {
+  expect(edit("", "nonsense").user).toContain("could not check");
+});

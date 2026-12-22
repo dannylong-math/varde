@@ -1,0 +1,19 @@
+{
+  "description": "Runs varde lint on a C++ header after Claude edits it",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/lint-header.mjs"],
+            "timeout": 30,
+            "statusMessage": "Checking documentation comments"
+          }
+        ]
+      }
+    ]
+  }
+}
