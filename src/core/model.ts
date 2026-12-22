@@ -214,7 +214,7 @@ export type RuleName =
   | "unresolved-link" | "param-mismatch" | "param-missing" | "family-first-member" | "group-unbalanced"
   | "family-conflict" | "unit-suspect" | "math-invalid" | "unknown-command" | "malformed-command"
   | "orphan-comment" | "undocumented" | "clang-error" | "skipped-code" | "unhandled-declaration" | "missing-snippet"
-  | "invariant";
+  | "low-contrast" | "invariant";
 
 export interface Problem {
   rule: RuleName;

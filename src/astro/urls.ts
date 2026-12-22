@@ -15,14 +15,17 @@ export interface Urls {
 
 const encode = (path: string) => path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
 
+/** What addresses of pages end with, which depends on Astro's `build.format` and `trailingSlash`. */
+export type Ending = "/" | ".html" | "";
+
 /** `base` is Astro's option (`/` or `/fugacity`), and `route` ours (`/api`). */
-export function createUrls(base: string, route: string): Urls {
+export function createUrls(base: string, route: string, ending: Ending = "/"): Urls {
   const root = encode(base);
   const start = root ? `/${root}` : "";
   return {
     page(path, anchor = null) {
-      const folders = [encode(route), encode(path)].filter(Boolean).map((part) => `${part}/`).join("");
-      return `${start}/${folders}${anchor === null ? "" : `#${encodeURIComponent(anchor)}`}`;
+      const folders = [encode(route), encode(path)].filter(Boolean).join("/");
+      return `${start}/${folders}${folders ? ending : ""}${anchor === null ? "" : `#${encodeURIComponent(anchor)}`}`;
     },
     written(url, page = null) {
       // Browsers ignore white space and control characters in a scheme, and so must this.

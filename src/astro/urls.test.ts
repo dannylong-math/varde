@@ -30,6 +30,11 @@ describe.each([
   });
 });
 
+it("ends addresses as the site does", () => {
+  expect(createUrls("/docs", "/api", ".html").page("a/b", "c")).toBe("/docs/api/a/b.html#c");
+  expect(createUrls("/", "/api", "").page("")).toBe("/api");
+});
+
 it("works with a longer route", () => {
   expect(createUrls("/", "/reference/cpp").page("a")).toBe("/reference/cpp/a/");
 });

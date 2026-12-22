@@ -4,7 +4,7 @@ import { bundledLanguages, codeToHtml, createCssVariablesTheme } from "shiki";
 import type { Model, Problem, Symbol, SymbolRef } from "../core/model.ts";
 import type { SourceRange } from "../core/raw.ts";
 import { createUrls } from "./urls.ts";
-import type { Urls } from "./urls.ts";
+import type { Ending, Urls } from "./urls.ts";
 
 export interface SiteOptions {
   model: Model;
@@ -12,6 +12,8 @@ export interface SiteOptions {
   base: string;
   /** The `route` option. */
   route: string;
+  /** What the addresses of the site's pages end with. Default: `/`. */
+  ending?: Ending;
   /** The `math.macros` option. */
   macros?: Record<string, string>;
   /** Address of a place in the source code, for the links to it. Default: no such links. */
@@ -51,7 +53,7 @@ const trust = ({ command }: { command: string }): boolean => {
 
 export function createSite(options: SiteOptions): Site {
   const { model } = options;
-  const urls = createUrls(options.base, options.route);
+  const urls = createUrls(options.base, options.route, options.ending);
 
   const problemAt = (range: SourceRange | null, rule: Problem["rule"], message: string): Problem => ({
     rule,

@@ -1,0 +1,46 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { sourceLinks } from "./repository.ts";
+
+const repo = "https://github.com/me/lib";
+let root: string;
+const { GIT_DIR: _dir, GIT_WORK_TREE: _tree, GIT_INDEX_FILE: _index, ...env } = process.env;
+const git = (folder: string, ...args: string[]) =>
+  execFileSync("git", ["-C", folder, "-c", "user.name=a", "-c", "user.email=a@example.org", ...args], { encoding: "utf8", env }).trim();
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "varde-git-")));
+  for (const folder of ["lib/include", "lib/docs/site", "other"]) mkdirSync(join(root, folder), { recursive: true });
+  for (const file of ["lib/include/a b.hpp", "other/c.hpp"]) writeFileSync(join(root, file), "");
+});
+afterEach(() => rmSync(root, { recursive: true }));
+
+it("links to the checked-out commit, from a site in a subfolder", () => {
+  const lib = join(root, "lib");
+  git(lib, "init", "--quiet");
+  git(lib, "add", ".");
+  git(lib, "commit", "--quiet", "--no-gpg-sign", "-m", "One");
+  const commit = git(lib, "rev-parse", "HEAD");
+  const files = ["../../include/a b.hpp"];
+  const site = join(lib, "docs/site");
+  expect(sourceLinks(files, site, { repo })).toEqual({ urls: { "../../include/a b.hpp": `${repo}/blob/${commit}/include/a%20b.hpp#L{line}` }, problem: null });
+  const first = (options: { repo: string; ref?: string }) => Object.values(sourceLinks(files, site, options).urls)[0];
+  expect(first({ repo: `${repo}.git`, ref: "release/1" })).toBe(`${repo}/blob/release/1/include/a%20b.hpp#L{line}`);
+  expect(first({ repo: "https://gitlab.com/me/lib/", ref: "v1" })).toBe("https://gitlab.com/me/lib/-/blob/v1/include/a%20b.hpp#L{line}");
+  expect(first({ repo: "https://bitbucket.org/me/lib", ref: "v1" })).toBe("https://bitbucket.org/me/lib/src/v1/include/a%20b.hpp#lines-{line}");
+
+  const both = sourceLinks([...files, "../../../other/c.hpp"], site, { repo });
+  expect(Object.keys(both.urls)).toEqual(files);
+  expect(both.problem).toContain("no links to the source of ../../../other/c.hpp");
+});
+
+it("has no links without the address of a repository, or without a repository or a commit", () => {
+  const other = join(root, "other");
+  expect(sourceLinks(["c.hpp"], other, {})).toEqual({ urls: {}, problem: null });
+  expect(sourceLinks(["c.hpp"], other, { repo }).problem).toContain("not in a git repository");
+  git(other, "init", "--quiet");
+  expect(sourceLinks(["c.hpp"], other, { repo }).problem).toContain("Set `ref`");
+});
