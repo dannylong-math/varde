@@ -18,7 +18,7 @@ function everything(): Model {
       symbol({ id: "class", kind: "class", name: "A", qualifiedName: "n::A", parent: "ns",
         bases: [{ access: "public", isVirtual: false, type: code("B < T >"), target: null }] }),
       symbol({ id: "method", kind: "method", name: "m", qualifiedName: "n::A::m", parent: "class",
-        signature: code("void m ( ) const") }),
+        qualifiers: ["const"] }),
       symbol({
         id: "f", kind: "function", name: "f", qualifiedName: "n::f", parent: "ns", groups: ["g"], section: "s",
         params: [param("x", "int"), { ...param("y", "double"), default: code("1") }],
@@ -82,7 +82,7 @@ const FAULTS: [string, (target: Model) => void, string[]][] = [
     ["n::D: exists", `${F}: templateParams[0].concept`, "n::C: exists"]],
   ["another kind", (m) => { get(m, "class").kind = "struct"; }, ["n::A: kind"]],
   ["another access", (m) => { get(m, "method").access = "private"; }, ["n::A::m() const: access"]],
-  ["a lost const", (m) => { get(m, "method").signature = code("void m ( )"); }, ["n::A::m(): exists", "n::A::m() const: exists"]],
+  ["a lost const", (m) => { get(m, "method").qualifiers = []; }, ["n::A::m(): exists", "n::A::m() const: exists"]],
   ["another parameter type", (m) => { first(get(m, "f").params).type = code("long"); }, ["n::f(long, double): exists", `${F}: exists`]],
   ["another parameter name", (m) => { first(get(m, "f").params).name = "z"; }, [`${F}: params[0].name`]],
   ["another template parameter name", (m) => { first(get(m, "f").templateParams).name = "U"; }, [`${F}: templateParams[0].name`]],

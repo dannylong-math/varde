@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Block, Model } from "../../src/core/model.ts";
 import {
   CODE_MARK, FORMULA_MARK, identity, normaliseCode, normaliseCpp, normaliseFormula, normaliseLanguage, normaliseTitle, normaliseType,
-  normaliseUnit, qualifiersOf, splitArgs, toComparable,
+  normaliseUnit, splitArgs, toComparable,
   type ComparableDocs, type ComparableSymbol,
 } from "./comparable.ts";
 import { at, code, docs, group, kelvin, model, paragraph, param, section, symbol, text } from "./hand-written.ts";
@@ -47,25 +47,6 @@ describe("normalisation", () => {
   it("ignores only pairs of marks in titles", () => {
     expect(normaliseTitle("**Core** `API` of *mine*")).toBe("Core API of mine");
     expect(normaliseTitle("a*b and T* or `")).toBe("a*b and T* or `");
-  });
-
-  it.each([
-    ["T & at ( int i ) &", "at", "&"],
-    ["const T& at(int i) const && noexcept(noexcept(f() const))", "at", "const &&"],
-    ["template<class T = decltype(get(1))> requires (get(2) < 3) auto get(T) const -> int", "get", "const"],
-    ["void operator()(int) volatile", "operator()", "volatile"],
-    ["bool operator<(const A& b) const", "operator<", "const"],
-    ["explicit operator const char*() const", "operator const char*", "const"],
-    ["virtual ~A() = 0", "~A", ""],
-    ["auto f() -> const int&", "f", ""],
-    ["template<> void f<A<(1 > 0)>>(int) const", "f", "const"],
-    ["int constant()", "constant", ""],
-    ["int value", "value", ""],
-    ["int get() volatile const &&", "get", "const volatile &&"],
-    ["const int (&data(int) const)[3]", "data", "const"],
-    ["void f(int (*g)(int) const)", "f", ""],
-  ])("finds the qualifiers of %s", (signature, name, expected) => {
-    expect(qualifiersOf(signature, name)).toBe(expected);
   });
 });
 
@@ -124,7 +105,7 @@ describe("toComparable", () => {
     const parent = symbol({ id: "A", kind: "struct", name: "A" });
     const method = symbol({
       id: "at", kind: "method", name: "at", qualifiedName: "A::at", parent: "A",
-      signature: code("T & at ( int i ) const &"), params: [param("i", "std::array< int , 3 >")],
+      qualifiers: ["&", "const"], params: [param("i", "std::array< int , 3 >")],
     });
     expect(identity(only([parent, method], "at"))).toBe("A::at(std::array<int,3>) const &");
     expect(identity(only([symbol({ kind: "function", name: "f", params: [param(null, "void")] })], "f"))).toBe("f()");

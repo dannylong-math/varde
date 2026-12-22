@@ -26,8 +26,8 @@ export function symbol(parts: Partial<Symbol> & Pick<Symbol, "kind" | "name">): 
   return {
     id: parts.name, library: "main", specializationArgs: null, qualifiedName: parts.name, parent: null, access: "public",
     signature: [], templateParams: [], constraints: [], params: [], returnType: null, type: null, attributes: [],
-    bases: [], requirements: [], specializationOf: null, docs: null, location: at(1), include: null, groups: [],
-    section: null, isFriend: false, ...parts,
+    qualifiers: [], bases: [], requirements: [], specializationOf: null, docs: null, location: at(1), include: null, groups: [],
+    section: null, isFriend: false, isAnonymous: parts.name === "", ...parts,
   };
 }
 
@@ -71,7 +71,7 @@ export function smallModel(): Model {
       symbol({
         id: "get", kind: "method", name: "get", qualifiedName: "lib::Box::get", parent: "box", section: "access",
         signature: code('[[nodiscard]] const int & get ( int ‹i› , const char * = "a<b" ) const & noexcept'),
-        params: [param("i", "int"), { ...param(null, "const char *"), default: code('"a<b"') }], docs: brief("Reads the value."),
+        qualifiers: ["const", "&"], params: [param("i", "int"), { ...param(null, "const char *"), default: code('"a<b"') }], docs: brief("Reads the value."),
       }),
       symbol({
         id: "T_c", kind: "field", name: "T_c", qualifiedName: "lib::Box::T_c", parent: "box", section: "access",

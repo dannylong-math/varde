@@ -377,53 +377,8 @@ function toDocs(docs: Documentation | null): ComparableDocs | null {
 /** Joined with spaces, because the tokens may come without the white space between them. */
 const written = (tokens: Token[]): string => tokens.map((token) => token.text).join(" ");
 
-/** The position after the bracket that closes the one at `open`. */
-function afterBracket(code: string, open: number): number {
-  const pairs: Record<string, string> = { "(": ")", "[": "]", "{": "}", "<": ">" };
-  const expected: string[] = [];
-  for (let i = open; i < code.length; i += 1) {
-    const char = code.charAt(i);
-    const closing = pairs[char];
-    // `<` only counts directly inside other angle brackets; within parentheses it can be "less than".
-    if (closing && (char !== "<" || i === open || expected.at(-1) === ">")) expected.push(closing);
-    else if (char === expected.at(-1) && !(char === ">" && code.charAt(i - 1) === "-")) expected.pop();
-    if (expected.length === 0) return i + 1;
-  }
-  return code.length;
-}
-
 /** In the order in which they are compared: `volatile const` is the same as `const volatile`. */
 const QUALIFIERS = ["const", "volatile", "&", "&&"];
-
-/** `const`, `volatile`, `&` and `&&` after the parameters. The model has them only inside the signature. */
-export function qualifiersOf(signature: string, name: string): string {
-  const code = normaliseCpp(signature);
-  const target = normaliseCpp(name);
-  const nested: string[] = [];
-  let i = 0;
-  while (i < code.length) {
-    const before = code.charAt(i - 1);
-    // `virtual ~C()` has no space left before the name.
-    if (code.startsWith(target, i) && (target.startsWith("~") || !/\w/.test(before))) {
-      let after = i + target.length;
-      if (code.charAt(after) === "<") after = afterBracket(code, after);
-      if (code.charAt(after) === "(") {
-        const rest = code.slice(afterBracket(code, after));
-        const found: string[] = /^(?:const\b|volatile\b|&&?|\s)*/.exec(rest)?.[0].match(/\w+|&+/g) ?? [];
-        return QUALIFIERS.filter((qualifier) => found.includes(qualifier)).join(" ");
-      }
-    }
-    const template = /^template</.test(code.slice(i)) && !/\w/.test(before);
-    if (template) i = afterBracket(code, i + "template".length);
-    else if ("([{".includes(code.charAt(i))) {
-      const end = afterBracket(code, i);
-      if (code.charAt(i) === "(") nested.push(code.slice(i + 1, end - 1));
-      i = end;
-    } else i += 1;
-  }
-  // The name can also be inside brackets, as in `int (&f() const)[3]`.
-  return nested.map((inner) => qualifiersOf(inner, name)).find((found) => found !== "") ?? "";
-}
 
 /**
  * The symbol's name built from its parents: in full, and as `qualifiedName` must be, which is without the arguments
@@ -474,7 +429,7 @@ function toSymbol(symbol: Symbol, model: Model): ComparableSymbol {
         name: param.name ?? "", type: normaliseType(written(param.type)), default: defaultOf(param.default),
       })))
       : null,
-    qualifiers: kind === "method" || kind === "conversion" ? qualifiersOf(written(symbol.signature), symbol.name) : "",
+    qualifiers: kind === "method" || kind === "conversion" ? QUALIFIERS.filter((word) => symbol.qualifiers.includes(word)).join(" ") : "",
     templateParams: symbol.templateParams.map(({ name, introducer, isPack, default: value }) => ({
       name: name ?? "",
       default: defaultOf(value),
