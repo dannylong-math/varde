@@ -4,7 +4,7 @@
 
 namespace examples {
 
-/// Tank that is filled and emptied, but never beyond its limits.
+/// Tank for a liquid that never overflows.
 ///
 /// Not safe for use from several threads at once.
 ///

@@ -50,14 +50,43 @@ function check(model: Model): void {
   expect([...Object.values(model.symbols), ...Object.values(model.groups)].some(({ docs }) => docs !== null)).toBe(true);
 }
 
-it("notices a unit in the wrong place", () => {
+/** Reads a header from a string. */
+function withHeader<T>(text: string, use: (model: Model) => T): T {
   const root = mkdtempSync(join(tmpdir(), "varde-skill-"));
   try {
-    writeFileSync(join(root, "a.hpp"), "/// Goes.\n/// @param x Fractions [-]. Held constant.\nvoid go(double x);\n");
-    expect(lostUnits(modelOf("a.hpp", root))).toEqual(["[-]"]);
+    writeFileSync(join(root, "block.hpp"), text);
+    return use(modelOf("block.hpp", root));
   } finally {
     rmSync(root, { recursive: true });
   }
+}
+
+it("notices a unit in the wrong place", () => {
+  expect(withHeader("/// Goes.\n/// @param x Fractions [-]. Held constant.\nvoid go(double x);\n", lostUnits)).toEqual(["[-]"]);
+});
+
+describe("what the text says about surprising behaviour", () => {
+  const rulesOf = (text: string): string[] => withHeader(text, ({ problems }) => problems.map(({ rule }) => rule));
+
+  it("is true for units of variables: they end the first paragraph", () => {
+    expect(withHeader("/// Size.\n///\n/// More [m].\nextern int a;\n/// Size [m].\n///\n/// More.\nextern int b;\n", lostUnits)).toEqual(["[m]"]);
+  });
+
+  it("is true for the mistakes in units that the linter doesn't see", () => {
+    expect(rulesOf("/// Size [m3].\nextern int a;\n/// Size [per K].\nextern int b;\n/// Size [none].\nextern int c;\n/// Size [ppm].\nextern int d;\n")).toEqual([]);
+  });
+
+  it("is true for @copydoc of a name with overloads", () => {
+    const overloads = "/// A.\nvoid f(int);\n/// B.\nvoid f(char);\n";
+    expect(rulesOf(`${overloads}/// @copydoc f\nvoid g();\n`)).toEqual(["unresolved-link"]);
+    expect(rulesOf(`${overloads}/// @copydoc f(int)\nvoid g();\n`)).toEqual([]);
+  });
+
+  it("is true for groups in an @name block: a topic is fine, a family is not", () => {
+    const block = (group: string) => `/// @defgroup topic T\n/// @defgroup family F\n/// @ingroup topic\n\n/// @name N\n/// @{\n\n/// A.\n/// @ingroup ${group}\nvoid f();\n/// @}\n`;
+    expect(rulesOf(block("topic"))).toEqual([]);
+    expect(rulesOf(block("family"))).toEqual(["family-conflict"]);
+  });
 });
 
 describe("the examples", () => {
@@ -80,13 +109,7 @@ describe("the code in the text", () => {
   });
 
   it.each(blocks.filter(({ info }) => info === "cpp"))("$name passes the linter", ({ text }) => {
-    const root = mkdtempSync(join(tmpdir(), "varde-skill-"));
-    try {
-      writeFileSync(join(root, "block.hpp"), text);
-      check(modelOf("block.hpp", root));
-    } finally {
-      rmSync(root, { recursive: true });
-    }
+    withHeader(text, check);
   });
 
   it("shows the example file as it is", () => {

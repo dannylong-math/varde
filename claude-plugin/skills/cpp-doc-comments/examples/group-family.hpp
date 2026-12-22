@@ -16,7 +16,9 @@ namespace examples {
 /// @ingroup momentum
 double momentum(double m, double v);
 
-/// Volume of a ball. Stands in between, and is not part of the family.
+// Not in the family, although it stands in between.
+
+/// Volume of a ball.
 /// @param r Radius [m].
 /// @return Volume [m^3].
 /// @ingroup mechanics

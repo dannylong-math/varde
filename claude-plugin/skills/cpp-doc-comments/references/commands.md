@@ -1,7 +1,8 @@
 # Commands
 
 A command starts with `@` or `\`, except formulas, which are best written with `\`. varde knows only the commands below.
-Anything else is shown as written and reported as `unknown-command`. `@@` gives a plain `@`.
+Anything else is shown as written and reported as `unknown-command`, also Doxygen's other names for them: write
+`@return`, `@throws` and `@see`, not `@returns`, `@exception` and `@sa`. `@@` gives a plain `@`.
 
 Comments are `///`, `//!`, `/** */` or `/*! */` before a declaration, or `///<` and `/**< */` after it. Ordinary comments such as
 `// NOLINT` may stand in between.
@@ -13,11 +14,13 @@ Comments are `///`, `//!`, `/** */` or `/*! */` before a declaration, or `///<` 
 | `@param name text` | Also `@param[in]`, `@param[out]`, `@param[in,out]`, and `@param a, b text` for two at once |
 | `@tparam name text` | A template parameter |
 | `@return text` | The result |
-| `@retval value text` | One particular result, such as an error code |
+| `@retval value text` | One particular result, such as an error code. Without unit |
+| `\f$ \f$`, `\f[ \f]`, `\f{align}{ \f}` | Formulas: in a sentence, on their own, and in a LaTeX environment |
 | `@throws Type text` | One for each type |
 | `@pre`, `@post`, `@invariant` | Conditions, one for each |
 | `@note`, `@warning`, `@attention`, `@remark` | Boxes that stand out, so use few |
-| `@deprecated`, `@since`, `@todo`, `@see` | As the names say. `@todo` is published |
+| `@deprecated`, `@since`, `@todo` | As the names say. `@todo` is published |
+| `@see name` | Must lead to a symbol, like `@ref`. Web addresses and other text go in the text itself |
 | `@par Title` | A paragraph with a title; the text starts on the next line |
 | `@ref name "text"` | A link to a symbol, group or anchor that must exist |
 | `@anchor name` | A place that `@ref` can lead to |
@@ -25,7 +28,7 @@ Comments are `///`, `//!`, `/** */` or `/*! */` before a declaration, or `///<` 
 | `@code`, `@endcode` | A block of code. `@code{.py}` for another language |
 | `@verbatim`, `@endverbatim` | Text without any formatting |
 | `@snippet file tag` | Tested code from an example file: see `site.md` |
-| `@copydoc name`, `@copybrief name`, `@copydetails name` | Text of another symbol. An own `@param` wins from a copied one |
+| `@copydoc name`, `@copybrief name`, `@copydetails name` | Text of another symbol. An own `@param` wins from a copied one. Give the types when the name has overloads: `@copydoc f(int)` |
 | `@internal` | Hides the rest of the comment, and the symbol too when nothing comes before it |
 | `@defgroup`, `@addtogroup`, `@ingroup`, `@name`, `@{`, `@}` | Groups and families: see `site.md` |
 | `@file`, `@namespace name` | What the comment is about, when it is not the next declaration |
