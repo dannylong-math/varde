@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { docs, model, symbol } from "../../../test/doxygen/hand-written.ts";
 import type { Block, Documentation, Model } from "../model.ts";
-import { extractSnippet, fillSnippets } from "./snippets.ts";
+import { findSnippet, fillSnippets } from "./snippets.ts";
 
-describe("extractSnippet", () => {
+describe("findSnippet", () => {
   it.each([
     ["a\n//! [x]\n  b\n    c\n//! [x]\nd\n", "x", "b\n  c"],
     ["//! [x]\r\nb\r\n//! [x]\r\n", "[x]", "b"],
@@ -14,12 +14,23 @@ describe("extractSnippet", () => {
     ["//! [x]\na\n//! [x]\nb\n", null, "a\nb"],
     ["int a[3];\n", null, "int a[3];"],
   ])("takes the region out of %j", (text, tag, expected) => {
-    expect(extractSnippet(text, tag)).toBe(expected);
+    expect(findSnippet(text, tag)?.text).toBe(expected);
+  });
+
+  it.each([
+    ["a\n//! [x]\nb\n//! [x]\n", "x", 3, 2],
+    // Empty lines and other marks before the first line are not shown.
+    ["//! [x]\n\n  //! [y]\n\n  b\n  //! [y]\n  c\n//! [x]\n", "x", 5, 2],
+    ["//! [x]\n\n  //! [y]\n\n  b\n  //! [y]\n  c\n//! [x]\n", "y", 5, 2],
+    ["\r\n\r\na\r\n", null, 3, 0],
+    ["//! [x]\na\n//! [x]\n//! [x]\nb\n//! [x]\n", "x", 2, 4],
+  ])("knows where the region of %j with the tag %s starts, and how many marks there are", (text, tag, line, marks) => {
+    expect(findSnippet(text, tag)).toMatchObject({ line, marks });
   });
 
   it("needs both marks", () => {
-    expect(extractSnippet("a\n", "x")).toBeNull();
-    expect(extractSnippet("//! [x]\na\n", "x")).toBeNull();
+    expect(findSnippet("a\n", "x")).toBeNull();
+    expect(findSnippet("//! [x]\na\n", "x")).toBeNull();
   });
 });
 
@@ -33,7 +44,7 @@ describe("fillSnippets", () => {
 
   it("fills in every place, and leaves other blocks alone", () => {
     const rule: Block = { type: "rule" };
-    const { symbols, problems } = fillSnippets(withDocs(docs({ body: [snippet("a.cpp"), rule] })), read);
+    const { symbols, problems } = fillSnippets(withDocs(docs({ body: [snippet("a.cpp"), rule] })), read, new Map());
     const filled = [{ ...snippet("a.cpp"), text: "one();" }, rule];
     expect(symbols["C"]?.docs?.body).toEqual(filled);
     expect(symbols["C"]?.requirements.map((item) => item.docs?.body)).toEqual([filled, undefined]);
@@ -41,7 +52,7 @@ describe("fillSnippets", () => {
   });
 
   it("reports what is missing, once for each comment", () => {
-    const { problems } = fillSnippets(withDocs(docs({ body: [snippet("a.cpp", "y"), snippet("b.cpp")] })), read);
+    const { problems } = fillSnippets(withDocs(docs({ body: [snippet("a.cpp", "y"), snippet("b.cpp")] })), read, new Map());
     expect(problems.map(({ rule, message, suggestion }) => [rule, message, suggestion])).toEqual([
       ["missing-snippet", "a.cpp has no region [y]", "Mark the region with two lines //! [tag]"],
       ["missing-snippet", "There is no example file b.cpp", "Correct the name, or add its folder to `examples`"],
@@ -50,10 +61,9 @@ describe("fillSnippets", () => {
 
   it("reports where the command stands, in the order of the headers", () => {
     const header = "\n/// A. @snippet a.cpp z\n/// \\snippet  a.cpp  [y (1)]\n/// @snippet b.cpp\n/// @snippet b.cppx\n";
-    const readBoth = (file: string): string | null => (file === "a.hpp" ? header : read(file));
     const range = { file: "a.hpp", start: 1, end: header.length, line: 2, column: 1, endLine: 5 };
     const written = withDocs(docs({ range, body: [snippet("a.cpp", "[y (1)]"), snippet("b.cpp", null), snippet("copied.cpp")] }));
-    const { problems } = fillSnippets({ ...written, files: { "a.hpp": { path: "a.hpp", docs: null } } }, readBoth);
+    const { problems } = fillSnippets({ ...written, files: { "a.hpp": { path: "a.hpp", include: null, docs: null } } }, read, new Map([["a.hpp", header]]));
     expect(problems.map(({ message, line, column }) => [message, line, column])).toEqual([
       ["There is no example file copied.cpp", 2, 1], ["a.cpp has no region [[y (1)]]", 3, 5], ["There is no example file b.cpp", 4, 5],
     ]);

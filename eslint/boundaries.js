@@ -22,7 +22,9 @@ const ALLOWED = {
   clang: { folders: ["core"], packages: ["node", "koffi"] },
   // Reads a project from disk into a model: `clang`, then `core`.
   load: { folders: ["core", "clang"], packages: ["node"] },
-  astro: { folders: ["core", "clang", "load"], packages: ["node", "astro"] },
+  // `virtual:varde/…` are the modules that its own Vite plugin makes, and `astro:content` is Astro's.
+  // `satteri` is for the types of its plugins. The code that runs it is in `core`.
+  astro: { folders: ["core", "clang", "load"], packages: ["node", "astro", "satteri", "katex", "shiki", "virtual:varde", "astro:content"] },
   // The only code that knows Starlight.
   starlight: { folders: ["core", "astro"], packages: ["node", "astro", "@astrojs/starlight"] },
   cli: { folders: ["core", "clang", "load"], packages: ["node"] },

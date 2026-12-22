@@ -442,7 +442,7 @@ export function trimCode(text: string): string {
 }
 
 /** The language of a file by its name, for highlighting. */
-function languageOf(file: string): string {
+export function languageOf(file: string): string {
   const extension = /\.(\w+)$/.exec(file)?.[1] ?? "";
   return /^(?:h|hh|hpp|hxx|c|cc|cpp|cxx|ipp|tpp|inl)$/i.test(extension) ? "cpp" : extension;
 }

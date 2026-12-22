@@ -14,6 +14,11 @@ concept Measure = std::floating_point<T>;
 ///
 /// The number of fruits grows with the square of the height: \f$n = 12 h^2\f$.
 ///
+/// @code{.cpp}
+/// const orchard::Tree tree{3.5};
+/// const double fruits = tree.fruits();
+/// @endcode
+///
 /// @tparam T Number type.
 template <Measure T>
 class Tree {

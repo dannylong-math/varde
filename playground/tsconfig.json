@@ -3,5 +3,5 @@
   // Check against the source of varde instead of a possibly outdated `dist`.
   "compilerOptions": { "customConditions": ["varde-source"], "types": ["node"] },
   "include": [".astro/types.d.ts", "**/*"],
-  "exclude": ["dist"]
+  "exclude": ["dist", "dist-demo"]
 }

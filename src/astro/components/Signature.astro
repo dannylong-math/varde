@@ -1,0 +1,24 @@
+---
+import "./varde.css";
+import type { Symbol } from "../../core/model.ts";
+import { layoutSignature } from "../signature.ts";
+import type { Line } from "../signature.ts";
+import type { Site } from "../site.ts";
+import Tokens from "./Tokens.astro";
+
+interface Props {
+  site: Site;
+  symbol: Symbol;
+}
+const { site, symbol } = Astro.props;
+
+// A row starts a new line on every screen; its parts do so only on a narrow one.
+const rows: Line[][] = [];
+for (const line of layoutSignature(symbol.signature, symbol.id, symbol.constraints)) {
+  const last = rows.at(-1);
+  if (line.break === "always" || !last) rows.push([line]);
+  else last.push(line);
+}
+---
+
+<pre class="varde-signature"><code>{rows.map((parts) => <span class="varde-row" data-indent={parts[0]?.indent}>{parts.map((part) => <span class="varde-part" data-indent={part.indent}><Tokens site={site} tokens={part.tokens} self={symbol.id} /></span>)}</span>)}</code></pre>

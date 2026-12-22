@@ -19,6 +19,7 @@ import type { SourceRange } from "../raw.ts";
 import type { Part } from "./attach.ts";
 import { type Entity, isCallable, isMeasured, type Names, squeeze, textOf } from "./entities.ts";
 import type { Lookup, Place } from "./lookup.ts";
+import { MISSES, suggestName } from "./misses.ts";
 import { isLineOf, type SourceText } from "./source.ts";
 import { changeDocs } from "./tree.ts";
 
@@ -245,7 +246,7 @@ export class Documents {
   /** For `@ref` and `@see`, which must lead somewhere. */
   #explicit(query: string, children: Inline[], range: SourceRange, subject: Subject): Inline {
     const link = (ref: Omit<SymbolRef, "query">, content = children): Inline => ({ type: "symbol", ref: { query, ...ref }, children: content });
-    const { lookup, labels, sources } = this.#context;
+    const { entities, isVisible, lookup, labels, sources } = this.#context;
     const resolution = lookup.resolve(query, subject.place);
     const named = labels.get(query) ?? [];
     if (resolution.kind === "found" && named.length === 0) {
@@ -262,23 +263,10 @@ export class Documents {
     if (this.#isShown(subject.entity) && !/^(::)?std::/.test(query)) {
       const position = (sources.get(range.file) as SourceText).find(range, query, /[@\\](?:ref|see|sa)\b/);
       const names = resolution.kind === "ambiguous" ? `: ${resolution.names.join(", ")}` : "";
-      const messages = {
-        none: `${query} matches nothing`, parameter: `${query} is a parameter, and those are not linked`,
-        hidden: `${query} is hidden, so nothing can link to it`,
-      };
-      const message = isAmbiguous || !(resolution.kind in messages) ? `${query} means several things${names}` : messages[resolution.kind as keyof typeof messages];
-      this.#problem("unresolved-link", message, this.#suggest(query), range.file, position);
+      const message = isAmbiguous || resolution.kind === "found" ? `${query} means several things${names}` : `${query} ${MISSES[resolution.kind]}`;
+      this.#problem("unresolved-link", message, suggestName(query, [...entities.values()].filter(isVisible)), range.file, position);
     }
     return link({ target: null, status: isAmbiguous ? "ambiguous" : "unresolved" });
-  }
-
-  #suggest(query: string): string {
-    const [last] = /[\p{L}_][\p{L}\p{N}_]*(?=\W*(?:\(.*)?$)/su.exec(query) ?? [];
-    const { entities, isVisible } = this.#context;
-    const similar = [...entities.values()].filter((entity) => entity.main.name === last && isVisible(entity));
-    const names = [...new Set(similar.map(({ main }) => main.qualifiedName))].filter((name) => name !== query).slice(0, 3);
-    if (names.length > 0) return `Write the full name, such as ${names.join(" or ")}`;
-    return "Correct the name, or put it in backticks if it needs no link";
   }
 }
 

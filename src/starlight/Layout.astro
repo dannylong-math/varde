@@ -1,0 +1,14 @@
+---
+/** Starlight's page around an API page, with its functions in the contents list. */
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import type { LayoutProps } from "../astro/layout.ts";
+
+type Props = LayoutProps;
+const { title, isName, headings } = Astro.props;
+// For PageTitle.astro, which gets no properties from Starlight.
+if (isName) Astro.locals.vardeName = title;
+---
+
+<StarlightPage frontmatter={{ title, prev: false, next: false }} headings={headings}>
+  <slot />
+</StarlightPage>

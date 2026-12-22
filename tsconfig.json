@@ -4,6 +4,8 @@
     "target": "ES2024",
     "lib": ["ES2024"],
     "module": "NodeNext",
+    // The demo pages import varde by name. Check them against the source, not a possibly outdated `dist`.
+    "customConditions": ["varde-source"],
     "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
@@ -23,5 +25,7 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "test", "scripts", "eslint", "claude-plugin", "*.ts", "*.js"]
+  "include": ["src", "test", "scripts", "eslint", "claude-plugin", "*.ts", "*.js"],
+  // Built sites, and what only Astro can check.
+  "exclude": ["node_modules", "dist", "test/site/tmp", "test/fugacity/dist", "test/fugacity/.astro", "test/fugacity/node_modules", "test/fugacity/src"]
 }

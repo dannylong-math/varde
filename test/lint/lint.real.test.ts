@@ -8,8 +8,8 @@ import { loadModel } from "../../src/load/load.ts";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 
-/** Line, column and message, in order. */
-const BAD: Record<Exclude<RuleName, "invariant">, [number, number, string][]> = {
+/** Line, column and message, in order. No header can cause `invariant`, and the last two are about the site. */
+const BAD: Record<Exclude<RuleName, "invariant" | "low-contrast" | "missing-source">, [number, number, string][]> = {
   "unresolved-link": [[4, 23, "nowhere matches nothing"], [8, 5, "There is no group missing"]],
   "param-mismatch": [
     [5, 12, "f::heat has no parameter temprature"],

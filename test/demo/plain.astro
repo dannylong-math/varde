@@ -1,0 +1,46 @@
+---
+// Development only: the same pages without Starlight, to see that the components don't need it.
+import { ApiPage, Name } from "varde/components";
+import type { Page } from "../../src/core/model.ts";
+import { paths, site } from "./site.ts";
+
+export const getStaticPaths = () => paths;
+interface Props {
+  page: Page;
+}
+const { page } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <link rel="icon" href="data:," />
+    <title>{page.title}</title>
+  </head>
+  <body>
+    <main>
+      <h1><Name name={page.title} isTitle /></h1>
+      <ApiPage site={site} page={page} />
+    </main>
+  </body>
+</html>
+<style>
+  body {
+    margin: 0;
+    background: var(--varde-color-background);
+    color: var(--varde-color-strong);
+    font-family: var(--varde-font-headings);
+  }
+  main {
+    max-width: var(--varde-width);
+    margin: 0 auto;
+    padding: 2rem 1rem;
+  }
+  h1 {
+    font-size: 2.125rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+</style>

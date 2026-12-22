@@ -3,6 +3,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type CommentEntry, parseComment, type ParsedComment } from "./parse.ts";
 import { type DocComment, positionAt, scanComments } from "./scan.ts";
+import { processorTime } from "../../../test/support/time.ts";
 
 /** Pieces that mean something to the parser or to Markdown. */
 const piece = fc.oneof(
@@ -142,13 +143,11 @@ describe("any comment", () => {
       "@internal ", "@param x a\n\n    b\n", "@param x [a]\n\n[a]: b\n", "@c a/", "$a\\{ ", "$\\{$ ", "$", "$a \\b$", "@throws ", "@code\n",
     ];
     for (const part of parts) {
-      const start = process.cpuUsage();
-      expect(parse(`/*! ${part.repeat(30_000)} */`)).toHaveLength(1);
-      const { user, system } = process.cpuUsage(start);
-      // Time of the processor, because other tests run too. The slowest part needs 2 s, or 6 s on a slow computer that measures coverage.
-      expect((user + system) / 1e6, part).toBeLessThan(20);
+      expect(processorTime(() => {
+        expect(parse(`/*! ${part.repeat(30_000)} */`)).toHaveLength(1);
+      }), part).toBeLessThan(15_000);
     }
-  }, 120_000);
+  }, 600_000);
 
   it("copes with very many blocks", () => {
     expect(parse(`/*! a\n${"```\na\n```\n".repeat(200_000)} */`)).toMatchObject([{ problems: [] }]);

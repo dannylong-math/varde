@@ -119,6 +119,7 @@ The prototype also showed where libclang isn't enough by itself:
 | A Starlight plugin can add API routes, fill them from a content loader, and have them included in the search index. | The architecture in section 6 works |
 | Editing a header updated an existing page in about 0.8 s, and new symbols got a page without a restart. This was measured with Doxygen as the parser. | Live preview is feasible; measure again with libclang |
 | Astro 7 [renders Markdown with Sätteri by default](https://docs.astro.build/en/guides/upgrade-to/v7/), not remark/rehype. A small Sätteri plugin resolved `cpp:` links in both `.md` and `.mdx`. | Write a Sätteri plugin, not a remark plugin |
+| Astro keeps the HTML of `.md` guides until the guide itself changes, also between builds. Links that are resolved while Markdown is read would go on leading to where a symbol used to be, and a mistake would be reported only once. | The plugin only marks names. A middleware resolves them each time that a page is made |
 | Links written as `/api/...` break when the site is served from a subfolder, as on GitHub Pages. | Every generated link goes through one function that adds `base` |
 
 ### 4.6 Not yet tested
@@ -137,13 +138,11 @@ Each is assigned to a checkpoint in section 13.
 // astro.config.mjs
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
-import { satteri } from "@astrojs/markdown-satteri";
-import { cppDocs, cppLinks } from "varde/starlight";
+import { cppDocs } from "varde/starlight";
 
 export default defineConfig({
   site: "https://dannylong-math.github.io",
   base: "/fugacity",
-  markdown: { processor: satteri({ mdastPlugins: [cppLinks()] }) },
   integrations: [
     starlight({
       title: "Fugacity",
@@ -159,6 +158,7 @@ export default defineConfig({
           },
           route: "/api",
           repo: "https://github.com/dannylong-math/fugacity",
+          ref: "v1.2.0",                    // default: the commit that is checked out
           include: {
             undocumented: false,            // default is true; off to match the current site
             protected: true,                // default
@@ -167,7 +167,7 @@ export default defineConfig({
           },
           families: { names: true, groups: "auto" },
           units: { enabled: true, extraSymbols: [] },
-          math: { macros: {} },
+          math: { macros: {}, guides: true }, // guides: also formulas on hand-written pages
           examples: [],                   // folders in which @snippet looks for files
           lint: { undocumented: false },  // default; true reports public symbols without documentation
           theme: { preset: "article" },
@@ -179,11 +179,29 @@ export default defineConfig({
 });
 ```
 
+The pages also need a content collection, which Astro lets only the site itself define:
+
+```ts
+// src/content.config.ts
+import { defineCollection } from "astro:content";
+import { cppLoader } from "varde/loader";
+
+export const collections = {
+  // the site's own collections, and:
+  cpp: defineCollection({ loader: cppLoader() }),
+};
+```
+
+- Links to the source are made for headers that git has, in the repository that the site is in. Generated headers and those of a submodule get none, and are listed.
+- Without Starlight, `varde(options)` from `varde/astro` in `integrations` makes the same pages. `varde(options, { layout: "src/layouts/Api.astro" })` puts them in the site's own layout.
+- An error always stops a build: the result can't be trusted. A warning does so in strict mode: in CI by default, always or never. Using declarations, low contrast and missing links to the source are only listed. A broken rule of section 11.4 is an error, and a mistake in this tool.
+- In Starlight's sidebar, the API comes last, or where the site's own sidebar has a link to `route`. Topics come first, then the rest by namespace.
 - All options are validated at startup, and an unknown option is an error.
 - **`compile` is new compared with Doxygen.** Clang needs the same include paths and defines as your compiler. Instead of listing them, you can point to CMake's `compile_commands.json`.
 - Only the listed namespaces are documented, so standard library, Enzyme and third-party names stay out. `"::"` stands for the global namespace, and so for everything. Macros are in no namespace: one is shown when a documentation comment is about it.
 - libclang is found automatically from your Clang installation. The `libclang` option or an environment variable overrides that.
-- The `cppLinks()` line is explicit because Astro allows only one Markdown processor. Checkpoint 5 tests whether the plugin can add it safely by itself.
+- `cppDocs()` adds its Markdown plugin for guides by itself: Astro lets integrations change the settings of its Markdown processor, and Starlight does the same. A site that wants another order adds it by hand, `markdown: { processor: satteri({ mdastPlugins: [cppLinks()] }) }`, and it is then not added twice. With a processor other than Sätteri, only links with `cpp:` work.
+- Without Starlight, `varde(options, { guides: { collection, path } })` says which collection has the guides, for the backlinks.
 
 Command line, for use outside a site build:
 
@@ -392,6 +410,7 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 - An unknown command is shown as written, and reported with its file and line. In CI this is an error. New commands are added when a real project needs them.
 - When a symbol is declared more than once, all its comments count, in order of precedence: those inside its class or namespace first, then friends and definitions outside it. The first brief description stays the brief, later ones become paragraphs, and the first description of a parameter counts.
 - `@internal` hides the rest of its comment, and the symbol too when nothing comes before it, whatever its other comments say. With a template, its specialisations and deduction guides are hidden too. A namespace stays when another comment documents it.
+- A comment that opens a file is about the file, also without `@file`, when an `#include` or another documentation comment stands between it and the first declaration. It stays with the declaration when it has something that only a declaration can have, such as `@param` or `@ingroup`; when the other comment only adds to it, as one with nothing but `@return` or `@ingroup` does; and when only a `//` line without an empty line separates the two.
 - Comments attach to the next declaration, skipping ordinary `//` lines such as `// NOLINT`. Trailing `///<` attaches to the declaration before it. A comment before the include guard belongs to what follows the guard, as in Doxygen.
 
 ## 8. Hand-written pages
@@ -404,8 +423,13 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 | Example code | `<CppSnippet file="examples/tutorial.cpp" tag="state" />` | Missing file or tag: error |
 
 - Example files mark regions with Doxygen's own `//! [tag]` comments, so the same region also works with `@snippet` in a header comment.
+- A name in backticks is a guess. It becomes a link only if it is a full name with `::`, also of a call such as `f::area(x)`. The warning is only for a name whose beginning is a visible namespace or class; hidden names, `std::`, members that an alias or a base class from another library may have, and anything that is no name are left alone.
+- `cpp:` links and embedded names are looked up as in a comment outside any namespace (7.1). `f(void)` is the overload without parameters, because `f()` means the function whatever its parameters are. MDX has no `<…>` around addresses, so a name with spaces is written there as `<a href="cpp:f(int, double)">`.
+- `<CppSymbol>` shows all overloads unless the name has parameter types or `overload={2}` chooses one, in the order of the API page. `show` takes `signature`, `summary`, `description`, `params`, `returns`, `conditions`, `throws` and `source`. A part that the comment doesn't have is a warning, and an unknown one an error.
+- `<CppSnippet>` shows only files of the project and of the folders in `examples`, and `@snippet` too. It reads them during a build, so it can't be on a page that a server makes. It links its first line to the source. A mark that occurs more than twice is a warning: only the first two count.
+- Formulas in guides, `$x$` and `$$` around a block, use the same KaTeX and macros as the API pages. `$5 or $10` stays money: a formula doesn't end before a digit, nor after a space unless it starts with one, nor inside of code. What comes after a price is read as if the price were not there. A heading's address and its entry in the contents list have the TeX of its formulas.
 - The tool only extracts example code. Compiling and running it is a job for your CMake tests, so the examples shown are the examples tested.
-- **Backlinks:** each API page lists the guides that link to it or embed it. They are collected by scanning guide source files before pages render, using the same name resolver.
+- **Backlinks:** each API page lists the guides that link to it or embed it. They are collected by scanning guide source files before pages render, using the same name resolver. Links in code blocks, drafts and pages that are not built do not count, and a translated guide is listed once.
 
 These features fix a real gap: Fugacity's guides have 17 lines whose class links all go to `/api/` instead of the class.
 
@@ -532,6 +556,8 @@ Checked on every build, not only in tests:
 - The number of formulas rendered equals the number in the visible comments.
 - Every word of every visible comment appears in the final HTML. Units and formulas are compared separately, because their form changes.
 - Every internal link and anchor in the final HTML exists, both at `/` and under a subfolder.
+- So does every link that is written in a guide, except to addresses outside `base`, redirects and pages that a server makes. An address that only lacks `base` is reported, but not `/` itself. What a layout or a component adds is not checked.
+- Each guide that mentions a symbol is listed on its page.
 
 ### 11.5 Randomised tests
 

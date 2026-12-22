@@ -1,0 +1,38 @@
+/* What the Markdown plugin puts into guides. This is on every page, so everything else is in `varde.css`. */
+@layer starlight, varde;
+
+@layer varde {
+  .varde-scroll {
+    overflow: auto hidden;
+    scrollbar-width: thin;
+    scrollbar-color: var(--varde-color-boundary) transparent;
+  }
+
+  /* There is more to the right. The script takes the mark away at the end. */
+  .varde-scroll[data-more] {
+    mask-image: linear-gradient(to left, transparent, currentColor 3rem);
+  }
+
+  .varde-scroll[data-more]:focus-visible {
+    mask-image: none;
+  }
+
+  /* KaTeX puts its own margin around formulas, and a scroll bar would cut off tall ones. */
+  .varde-equation {
+    display: block;
+    padding-block: 0.35rem;
+    text-align: center;
+  }
+
+  .varde-equation .katex-display {
+    margin: 0;
+  }
+
+  .varde-invalid {
+    color: var(--varde-color-warning);
+  }
+
+  .katex {
+    font-size: 1.05em;
+  }
+}

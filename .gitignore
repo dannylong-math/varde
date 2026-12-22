@@ -1,8 +1,13 @@
 node_modules/
 dist/
+dist-demo/
 .cache
 .astro/
 coverage/
 test-results/
 playwright-report/
 *.tsbuildinfo
+test/site/tmp/
+# Made from Fugacity by scripts/build-fugacity.js.
+test/fugacity/src/content/docs/guides/
+test/fugacity/examples/

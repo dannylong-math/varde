@@ -1,0 +1,15 @@
+---
+// Development only: the pages of `test/model` in Starlight.
+import { VardePage } from "varde/starlight/components";
+import type { Page } from "../../src/core/model.ts";
+import { paths, site } from "./site.ts";
+
+export const getStaticPaths = () => paths;
+interface Props {
+  page: Page;
+}
+const { page } = Astro.props;
+const backlinks = page.path === "fugacity/PengRobinson" ? [{ title: "Writing on a page", url: "/dev/guide/" }] : [];
+---
+
+<VardePage site={site} page={page} backlinks={backlinks} />

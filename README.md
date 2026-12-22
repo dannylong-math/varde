@@ -4,8 +4,8 @@ varde reads C++ headers and their documentation comments with Clang, and turns t
 [Astro](https://astro.build) website. API reference and hand-written guides then share one build, one search and
 one theme. Comments keep Doxygen's syntax, but Doxygen itself is not needed.
 
-**Status: early development.** There are no API pages yet. What works is reading headers and comments, the options,
-`varde doctor`, `varde lint`, `varde dump`, the Claude Code plugin, and a demo site without API pages. [SPEC.md](SPEC.md) has the plan; section 13 lists the
+**Status: early development.** The API pages work, with and without Starlight, including the sidebar and search,
+and so do links from hand-written pages to the API. `varde lint` and the Claude Code plugin check and help write comments. Live preview is still to come. [SPEC.md](SPEC.md) has the plan; section 13 lists the
 checkpoints. varde is not on npm.
 
 ## Setup
@@ -34,13 +34,44 @@ The tests against real programs also need Doxygen 1.18.0 ([SPEC.md, section 12.2
 | `bun run fugacity` | Fetch the pinned commit of Fugacity that the tests read |
 | `bun run test:real` | Tests with real libclang, Doxygen and Fugacity |
 | `bun run test:coverage` | Both of the above, with the coverage rule |
-| `bun run test:browser` | Build the demo site and test it with Playwright |
-| `bun run test:package` | Install the packed package in an empty project, and use it there |
+| `bun run fugacity:build` | Build Fugacity's documentation in `test/fugacity/dist` |
+| `bun run test:browser` | Build the demo sites and Fugacity's, and test them with Playwright |
+| `bun run test:faults` | Put known faults into a copy of the code, and check that the tests notice |
+| `bun run test:package` | Install the packed package in empty projects, with and without Starlight, and build sites there |
 | `bun run build` | Compile `src` to `dist` |
 | `bun run playground:dev` | Demo site, using `src` directly |
+| `bun run demo` | Demo of the API pages with a made-up model, for work on the design |
 | `bun run playground:build` | Demo site, using `dist` as an installed package would |
 
 Use `bun run test`, never `bun test`, which starts Bun's own test runner.
+
+## In a website
+
+`astro.config.mjs` gets the plugin, `cppDocs(options)` from `varde/starlight` or without Starlight `varde(options)`
+from `varde/astro`. `src/content.config.ts` gets the collection `cpp: defineCollection({ loader: cppLoader() })`,
+with `cppLoader` from `varde/loader`. The [demo site](playground) has both.
+
+## In hand-written pages
+
+Guides in Markdown and MDX can use what the headers say. [This one](playground/src/content/docs/harvest.mdx) has an
+example of everything.
+
+| Write | To get |
+| --- | --- |
+| `` `orchard::Tree` `` | A link, if this is the full name of something |
+| `[a tree](cpp:orchard::Tree)` | A link with your own text |
+| `[one tree](<cpp:orchard::fruit_mass(const Tree<T>&, T)>)` | A link to one of several overloads. `f(void)` is the one without parameters, and `f()` means all. In MDX, which has no `<…>` around addresses: `<a href="cpp:orchard::fruit_mass(const Tree<T>&, T)">one tree</a>` |
+| `$h^2$`, or `$$` around a block | A formula, with the macros of `math.macros` |
+| `<CppSymbol name="orchard::fruit_mass" overload={2} show={["signature", "params"]} />` | That part of the API page. Without `overload`, all overloads; without `show`, everything |
+| `<CppSnippet file="examples/harvest.cpp" tag="plant" />` | The lines of that file between two lines `//! [plant]`. Without `tag`, the whole file |
+
+- The components are for `.mdx`: `import { CppSnippet, CppSymbol } from "varde/components";`.
+- `show` takes `signature`, `summary`, `description`, `params`, `returns`, `conditions`, `throws` and `source`.
+- Files are looked for in the project's folder, and then in those of the option `examples`.
+- Each API page lists the guides that mention it. Without Starlight, `varde(options, { guides: { collection: "guides", path: "guides" } })` says where they are, and a page with formulas needs `import "virtual:varde/theme"`.
+- A name, file or part that doesn't exist is reported with its line in the guide, and so are links between guides that lead nowhere. For a name in backticks that is right all the same, write `<code>orchard::Gone</code>`.
+- `math: { guides: false }` leaves formulas in guides to the site.
+- varde adds its Markdown plugin itself. To choose its place among others, put `cppLinks()` from `varde/starlight` or `varde/astro` into `mdastPlugins` of `satteri()`. With another Markdown processor only `cpp:` links work.
 
 ## Options
 

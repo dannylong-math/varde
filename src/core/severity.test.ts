@@ -15,3 +15,7 @@ it("never fails on a using declaration, but does on an unknown kind of declarati
   expect(isFailure({ rule: "unhandled-declaration", severity: "warning" }, true)).toBe(false);
   expect(isFailure({ rule: "unhandled-declaration", severity: "error" }, false)).toBe(true);
 });
+
+it("never fails on what is about the site and not about a header", () => {
+  for (const rule of ["low-contrast", "missing-source"] as const) expect(isFailure({ rule, severity: "warning" }, true)).toBe(false);
+});

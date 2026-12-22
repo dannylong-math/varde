@@ -5,7 +5,7 @@ import { formatReport, report } from "./lint.ts";
 const problem = (changes: Partial<Problem>): Problem => ({
   rule: "unit-suspect", severity: "warning", message: "Odd", suggestion: "Do this", file: "../include/a.hpp", line: 3, column: 5, ...changes,
 });
-const docs = { path: "", docs: null };
+const docs = { path: "", include: null, docs: null };
 const model = {
   files: { "../include/a.hpp": docs, "../include/b.hpp": docs },
   problems: [

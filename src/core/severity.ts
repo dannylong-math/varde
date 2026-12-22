@@ -7,8 +7,8 @@
 import type { Problem, RuleName } from "./model.ts";
 import type { ResolvedOptions } from "./options.ts";
 
-/** Warnings that never fail, because the header need not be wrong: SPEC.md section 10.1. */
-const ADVICE: ReadonlySet<RuleName> = new Set(["unhandled-declaration"]);
+/** Warnings that never fail, because the header need not be wrong: SPEC.md section 10.1. The last two are about the site. */
+const ADVICE: ReadonlySet<RuleName> = new Set(["unhandled-declaration", "low-contrast", "missing-source"]);
 
 /** Whether warnings count as errors. */
 export const isStrict = ({ strict }: Pick<ResolvedOptions, "strict">, isCI: boolean): boolean => strict === "always" || (strict === "ci" && isCI);

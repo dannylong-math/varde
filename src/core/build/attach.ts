@@ -9,6 +9,7 @@ import type { Problem, RuleName } from "../model.ts";
 import type { Param, RawDecl, Requirement, SourceRange, SymbolKind, TemplateParam } from "../raw.ts";
 import type { DocsEntry, ParsedComment } from "../comments/parse.ts";
 import { countWhere, type DocComment, type Position } from "../comments/scan.ts";
+import { hasDocs } from "./entities.ts";
 import { push } from "./tree.ts";
 import type { SourceText } from "./source.ts";
 
@@ -168,7 +169,10 @@ class FileAttacher {
           else if (target.kind === "name") this.#name(part, target.title);
           else if (target.kind === "namespace") add(this.#result.namespaces, target.name.replace(/^::/, ""), part);
           else if (target.kind === "file") this.#fileDocs(part, target.name);
-          else if (entries[index + 1]?.type !== "open" || !isOnlyGroups(entry)) this.#declaration(part);
+          else if (entries[index + 1]?.type !== "open" || !isOnlyGroups(entry)) {
+            if (this.#isAboutFile(part)) this.#fileDocs(part, null);
+            else this.#declaration(part);
+          }
         } else if (entry.type === "close") this.#close(entry, scope);
         else {
           this.#leave(entry.offset);
@@ -303,12 +307,38 @@ class FileAttacher {
     }
   }
 
+  /**
+   * Whether a comment opens the file, with an `#include` or another documentation comment between it and the first
+   * declaration. Doxygen wants `@file` here, and otherwise takes it for one more comment about the declaration.
+   */
+  #isAboutFile(part: Part): boolean {
+    const { trailing, range } = part.comment;
+    const { source, parsed } = this.#file;
+    if (part.comment !== source.comments[0] || trailing || !hasDocs(part) || isAboutDeclaration(part.entry) || source.previousCode(range.start) > 0) return false;
+    const next = Math.min(source.nextCode(range.end), this.#macroAfter(range.end)?.range.start ?? Infinity);
+    const other = parsed.find(({ comment, entries }) => comment.range.start >= range.end && !entries.every(isAddition))?.comment.range;
+    // Without an empty line, a `//` comment between two others doesn't separate them.
+    if (other && other.start < next) {
+      const between = source.text.slice(range.end, other.start);
+      return !/^\s*\/[/*]/.test(between) || /\n[ \t]*\r?\n/.test(between);
+    }
+    return /^[ \t]*#[ \t]*include\b/m.test(source.uncommented.slice(range.end, next));
+  }
+
   #declaration(part: Part): void {
     const { comment, entry } = part;
     const target = comment.trailing ? this.#before(comment.range) : this.#after(comment.range);
     if ("decl" in target) add(this.#result.decls, target.decl, target.param ? { ...part, param: target.param } : part);
     else if ("requirement" in target) add(this.#result.requirements, target.requirement, part);
     else this.#problem(target.rule ?? "orphan-comment", target.orphan, target.suggestion, startOfEntry(entry));
+  }
+
+  /** The next macro. The comment that opens a file stands before its include guard, and is not about that. */
+  #macroAfter(offset: number): RawDecl | undefined {
+    const { guard } = this.#file.source;
+    const isGuard = ({ range }: RawDecl): boolean => guard !== null && guard.start <= range.start && range.start < guard.end;
+    const index = countWhere(this.#macros, ({ range }) => range.start < offset);
+    return this.#macros[index] && isGuard(this.#macros[index]) ? this.#macros[index + 1] : this.#macros[index];
   }
 
   /** What starts after a comment. */
@@ -320,11 +350,7 @@ class FileAttacher {
     if (access.test(source.code)) next = source.nextCode(access.lastIndex);
     const around = this.#decls.around(start);
 
-    // The comment that opens a file stands before its include guard, and is not about that.
-    const isGuard = ({ range }: RawDecl): boolean => source.guard !== null && source.guard.start <= range.start && range.start < source.guard.end;
-    let index = countWhere(this.#macros, ({ range }) => range.start < end);
-    if (this.#macros[index] && isGuard(this.#macros[index] as RawDecl)) index++;
-    const macro = this.#macros[index];
+    const macro = this.#macroAfter(end);
     if (macro && macro.range.start < next) return { decl: macro };
     const decl = choose(this.#byStart.get(next) ?? []);
     if (decl) return { decl };
@@ -397,6 +423,14 @@ const sortBy = <T>(items: readonly T[], rank: (item: T) => number): T[] => items
 /** Only `@ingroup`. With `@{` after it, it is about the block. */
 const isOnlyGroups = ({ target, docs, copies, internal, groups }: DocsEntry): boolean =>
   target.kind === "declaration" && !docs && !internal && copies.length === 0 && groups.length > 0;
+
+/** Whether a comment has something that only a declaration can have, such as parameters. */
+const isAboutDeclaration = ({ docs, copies, groups }: DocsEntry): boolean =>
+  copies.length > 0 || groups.length > 0 || (docs !== null && docs.params.length + docs.tparams.length + docs.retvals.length + docs.throws.length + Number(docs.returns !== null) > 0);
+
+/** What goes on with the comment before it, such as `@return` without a description of its own, or only marks a block. */
+const isAddition = (entry: ParsedComment["entries"][number]): boolean =>
+  entry.type !== "docs" || (entry.target.kind === "declaration" && entry.copies.length === 0 && !entry.docs?.brief.length);
 
 const positioned = (groups: DocsEntry["groups"], { path }: SourceText): Membership["groups"] =>
   groups.map(({ id, ...position }) => ({ id, position, file: path }));
