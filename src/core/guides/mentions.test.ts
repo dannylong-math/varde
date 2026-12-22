@@ -1,5 +1,6 @@
 import { markdownToMdast, mdxToMdast } from "satteri";
 import { describe, expect, it } from "vitest";
+import { readMentions } from "../comments/markdown.ts";
 import { type GuideNode, linkTo, type Mention, mentionsIn } from "./mentions.ts";
 
 const features = { math: true, directive: true };
@@ -62,4 +63,9 @@ describe("a guide in MDX", () => {
 it("needs no positions or definitions, which nodes from another plugin lack", () => {
   const children = [{ type: "inlineCode", value: "f::A" }, { type: "linkReference", identifier: "gone" }];
   expect(mentionsIn({ type: "root", children }, "").map(show)).toEqual(["0:0 code f::A"]);
+});
+
+it("can be found in the source of both kinds of guides", () => {
+  expect(readMentions("$x$ <CppSymbol name='a' />", { isMdx: false, math: true }).map(show)).toEqual(["1:1 math x false"]);
+  expect(readMentions("$x$ <CppSymbol name='a' />", { isMdx: true, math: false }).map(show)).toEqual(["1:5 symbol a null"]);
 });

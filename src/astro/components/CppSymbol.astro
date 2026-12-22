@@ -1,0 +1,17 @@
+---
+/**
+ * For guides in MDX: shows a class or function from the headers, or parts of its documentation.
+ *
+ * `<CppSymbol name="fugacity::calc_pressure" show={["signature", "params"]} />`
+ */
+import { loadSite } from "../data.ts";
+import type { SymbolProps } from "../guides/embed.ts";
+import { PLACE, readPlace } from "../guides/marks.ts";
+import SymbolEmbed from "./SymbolEmbed.astro";
+
+type Props = SymbolProps;
+// The Markdown plugin says where in the guide this is.
+const { [PLACE]: at, ...of } = Astro.props as Props & { [PLACE]?: string };
+---
+
+<SymbolEmbed site={await loadSite()} of={of} position={readPlace(at)} />

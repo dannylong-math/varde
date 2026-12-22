@@ -27,7 +27,7 @@ describe("parseOptions", () => {
       include: { undocumented: true, protected: true, private: true, internalNamespaces: ["detail", "impl"] },
       families: { names: true, groups: "auto" },
       units: { enabled: true, extraSymbols: [] },
-      math: { macros: {} },
+      math: { macros: {}, guides: true },
       lint: { undocumented: false },
       theme: { preset: "article", colors: { light: {}, dark: {} }, fonts: {} },
       strict: "ci",

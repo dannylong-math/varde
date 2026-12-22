@@ -4,8 +4,8 @@ import type { GetStaticPaths } from "astro";
 import Layout from "virtual:varde/layout";
 import ApiIndex from "./components/ApiIndex.astro";
 import ApiPage from "./components/ApiPage.astro";
-import { loadSite } from "./data.ts";
-import { INDEX_TITLE, headings, indexHeadings, isNamed } from "./outline.ts";
+import { loadBacklinks, loadSite } from "./data.ts";
+import { INDEX_TITLE, headings, indexHeadings, isNamed, partId } from "./outline.ts";
 
 // eslint-disable-next-line astro/no-prerender-export-outside-pages -- the integration injects this route
 export const prerender = true;
@@ -19,13 +19,15 @@ const { key } = Astro.props as { key: string | null };
 const site = await loadSite();
 const page = key === null ? null : (site.model.pages[key] ?? null);
 if (key !== null && page === null) return new Response(null, { status: 404 });
+const backlinks = page ? ((await loadBacklinks(site)).get(page.key) ?? []) : [];
+const guides = backlinks.length > 0 ? [{ depth: 2, slug: partId("backlinks"), text: "Mentioned in" }] : [];
 ---
 
 <Layout
   title={page?.title ?? INDEX_TITLE}
   isName={page !== null && isNamed(page)}
-  headings={page ? headings(site.model, page) : indexHeadings(site.model)}
+  headings={page ? [...headings(site.model, page), ...guides] : indexHeadings(site.model)}
   indexUrl={site.urls.page("")}
 >
-  {page ? <ApiPage site={site} page={page} /> : <ApiIndex site={site} />}
+  {page ? <ApiPage site={site} page={page} backlinks={backlinks} /> : <ApiIndex site={site} />}
 </Layout>

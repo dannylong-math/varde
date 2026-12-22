@@ -1,12 +1,23 @@
 /** The site that the pages show: what the loader has read, with the settings of the integration. Vite loads this file. */
-import { getEntry } from "astro:content";
-import { base, ending, macros, route } from "virtual:varde/config";
+import { getCollection, getEntry } from "astro:content";
+import { base, ending, guides as settings, macros, namespaces, route } from "virtual:varde/config";
 import { formatProblem } from "../core/format.ts";
+import type { Problem } from "../core/model.ts";
 import { COLLECTION } from "./collection.ts";
+import { backlinksOf, guideAddress } from "./guides/backlinks.ts";
+import type { Backlink, Guide } from "./guides/backlinks.ts";
+import type { Example, GuideMention } from "./guides/files.ts";
 import type { Loaded } from "./loader.ts";
 import { currentRun, isCI, logProblems } from "./run.ts";
 import { createSite } from "./site.ts";
 import type { Site } from "./site.ts";
+
+/** A build lists them at the end. */
+function log(problems: readonly Problem[]): void {
+  const run = currentRun();
+  if (!run) for (const problem of problems) console.warn(formatProblem(problem));
+  else if (run.command !== "build") logProblems(problems, run.options.strict, isCI(process.env), console);
+}
 
 let current: { json: string; site: Site } | null = null;
 
@@ -28,14 +39,58 @@ export async function loadSite(): Promise<Site> {
     route,
     ending,
     macros,
+    namespaces,
     sourceUrl: ({ file, line }) => sources[file]?.replace("{line}", String(line)) ?? null,
     onProblem(problem) {
-      const run = currentRun();
-      if (!run) console.warn(formatProblem(problem));
-      // A build lists them at the end.
-      else if (run.problems.add("pages", problem) && run.command !== "build") logProblems([problem], run.options.strict, isCI(process.env), console);
+      if (currentRun()?.problems.add("pages", problem) ?? true) log([problem]);
     },
   });
   current = { json, site };
   return site;
+}
+
+/** What the middleware has found on a hand-written page. Replaces what it had found there before. */
+export function reportGuide(page: string, problems: readonly Problem[]): void {
+  const run = currentRun();
+  const known = new Set(run?.problems.all().map(formatProblem));
+  run?.problems.set(`guide ${page}`, problems);
+  log(problems.filter((problem) => !known.has(formatProblem(problem))));
+}
+
+/** For `<CppSnippet>`. */
+export const loadExample = async (file: string): Promise<Example | null> => (await currentRun()?.readExample(file)) ?? null;
+
+/** What each guide says, by its id. Reading Markdown takes longer than anything else here. */
+const read = new Map<string, { body: string; mentions: GuideMention[] }>();
+let linked: { site: Site; lists: Map<string, Backlink[]> } | null = null;
+
+interface GuideEntry {
+  id: string;
+  body?: string;
+  filePath?: string;
+  data: { title?: string; draft?: boolean };
+}
+
+/** The guides that mention each API page. A build does this once, and the development server for each page that it shows. */
+export async function loadBacklinks(site: Site): Promise<Map<string, Backlink[]>> {
+  const run = currentRun();
+  if (!settings || !run) return new Map();
+  if (run.command === "build" && linked?.site === site) return linked.lists;
+  // The same as Starlight's own condition for making a page.
+  const entries = (await getCollection(settings.collection) as GuideEntry[])
+    .filter(({ id, data }) => id !== "404" && (import.meta.env.MODE !== "production" || data.draft !== true));
+  const guides: Guide[] = [];
+  for (const { id, body = "", filePath = null, data } of entries) {
+    let known = read.get(id);
+    if (known?.body !== body) {
+      const isMarkdown = filePath !== null && /\.(?:md|mdx|markdown|mdown|mkdn|mkd|mdwn)$/.test(filePath);
+      known = { body, mentions: isMarkdown ? await run.readGuide(body, filePath) : [] };
+      read.set(id, known);
+    }
+    guides.push({ id, title: data.title ?? id, address: guideAddress(id, settings, site.urls), file: filePath, mentions: known.mentions });
+  }
+  run.guides = guides;
+  const lists = backlinksOf(guides, settings, site);
+  linked = { site, lists };
+  return lists;
 }

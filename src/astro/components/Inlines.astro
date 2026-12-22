@@ -12,7 +12,7 @@ interface Props {
   /** Address of the page that this was written for, when it is shown on another one, as in an index. */
   page?: string | null;
 }
-const { site, inlines, linked = false, page = null } = Astro.props;
+const { site, inlines, linked = false, page = Astro.props.site.home } = Astro.props;
 ---
 
 {inlines.map((node) => {

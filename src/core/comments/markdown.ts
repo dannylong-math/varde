@@ -4,8 +4,9 @@
  * Sätteri is native code behind a synchronous function that depends only on its arguments. See
  * `eslint/boundaries.js` for what that means for the core.
  */
-import { markdownToMdast } from "satteri";
+import { markdownToMdast, mdxToMdast } from "satteri";
 import type { Block, Inline, SymbolRef } from "../model.ts";
+import { type GuideNode, type Mention, mentionsIn } from "../guides/mentions.ts";
 import { type Item, isSymbolName, pending, type Span } from "./commands.ts";
 
 type Root = Exclude<ReturnType<typeof markdownToMdast>, Promise<unknown>>;
@@ -331,4 +332,10 @@ function tidy(inlines: Inline[]): Inline[] {
       return { ...inline, text };
     })
     .filter((inline) => inline.type !== "text" || inline.text !== "");
+}
+
+/** What the source of a guide, without its front matter, says about C++. Throws for MDX that can't be read. */
+export function readMentions(source: string, { isMdx, math }: { isMdx: boolean; math: boolean }): Mention[] {
+  const features = { math, directive: true, frontmatter: false };
+  return mentionsIn((isMdx ? mdxToMdast(source, { features }) : markdownToMdast(source, { features })) as GuideNode, source);
 }

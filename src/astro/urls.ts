@@ -11,6 +11,8 @@ export interface Urls {
    * written for, when it is shown on another one: relative addresses start there.
    */
   written(url: string, page?: string | null): string | null;
+  /** Address of a hand-written page from the root of the site, as `written` takes it. `path` is such as `guides/start`. */
+  guide(path: string): string;
 }
 
 const encode = (path: string) => path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
@@ -36,6 +38,10 @@ export function createUrls(base: string, route: string, ending: Ending = "/"): U
       if (page === null) return url;
       const { pathname, search, hash } = new URL(url, new URL(page, "http://site.invalid"));
       return pathname + search + hash;
+    },
+    guide(path) {
+      const folders = encode(path);
+      return `/${folders}${folders ? ending : ""}`;
     },
   };
 }

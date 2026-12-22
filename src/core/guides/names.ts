@@ -5,7 +5,7 @@
  * gone to as JSON. The rules are those for comments, because the same `Lookup` applies them.
  */
 import { type Entity, textOf } from "../build/entities.ts";
-import { Lookup, parseQuery, type Place } from "../build/lookup.ts";
+import { Lookup, parseQuery, type Place, type Resolution } from "../build/lookup.ts";
 import { MISSES, suggestName } from "../build/misses.ts";
 import { push } from "../build/tree.ts";
 import type { Model, Page, Suppressed, Symbol, SymbolRef } from "../model.ts";
@@ -19,6 +19,8 @@ export interface Miss {
 export type NamedPlace = { kind: "found"; place: NonNullable<SymbolRef["place"]> } | Miss;
 /** Ids in the order of the page, where documented overloads come first. */
 export type NamedSymbols = { kind: "found"; ids: string[] } | Miss;
+
+type Failed = Exclude<Resolution, { kind: "found" }>;
 
 export class Names {
   readonly #model: Model;
@@ -42,9 +44,7 @@ export class Names {
   /** Where a link leads that its author has written as one. */
   link(name: string): NamedPlace {
     const resolution = this.#lookup.resolve(name, this.#anywhere);
-    if (resolution.kind === "found") return resolution;
-    if (resolution.kind === "ambiguous") return this.#miss(name, `${name} means several things: ${resolution.names.join(", ")}`);
-    return this.#miss(name, `${name} ${MISSES[resolution.kind]}`);
+    return resolution.kind === "found" ? resolution : this.#miss(name, resolution);
   }
 
   /**
@@ -56,7 +56,7 @@ export class Names {
     if (!query || (query.parts.length < 2 && !query.isGlobal)) return null;
     const exact = this.#lookup.resolve(code, this.#full);
     if (exact.kind === "found") return exact;
-    if (exact.kind === "ambiguous") return this.link(code);
+    if (exact.kind === "ambiguous") return this.#unclear(code, exact);
     // In a call such as `f::area(x, y)`, the arguments are no types.
     const parts = query.parts.map(({ name, args }) => name + args);
     for (let count = parts.length; count > 0; count--) {
@@ -64,7 +64,7 @@ export class Names {
       if (known.kind === "none") continue;
       if (known.kind === "found" && count === parts.length) return known;
       // What is hidden exists, so nobody has made a mistake.
-      return known.kind === "hidden" ? null : this.link(code);
+      return known.kind === "hidden" ? null : this.#unclear(code, exact);
     }
     return null;
   }
@@ -86,7 +86,14 @@ export class Names {
     return { kind: "missing", message: `${name} has no overload ${overload}`, suggestion: ordered.length > 1 ? `Choose one from 1 to ${ordered.length}` : "Leave the number out" };
   }
 
-  #miss(name: string, message: string): Miss {
+  /** Someone who writes about what is gone, or is still to come, can say so. */
+  #unclear(code: string, resolution: Failed): Miss {
+    const miss = this.#miss(code, resolution);
+    return miss.suggestion.startsWith("Write") ? miss : { ...miss, suggestion: `Correct the name, or write <code>${code}</code> if it is right` };
+  }
+
+  #miss(name: string, resolution: Failed): Miss {
+    const message = resolution.kind === "ambiguous" ? `${name} means several things: ${resolution.names.join(", ")}` : `${name} ${MISSES[resolution.kind]}`;
     const parts = parseQuery(name)?.params ? this.#overloads(name) : [];
     return { kind: "missing", message, suggestion: parts.length > 0 ? `Write one of these: ${parts.join(", ")}` : suggestName(name, this.#visible) };
   }

@@ -48,7 +48,10 @@ const link = (name: string): string => {
   const found = names.link(name);
   return found.kind === "missing" ? `${found.message}. ${found.suggestion}` : `${found.place.page}${found.place.anchor === null ? "" : `#${found.place.anchor}`}`;
 };
-const guess = (code: string): string | null => (names.guess(code) === null ? null : link(code));
+const guess = (code: string): string | null => {
+  const found = names.guess(code);
+  return found?.kind === "missing" ? `${found.message}. ${found.suggestion}` : found && link(code);
+};
 
 describe("links by name", () => {
   it("lead to classes, members, operators and enumerators", () => {
@@ -94,7 +97,8 @@ describe("inline code", () => {
   });
 
   it("is a mistake when only its beginning exists", () => {
-    expect(guess("f::Bx")).toContain("f::Bx matches nothing");
+    expect(guess("f::Bx")).toBe("f::Bx matches nothing. Correct the name, or write <code>f::Bx</code> if it is right");
+    expect(guess("f::Node")).toBe("f::Node matches nothing. Write the full name, such as f::Box::Node");
     expect(guess("f::Box::nope")).toContain("matches nothing");
     expect(guess("f::nope(1)")).toContain("matches nothing");
     // C++ allows both.

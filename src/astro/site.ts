@@ -1,8 +1,9 @@
 /** What the components need to know besides the data that they show. Made once per build, by the route. */
 import { bundledLanguages, codeToHtml, createCssVariablesTheme } from "shiki";
 import type { Model, Problem, Symbol, SymbolRef } from "../core/model.ts";
-import { renderFormula } from "../core/math.ts";
+import { Names } from "../core/guides/names.ts";
 import type { SourceRange } from "../core/raw.ts";
+import { formulaHtml } from "./formula.ts";
 import { createUrls } from "./urls.ts";
 import type { Ending, Urls } from "./urls.ts";
 
@@ -14,6 +15,8 @@ export interface SiteOptions {
   route: string;
   /** What the addresses of the site's pages end with. Default: `/`. */
   ending?: Ending;
+  /** The `namespaces` option, for names in guides. */
+  namespaces?: string[];
   /** The `math.macros` option. */
   macros?: Record<string, string>;
   /** Address of a place in the source code, for the links to it. Default: no such links. */
@@ -25,6 +28,15 @@ export interface SiteOptions {
 export interface Site {
   model: Model;
   urls: Urls;
+  /** Looks up C++ names in guides. */
+  readonly names: Names;
+  /**
+   * Set where a comment is shown on another page than its own: the address of that. Relative addresses start there,
+   * and places that a comment defines are only there.
+   */
+  home: string | null;
+  /** The same site, for something that belongs to the page with this address, but is shown on another one. */
+  from(home: string): Site;
   /** The same site, for something at this place: problems are reported there. */
   at(range: SourceRange): Site;
   /** Address of a symbol, or null if it has no page. */
@@ -47,6 +59,9 @@ export function createSite(options: SiteOptions): Site {
   const { model } = options;
   const urls = createUrls(options.base, options.route, options.ending);
 
+  // Most pages of a site don't need it.
+  let names: Names | null = null;
+
   const problemAt = (range: SourceRange | null, rule: Problem["rule"], message: string): Problem => ({
     rule,
     severity: "warning",
@@ -57,10 +72,15 @@ export function createSite(options: SiteOptions): Site {
     column: range?.column ?? 0,
   });
 
-  const siteAt = (range: SourceRange | null): Site => ({
+  const siteAt = (range: SourceRange | null, home: string | null): Site => ({
     model,
     urls,
-    at: (place) => siteAt(place),
+    get names() {
+      return (names ??= new Names(model, options.namespaces ?? []));
+    },
+    home,
+    from: (address) => siteAt(range, address),
+    at: (place) => siteAt(place, home),
     symbolUrl(id) {
       const placement = model.placements[id];
       const page = placement && model.pages[placement.page];
@@ -76,16 +96,15 @@ export function createSite(options: SiteOptions): Site {
       if (!symbol) throw new Error(`The model has no symbol ${id}, but a page shows it`);
       return symbol;
     },
-    written(url, page = null) {
+    written(url, page = home) {
       const address = urls.written(url, page);
       if (address === null) options.onProblem?.(problemAt(range, "unresolved-link", `The address "${url}" is not shown as a link: only http, https and mailto are allowed`));
       return address;
     },
     math(tex, display) {
-      const { html, error } = renderFormula(tex, display, options.macros);
+      const { html, error } = formulaHtml(tex, display, options.macros);
       if (error !== null) options.onProblem?.(problemAt(range, "math-invalid", error));
-      // A search for `RT` would find each formula three times: as TeX, as MathML and as what is seen.
-      return html === null ? null : html.replace(/^<span class="[^"]*"/, "$& data-pagefind-ignore");
+      return html;
     },
     highlight(code, lang) {
       const known = Object.hasOwn(bundledLanguages, lang) ? lang : "text";
@@ -93,5 +112,5 @@ export function createSite(options: SiteOptions): Site {
       return codeToHtml(code, { lang: known, theme: codeTheme, tabindex: false });
     },
   });
-  return siteAt(null);
+  return siteAt(null, null);
 }
