@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ASTRO_TELEMETRY_DISABLED: 1
+
+jobs:
+  test:
+    name: Clang ${{ matrix.clang }}, ${{ matrix.runtime }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest and the newest supported versions.
+        clang: [18, 22]
+        runtime: [node, bun]
+        include:
+          - clang: 18
+            node: 22.23.4
+          - clang: 22
+            node: 24
+    env:
+      # The tests fail when they find another version or run on something else.
+      VARDE_EXPECT_CLANG: ${{ matrix.clang }}
+      VARDE_EXPECT_RUNTIME: ${{ matrix.runtime }}
+      # `bun --bun run` also runs programs that ask for `node` on Bun.
+      RUN: ${{ matrix.runtime == 'bun' && 'bun --bun run' || 'bun run' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Add LLVM's package source
+        # Ubuntu 24.04 has Clang 18 itself.
+        if: matrix.clang != 18
+        run: |
+          key=/etc/apt/keyrings/llvm.asc
+          sudo curl -fsSL --create-dirs -o "$key" https://apt.llvm.org/llvm-snapshot.gpg.key
+          gpg --show-keys --with-colons "$key" | grep -q '^fpr:::::::::6084F3CF814B57C1CF12EFD515CF4D18AF4F7421:'
+          echo "deb [signed-by=$key] https://apt.llvm.org/noble/ llvm-toolchain-noble-$VARDE_EXPECT_CLANG main" |
+            sudo tee /etc/apt/sources.list.d/llvm.list
+      - name: Install Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes "clang-$VARDE_EXPECT_CLANG" "libclang1-$VARDE_EXPECT_CLANG"
+      - name: Install Doxygen
+        run: |
+          mkdir -p ~/.local/opt && cd ~/.local/opt
+          curl -fsSLO https://github.com/doxygen/doxygen/releases/download/Release_1_18_0/doxygen-1.18.0.linux.bin.tar.gz
+          echo "14fa81bdc34171edb5f1f02b1d60e74802f0439b77fa44e592565d517d72df90  doxygen-1.18.0.linux.bin.tar.gz" | sha256sum -c
+          tar xzf doxygen-1.18.0.linux.bin.tar.gz
+      - run: bun install --frozen-lockfile
+      - run: bun run fugacity
+
+      - run: $RUN doctor
+      - run: bun run check
+      - run: $RUN test
+      - run: $RUN test:real
+      - name: Coverage
+        # V8's coverage does not exist on Bun.
+        if: matrix.runtime == 'node'
+        run: bun run test:coverage
+      - run: $RUN playground:build
+      - name: Install the package in an empty project
+        if: matrix.runtime == 'node'
+        run: bun run test:package
+
+  browser:
+    name: Browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run test:browser
