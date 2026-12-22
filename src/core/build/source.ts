@@ -29,6 +29,7 @@ export class SourceText {
   /** Where the `#define` of the include guard is; null if there is none. */
   readonly guard: Stretch | null;
   readonly #lineStarts: number[];
+  readonly #directives: readonly Stretch[];
 
   constructor({ path, text, include, skipped, noise }: RawFile) {
     this.path = path;
@@ -46,6 +47,7 @@ export class SourceText {
       directives.push({ start, end: start + found.length });
       return blank(found);
     });
+    this.#directives = directives;
     this.guard = this.#findGuard(directives);
     const docs = comments.filter((comment: Comment) => comment.kind === "doc");
     this.skipped = skipped.map((range) => ({
@@ -92,6 +94,12 @@ export class SourceText {
     // To get into the other half, the condition must not hold, so there is nothing to define.
     const condition = all.at(-2) as string;
     return { condition: `not ${condition}`, words: `the #else of ${condition}` };
+  }
+
+  /** The preprocessor directive that a comment is a part of; null if it is before one, or on another line. */
+  directiveAt(offset: number): Stretch | null {
+    const { start, end } = this.#directives[countWhere(this.#directives, (one) => one.start <= offset) - 1] ?? { start: 0, end: 0 };
+    return this.uncommented.indexOf("#", start) < offset && offset < end ? { start, end } : null;
   }
 
   /** Index of the first piece of code from here on; the length of the text if there is none. */
