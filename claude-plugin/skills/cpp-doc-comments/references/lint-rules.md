@@ -1,6 +1,6 @@
 # Lint rules
 
-`npx --no varde lint` checks everything, and `npx --no varde lint a.hpp b.hpp` reports only what is in those files. `--json` gives the same as data.
+`npx --no -- varde lint` checks everything, and `npx --no -- varde lint a.hpp b.hpp` reports only what is in those files. `--json` gives the same as data.
 
 | Rule | Resolve it by |
 | --- | --- |

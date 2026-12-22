@@ -61,7 +61,7 @@ In the Markdown pages of the site, not in headers. This needs the plugin `cppLin
 See [Peng-Robinson](cpp:fugacity::PengRobinson), or `fugacity::EoS`.
 ```
 
-- `cpp:` with the full name leads to the symbol. For one overload, add the types: `cpp:f::go(int)`, or `<cpp:f::go(int, double)>` when there is a space.
+- `cpp:` with the full name leads to the symbol. For one overload, add the types: `cpp:f::go(int)`, or `<cpp:f::go(int, double)>` when there is a space. Write `\<` and `\>` for angle brackets inside: `<cpp:f::go(const Box\<T\>&, int)>`.
 - A full name in backticks becomes a link by itself. If nothing has that name, it stays as it is, with a warning.
 - Don't write addresses such as `/api/...`: they break when the site moves.
 - `varde lint` reads headers, not guides. Building the site checks these links.
