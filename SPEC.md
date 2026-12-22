@@ -1,6 +1,6 @@
 # Spec: C++ documentation tool for Astro
 
-- **Status:** draft 3 for review, 2026-12-22. The tool now reads C++ itself, through Clang; Doxygen is used only in tests.
+- **Status:** draft 3, updated while checkpoints 0 to 7 were built, and waiting for your review: this version is not approved. Section 16 lists what differs from the draft that you saw. The tool reads C++ itself, through Clang; Doxygen is used only in tests.
 - **Name:** `varde`, for the repo, the npm package, the command line and imports. Decided 2026-12-22; nothing is published to npm yet.
 - **First user:** [Fugacity](https://github.com/dannylong-math/fugacity). Figures below were measured on commit `5d25e4d`.
 
@@ -22,7 +22,7 @@ It ships as an Astro integration, so API reference pages and hand-written pages 
 4. **Good at modern C++:** concepts, `requires` clauses, constrained templates, specialisations, `consteval`, deducing `this`.
 5. **Integrated with hand-written pages:** checked links by symbol name, embedded API docs, tested example code, and backlinks.
 6. **Live preview:** saving a header updates the open page.
-7. **Strict in CI:** a broken link or bad comment fails the build there, and only warns locally.
+7. **Strict in CI:** a broken link or bad comment fails the build there, and only warns locally. Errors, where the result can't be trusted, stop every build.
 
 ### Non-goals for the first version
 
@@ -49,7 +49,7 @@ It ships as an Astro integration, so API reference pages and hand-written pages 
 | Hidden by default | Internal namespaces such as `detail` and `impl` |
 | Guides | Link by name, embed API docs, include tested examples, show backlinks |
 | Style | Article layout with aligned tables and a bounded box per function; colours and fonts configurable |
-| Problems | Warn locally, fail in CI |
+| Problems | Warnings: listed locally, fail in CI. Errors: stop a build everywhere (section 5) |
 
 Each visibility rule is an option (section 5). Fugacity hides private members, so that its new site can be compared with the current one.
 
@@ -122,15 +122,15 @@ The prototype also showed where libclang isn't enough by itself:
 | Astro keeps the HTML of `.md` guides until the guide itself changes, also between builds. Links that are resolved while Markdown is read would go on leading to where a symbol used to be, and a mistake would be reported only once. | The plugin only marks names. A middleware resolves them each time that a page is made |
 | Links written as `/api/...` break when the site is served from a subfolder, as on GitHub Pages. | Every generated link goes through one function that adds `base` |
 
-### 4.6 Not yet tested
+### 4.6 Not tested before writing this
 
-- libclang 22, the version matching your current Clang
-- Whether search handles names such as `calc_pressure_dT` well
-- Font switching through Starlight
-- Sidebar generation for large APIs
-- Codebases much larger than Fugacity
-
-Each is assigned to a checkpoint in section 13.
+| Question | Now |
+| --- | --- |
+| libclang 22, the version matching your current Clang | CI runs all tests with 18 and 22 |
+| Whether search handles names such as `calc_pressure_dT` well | Browser tests search for them (11.7) |
+| Font switching through Starlight | Browser tests run with all three presets |
+| Sidebar generation for large APIs | Tested with invented models; a long sidebar gets shorter (7.5) |
+| Codebases much larger than Fugacity | **Still open** |
 
 ## 5. Using the tool
 
@@ -159,6 +159,7 @@ export default defineConfig({
           route: "/api",
           repo: "https://github.com/dannylong-math/fugacity",
           ref: "v1.2.0",                    // default: the commit that is checked out
+          // repoRoot: "../lib",            // for headers outside git: the folder that corresponds to the root of repo
           include: {
             undocumented: false,            // default is true; off to match the current site
             protected: true,                // default
@@ -192,7 +193,7 @@ export const collections = {
 };
 ```
 
-- Links to the source are made for headers that git has, in the repository that the site is in. Generated headers and those of a submodule get none, and are listed.
+- Links to the source are made for headers that git has, in the repository that the site is in. Generated headers and those of a submodule get none, and are listed. If git fails, there are no such links, and its message is shown. For headers outside git, such as a downloaded release, `repoRoot` names the folder that corresponds to the root of the repository.
 - Without Starlight, `varde(options)` from `varde/astro` in `integrations` makes the same pages. `varde(options, { layout: "src/layouts/Api.astro" })` puts them in the site's own layout.
 - An error always stops a build: the result can't be trusted. A warning does so in strict mode: in CI by default, always or never. Using declarations, low contrast and missing links to the source are only listed. A broken rule of section 11.4 is an error, and a mistake in this tool.
 - In Starlight's sidebar, the API comes last, or where the site's own sidebar has a link to `route`. Topics come first, then the rest by namespace.
@@ -428,8 +429,8 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 
 - Example files mark regions with Doxygen's own `//! [tag]` comments, so the same region also works with `@snippet` in a header comment.
 - A name in backticks is a guess. It becomes a link only if it is a full name with `::`, also of a call such as `f::area(x)`. The warning is only for a name whose beginning is a visible namespace or class; hidden names, `std::`, members that an alias or a base class from another library may have, and anything that is no name are left alone.
-- `cpp:` links and embedded names are looked up as in a comment outside any namespace (7.1). `f(void)` is the overload without parameters, because `f()` means the function whatever its parameters are. MDX has no `<…>` around addresses, so a name with spaces is written there as `<a href="cpp:f(int, double)">`.
-- `<CppSymbol>` shows all overloads unless the name has parameter types or `overload={2}` chooses one, in the order of the API page. `show` takes `signature`, `summary`, `description`, `params`, `returns`, `conditions`, `throws` and `source`. A part that the comment doesn't have is a warning, and an unknown one an error.
+- `cpp:` links and embedded names are looked up as in a comment outside any namespace (7.1). `f(void)` is the overload without parameters, because `f()` means the function whatever its parameters are. A name with spaces needs `<…>` around it, and `\` before each `<` and `>` inside: `[x](<cpp:f(Box\<int\>, double)>)`. What Markdown does not take for a link is reported. On a page that a server makes, only full names are found, because hidden names are not known there.
+- `<CppSymbol>` shows all overloads unless the name has parameter types or `overload={2}` chooses one, in the order of the API page. `show` takes `signature`, `summary`, `description`, `params`, `returns`, `conditions`, `throws` and `source`. Parts that the comment doesn't have are left out, with a warning only when nothing is left to show. An unknown part is an error.
 - `<CppSnippet>` shows only files of the project and of the folders in `examples`, and `@snippet` too. It reads them during a build, so it can't be on a page that a server makes. It links its first line to the source. A mark that occurs more than twice is a warning: only the first two count.
 - Formulas in guides, `$x$` and `$$` around a block, use the same KaTeX and macros as the API pages. `$5 or $10` stays money: a formula doesn't end before a digit, nor after a space unless it starts with one, nor inside of code. What comes after a price is read as if the price were not there. A heading's address and its entry in the contents list have the TeX of its formulas.
 - The tool only extracts example code. Compiling and running it is a job for your CMake tests, so the examples shown are the examples tested.
@@ -504,7 +505,9 @@ theme: {
 | `malformed-command` | A command without what it needs, such as `@param` without a name |
 | `unhandled-declaration` | A declaration that this tool doesn't list. A using declaration in a class, or a comment about one, is only a warning, and never fails |
 | `invariant` | A broken rule of section 11.4, which is a mistake in this tool |
-| `clang-error` | Any error Clang finds in your headers, because types may then be wrong |
+| `clang-error` | Any error Clang finds in your headers, because types may then be wrong. Also Clang's warnings about them, as warnings |
+| `low-contrast` | Colours of the theme that are hard to read. Never fails |
+| `missing-source` | Headers without a link to the source, although `repo` is set. Never fails |
 
 Every message has a rule name, file, line and suggested fix. `--json` gives the same data to editors and to Claude. `param-mismatch` is our own check because Fugacity had to switch off Doxygen's version, which gave false alarms on constrained functions.
 
@@ -560,8 +563,10 @@ Checked on every build, not only in tests:
 - The number of formulas rendered equals the number in the visible comments.
 - Every word of every visible comment appears in the final HTML. Units and formulas are compared separately, because their form changes.
 - Every internal link and anchor in the final HTML exists, both at `/` and under a subfolder.
-- So does every link that is written in a guide, except to addresses outside `base`, redirects and pages that a server makes. An address that only lacks `base` is reported, but not `/` itself. What a layout or a component adds is not checked.
+- So does every link that is written in a guide, except to addresses outside `base`, redirects and pages that a server makes. Links in the front matter of a Starlight page, such as buttons, count too. An address that only lacks `base` is reported, but not `/` itself. What a layout or a component adds is not checked.
 - Each guide that mentions a symbol is listed on its page.
+- With Starlight's search, its index has all pages. A page with formulas loads the styles of KaTeX.
+- The pages report back what they find. If they are made in another process, that gets lost, so the build stops; Astro's `experimental.parallelPrerender` is refused at the start.
 
 ### 11.5 Randomised tests
 
@@ -715,3 +720,35 @@ Checkpoint 8 also needs changes to Fugacity's `AGENTS.md`, CMake target, depende
 1. **Name.** Decided: `varde`. Check that it is still free on npm before checkpoint 9.
 2. **Standard library links.** Useful, but not planned until after checkpoint 8.
 3. **How public users get libclang.** Requiring Clang is fine for you. For the public release, the tool could offer a ready-made libclang (about 60 MB) as an optional download. Decide at checkpoint 9.
+
+## 16. Changes made during implementation
+
+For your approval. Each line is something that differs from the draft you saw, was weakened, or was decided without being specified there.
+
+| Section | Change |
+| --- | --- |
+| 2, 3, 5 | Errors stop a build locally too; the draft said that problems only warn there |
+| 4.5, 8 | Guides keep marks, and a middleware makes links of them, because Astro keeps the HTML of guides between builds |
+| 5 | The site has to add the collection `cpp` to `src/content.config.ts` itself |
+| 5 | New options: `examples`, `lint.undocumented`, `math.guides` and `repoRoot` |
+| 5 | `cppLinks()` is added automatically. With other Markdown processors than Sätteri only `cpp:` links work, not names in backticks or formulas |
+| 5 | Generated headers and those of submodules get no link to the source |
+| 5 | Starlight's search gets the characters of operators, so that it can tell `operator+` from `operator-` |
+| 5 | Without Starlight, varde has no menu and no search |
+| 5, 10.1 | These warnings never fail, in CI either: `unhandled-declaration`, `low-contrast` and `missing-source` |
+| 5 | Clang errors that are there when `astro dev` starts don't hold pages back; only new ones do |
+| 7.1 | The rules of name lookup in comments: the innermost scope decides, a hidden name gives no link, and using directives are not followed |
+| 7.2 | A member's own `@ingroup` wins from the group of a block around it |
+| 7.4 | Who gets the plain address when two names clash, and topics below `/api/topics/` |
+| 7.5 | One place for each variable, alias, enum and macro; the page "Global scope"; "Operators and friends"; include lines on function pages; what the first page and the sidebar list |
+| 7.6 | An opening comment is about the file also without `@file` |
+| 7.6 | All comments of a symbol that is declared more than once count; `@internal` can hide a symbol; `$…$` is not a formula in a comment |
+| 8 | Unresolved names in backticks warn only if their beginning is a visible namespace or class |
+| 8 | `<CppSnippet>` shows only files of the project and of `examples`, and works only while a site is built |
+| 10.1 | New rules: `skipped-code`, `missing-snippet`, `malformed-command`, `unhandled-declaration`, `invariant`, `low-contrast` and `missing-source` |
+| 10.1 | Using declarations are not listed on pages, only reported |
+| 11.4 | Links that a layout or component adds are not checked, except those to API pages |
+| 11.6 | The weekly run of introduced faults works only from `main`, so not before these branches are merged |
+| 11.7 | Screenshots are not compared with approved ones yet, because the design awaits your approval |
+| 13 | At your wish, work went on past each checkpoint without stopping, the design review included |
+| 14 | varde is developed with exact versions of Astro and Starlight, but accepts later patches of them (`~7.5.3`, `~0.43.4`), so that a site can take their fixes |
