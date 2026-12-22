@@ -61,6 +61,7 @@
     "test:real": "vitest run --project real --project site",
     "test:browser": "bun run playground:build && node scripts/build-demo.js && node scripts/build-fugacity.js && playwright test",
     "test:coverage": "vitest run --coverage",
+    "test:faults": "node scripts/test-faults.js",
     "test:package": "node scripts/test-package.js",
     "fugacity": "node scripts/fetch-fugacity.js",
     "fugacity:build": "bun run build && node scripts/build-fugacity.js",

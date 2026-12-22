@@ -13,6 +13,10 @@ const preview = (port: number, config = "", env: Record<string, string> = {}, ba
   reuseExistingServer: false,
 });
 
+/** For `bun run test:faults`, which builds only some of the sites: their names, as in `demo-article`. Default: all. */
+const only = process.env["VARDE_TEST_SITES"]?.split(",");
+const isUsed = (name: string): boolean => !only || only.includes(name);
+
 // Tests the built playground, demo site and documentation of Fugacity. `bun run test:browser` builds them first.
 export default defineConfig({
   testDir: "test/browser",
@@ -23,10 +27,10 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
   projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],
   webServer: [
-    preview(PORT),
-    ...SITES.map(({ preset, base, port: demo }) =>
+    ...(isUsed("playground") ? [preview(PORT)] : []),
+    ...SITES.filter(({ preset }) => isUsed(`demo-${preset}`)).map(({ preset, base, port: demo }) =>
       preview(demo, "--config demo.config.mjs", { VARDE_DEMO_PRESET: preset, VARDE_DEMO_BASE: base }, base),
     ),
-    ...FUGACITY_SITES.map(({ name, base, port: fugacity }) => preview(fugacity, "", { VARDE_SITE: name }, base, "test/fugacity")),
+    ...FUGACITY_SITES.filter(({ name }) => isUsed(`fugacity-${name}`)).map(({ name, base, port: fugacity }) => preview(fugacity, "", { VARDE_SITE: name }, base, "test/fugacity")),
   ],
 });
