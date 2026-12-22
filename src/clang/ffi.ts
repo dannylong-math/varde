@@ -1,0 +1,791 @@
+/**
+ * The only module that calls libclang.
+ *
+ * A wrong call here crashes Node instead of throwing, so:
+ * - Everything goes through `TranslationUnit`, which refuses to work once its memory is released.
+ * - `Libclang.parse` releases it when the callback returns. Copy out plain data; never keep a `Cursor` or `Type`.
+ * - Strings, tokens and diagnostics are copied into JavaScript and released before a method returns.
+ * - Offsets are UTF-8 bytes, as in libclang.
+ *
+ * Kinds are the names libclang gives them (`FunctionTemplate`, `LValueReference`), because the numbers
+ * may change between versions.
+ */
+import { randomUUID } from "node:crypto";
+import koffi from "koffi";
+
+type Pointer = bigint | null;
+
+/** A place in the syntax tree. Only valid inside the `Libclang.parse` callback that produced it. */
+export interface Cursor {
+  readonly kind: number;
+  readonly xdata: number;
+  readonly data: readonly Pointer[];
+}
+
+/** A C++ type. Only valid inside the `Libclang.parse` callback that produced it. */
+export interface Type {
+  readonly kind: number;
+  readonly data: readonly Pointer[];
+}
+
+export interface Location {
+  /** The path as Clang saw it; null for built-in and command-line definitions. */
+  file: string | null;
+  /** Counted from 1; the column counts bytes. */
+  line: number;
+  column: number;
+  /** UTF-8 byte offset in the file. */
+  offset: number;
+}
+
+export interface Extent {
+  start: Location;
+  /** Just after the last character. */
+  end: Location;
+}
+
+export interface ByteRange {
+  file: string;
+  start: number;
+  end: number;
+}
+
+/**
+ * What a location inside a macro expansion means: where the macro is used (`expansion`), or the same except
+ * that macro arguments count as themselves (`file`). libclang also has "spelling" locations, but LLVM 18 and 22
+ * disagree about those.
+ */
+export type LocationMode = "expansion" | "file";
+
+export interface ClangToken {
+  kind: "punctuation" | "keyword" | "identifier" | "literal" | "comment";
+  text: string;
+  extent: Extent;
+  /** The syntax-tree node that the token belongs to; only when asked for. */
+  cursor: Cursor | null;
+}
+
+export interface Diagnostic {
+  severity: "ignored" | "note" | "warning" | "error" | "fatal";
+  message: string;
+  location: Location;
+  /** The flag that controls it, such as `-Wunused`; empty for errors. */
+  option: string;
+  notes: Diagnostic[];
+}
+
+export interface ParseRequest {
+  /** Path of the main file. It need not exist when `unsaved` has its text. */
+  file: string;
+  /** Compiler arguments, without the program name and the file. */
+  args: readonly string[];
+  /** Text to use instead of what is on disk, by path. */
+  unsaved?: Readonly<Record<string, string>>;
+  /** Record macros and inclusions. Needed for macro cursors and skipped ranges. Default true. */
+  preprocessing?: boolean;
+  /**
+   * Leave out function bodies, which is faster. Default false, because functions with a body then no longer
+   * count as definitions.
+   */
+  skipFunctionBodies?: boolean;
+}
+
+export class LibclangError extends Error {
+  override name = "LibclangError";
+}
+
+// ------------------------------------------------------------------ C types
+
+const CXString = koffi.struct({ data: "const void *", flags: "unsigned int" });
+const CXCursor = koffi.struct({ kind: "int", xdata: "int", data: koffi.array("const void *", 3) });
+const CXType = koffi.struct({ kind: "int", data: koffi.array("void *", 2) });
+const CXToken = koffi.struct({ int_data: koffi.array("unsigned int", 4), ptr_data: "void *" });
+const CXSourceLocation = koffi.struct({ ptr_data: koffi.array("const void *", 2), int_data: "unsigned int" });
+const CXSourceRange = koffi.struct({
+  ptr_data: koffi.array("const void *", 2),
+  begin_int_data: "unsigned int",
+  end_int_data: "unsigned int",
+});
+const CXSourceRangeList = koffi.struct({ count: "unsigned int", ranges: "void *" });
+const CXUnsavedFile = koffi.struct({ Filename: "str", Contents: "str", Length: "unsigned long" });
+// koffi 3.5.1 gives an unnamed prototype the same name as the struct before it, and then confuses pointers to
+// the two. Names are global to the process, and this module can be loaded twice, so the name must be unique.
+const CXCursorVisitor = koffi.pointer(
+  koffi.proto(`CXCursorVisitor_${randomUUID()}`, "int", [CXCursor, CXCursor, "void *"]),
+);
+
+// Declared `unknown` because koffi doesn't export the type, which `tsc` would have to name in `ffi.d.ts`.
+const outPointer: unknown = koffi.out(koffi.pointer("void *"));
+const outUnsigned: unknown = koffi.out(koffi.pointer("unsigned int"));
+
+type CType = Parameters<typeof koffi.sizeof>[0];
+
+/** C signatures, checked against `clang-c/Index.h` of LLVM 18 and 22. */
+const FUNCTIONS = {
+  clang_getClangVersion: [CXString, []],
+  clang_getCString: ["str", [CXString]],
+  clang_disposeString: ["void", [CXString]],
+  clang_toggleCrashRecovery: ["void", ["unsigned int"]],
+
+  clang_createIndex: ["void *", ["int", "int"]],
+  clang_disposeIndex: ["void", ["void *"]],
+  clang_parseTranslationUnit2: [
+    "int",
+    ["void *", "str", "str *", "int", koffi.pointer(CXUnsavedFile), "unsigned int", "unsigned int", outPointer],
+  ],
+  clang_disposeTranslationUnit: ["void", ["void *"]],
+
+  clang_getDiagnosticSetFromTU: ["void *", ["void *"]],
+  clang_getNumDiagnosticsInSet: ["unsigned int", ["void *"]],
+  clang_getDiagnosticInSet: ["void *", ["void *", "unsigned int"]],
+  clang_getChildDiagnostics: ["void *", ["void *"]],
+  clang_disposeDiagnosticSet: ["void", ["void *"]],
+  clang_disposeDiagnostic: ["void", ["void *"]],
+  clang_getDiagnosticSeverity: ["int", ["void *"]],
+  clang_getDiagnosticSpelling: [CXString, ["void *"]],
+  clang_getDiagnosticLocation: [CXSourceLocation, ["void *"]],
+  clang_getDiagnosticOption: [CXString, ["void *", "void *"]],
+
+  clang_getFile: ["void *", ["void *", "str"]],
+  clang_getFileName: [CXString, ["void *"]],
+  clang_getLocationForOffset: [CXSourceLocation, ["void *", "void *", "unsigned int"]],
+  clang_getRange: [CXSourceRange, [CXSourceLocation, CXSourceLocation]],
+  clang_getRangeStart: [CXSourceLocation, [CXSourceRange]],
+  clang_getRangeEnd: [CXSourceLocation, [CXSourceRange]],
+  clang_getExpansionLocation: ["void", [CXSourceLocation, outPointer, outUnsigned, outUnsigned, outUnsigned]],
+  clang_getFileLocation: ["void", [CXSourceLocation, outPointer, outUnsigned, outUnsigned, outUnsigned]],
+  clang_Location_isInSystemHeader: ["int", [CXSourceLocation]],
+  clang_getSkippedRanges: ["void *", ["void *", "void *"]],
+  clang_disposeSourceRangeList: ["void", ["void *"]],
+
+  clang_tokenize: ["void", ["void *", CXSourceRange, outPointer, outUnsigned]],
+  clang_annotateTokens: ["void", ["void *", "void *", "unsigned int", "void *"]],
+  clang_disposeTokens: ["void", ["void *", "void *", "unsigned int"]],
+  clang_getTokenKind: ["int", [CXToken]],
+  clang_getTokenSpelling: [CXString, ["void *", CXToken]],
+  clang_getTokenExtent: [CXSourceRange, ["void *", CXToken]],
+
+  clang_getTranslationUnitCursor: [CXCursor, ["void *"]],
+  clang_visitChildren: ["unsigned int", [CXCursor, CXCursorVisitor, "void *"]],
+  clang_equalCursors: ["unsigned int", [CXCursor, CXCursor]],
+  clang_getCursorKindSpelling: [CXString, ["int"]],
+  clang_getCursorSpelling: [CXString, [CXCursor]],
+  clang_getCursorDisplayName: [CXString, [CXCursor]],
+  clang_getCursorUSR: [CXString, [CXCursor]],
+  clang_getCursorLocation: [CXSourceLocation, [CXCursor]],
+  clang_getCursorExtent: [CXSourceRange, [CXCursor]],
+  clang_Cursor_getSpellingNameRange: [CXSourceRange, [CXCursor, "unsigned int", "unsigned int"]],
+  clang_getCursorSemanticParent: [CXCursor, [CXCursor]],
+  clang_getCursorLexicalParent: [CXCursor, [CXCursor]],
+  clang_getCursorReferenced: [CXCursor, [CXCursor]],
+  clang_getCursorDefinition: [CXCursor, [CXCursor]],
+  clang_getCanonicalCursor: [CXCursor, [CXCursor]],
+  clang_getSpecializedCursorTemplate: [CXCursor, [CXCursor]],
+  clang_getTemplateCursorKind: ["int", [CXCursor]],
+  clang_getNumOverloadedDecls: ["unsigned int", [CXCursor]],
+  clang_getOverloadedDecl: [CXCursor, [CXCursor, "unsigned int"]],
+  clang_Cursor_getNumArguments: ["int", [CXCursor]],
+  clang_Cursor_getArgument: [CXCursor, [CXCursor, "unsigned int"]],
+  clang_getIncludedFile: ["void *", [CXCursor]],
+  clang_getEnumConstantDeclValue: ["int64_t", [CXCursor]],
+  clang_getCXXAccessSpecifier: ["int", [CXCursor]],
+  clang_Cursor_getStorageClass: ["int", [CXCursor]],
+  clang_getCursorExceptionSpecificationType: ["int", [CXCursor]],
+
+  clang_isCursorDefinition: ["unsigned int", [CXCursor]],
+  clang_isVirtualBase: ["unsigned int", [CXCursor]],
+  clang_Cursor_isAnonymous: ["unsigned int", [CXCursor]],
+  clang_Cursor_isAnonymousRecordDecl: ["unsigned int", [CXCursor]],
+  clang_Cursor_isInlineNamespace: ["unsigned int", [CXCursor]],
+  clang_Cursor_isFunctionInlined: ["unsigned int", [CXCursor]],
+  clang_Cursor_isVariadic: ["unsigned int", [CXCursor]],
+  clang_Cursor_isBitField: ["unsigned int", [CXCursor]],
+  clang_Cursor_isMacroFunctionLike: ["unsigned int", [CXCursor]],
+  clang_Cursor_isMacroBuiltin: ["unsigned int", [CXCursor]],
+  clang_EnumDecl_isScoped: ["unsigned int", [CXCursor]],
+  clang_CXXField_isMutable: ["unsigned int", [CXCursor]],
+  clang_CXXRecord_isAbstract: ["unsigned int", [CXCursor]],
+  clang_CXXMethod_isConst: ["unsigned int", [CXCursor]],
+  clang_CXXMethod_isStatic: ["unsigned int", [CXCursor]],
+  clang_CXXMethod_isVirtual: ["unsigned int", [CXCursor]],
+  clang_CXXMethod_isPureVirtual: ["unsigned int", [CXCursor]],
+  clang_CXXMethod_isDefaulted: ["unsigned int", [CXCursor]],
+  clang_CXXMethod_isDeleted: ["unsigned int", [CXCursor]],
+  clang_CXXMethod_isExplicit: ["unsigned int", [CXCursor]],
+
+  clang_getCursorType: [CXType, [CXCursor]],
+  clang_getCursorResultType: [CXType, [CXCursor]],
+  clang_getTypedefDeclUnderlyingType: [CXType, [CXCursor]],
+  clang_getEnumDeclIntegerType: [CXType, [CXCursor]],
+  clang_getTypeSpelling: [CXString, [CXType]],
+  clang_getTypeKindSpelling: [CXString, ["int"]],
+  clang_getTypeDeclaration: [CXCursor, [CXType]],
+  clang_getCanonicalType: [CXType, [CXType]],
+  clang_getPointeeType: [CXType, [CXType]],
+  clang_getElementType: [CXType, [CXType]],
+  clang_getResultType: [CXType, [CXType]],
+  clang_Type_getNamedType: [CXType, [CXType]],
+  clang_getNumArgTypes: ["int", [CXType]],
+  clang_getArgType: [CXType, [CXType, "unsigned int"]],
+  clang_Type_getNumTemplateArguments: ["int", [CXType]],
+  clang_Type_getTemplateArgumentAsType: [CXType, [CXType, "unsigned int"]],
+  clang_Type_getCXXRefQualifier: ["int", [CXType]],
+  clang_isConstQualifiedType: ["unsigned int", [CXType]],
+} satisfies Record<string, [unknown, unknown[]]>;
+
+type Api = Record<keyof typeof FUNCTIONS, (...args: unknown[]) => unknown>;
+
+/** Yes-or-no questions for `TranslationUnit.is`. A question that doesn't fit the cursor's kind gives false. */
+const PREDICATES = {
+  definition: "clang_isCursorDefinition",
+  virtualBase: "clang_isVirtualBase",
+  /** Unnamed namespace, class, union or enum. */
+  anonymous: "clang_Cursor_isAnonymous",
+  /** Unnamed class or union whose members belong to the enclosing class. */
+  anonymousRecord: "clang_Cursor_isAnonymousRecordDecl",
+  inlineNamespace: "clang_Cursor_isInlineNamespace",
+  /** Includes functions that are implicitly inline. */
+  inline: "clang_Cursor_isFunctionInlined",
+  variadic: "clang_Cursor_isVariadic",
+  bitField: "clang_Cursor_isBitField",
+  functionLikeMacro: "clang_Cursor_isMacroFunctionLike",
+  builtinMacro: "clang_Cursor_isMacroBuiltin",
+  scopedEnum: "clang_EnumDecl_isScoped",
+  mutable: "clang_CXXField_isMutable",
+  abstract: "clang_CXXRecord_isAbstract",
+  const: "clang_CXXMethod_isConst",
+  static: "clang_CXXMethod_isStatic",
+  virtual: "clang_CXXMethod_isVirtual",
+  pureVirtual: "clang_CXXMethod_isPureVirtual",
+  defaulted: "clang_CXXMethod_isDefaulted",
+  deleted: "clang_CXXMethod_isDeleted",
+  explicit: "clang_CXXMethod_isExplicit",
+} as const satisfies Record<string, keyof Api>;
+
+export type Predicate = keyof typeof PREDICATES;
+
+// Positions are the values of the C enums. They are part of libclang's stable interface.
+const PARSE_ERRORS = [
+  "no translation unit",
+  "general failure",
+  "Clang crashed",
+  "invalid call",
+  // libclang calls this an "AST read error", but what causes it here is an argument that Clang refuses.
+  "Clang does not accept these arguments",
+];
+const SEVERITIES = ["ignored", "note", "warning", "error", "fatal"] as const;
+const TOKEN_KINDS = ["punctuation", "keyword", "identifier", "literal", "comment"] as const;
+const ACCESS = [null, "public", "protected", "private"] as const;
+const STORAGE = [null, null, "extern", "static", null, null, null, "register"] as const;
+const REF_QUALIFIERS = [null, "&", "&&"] as const;
+const EXCEPTION_SPECS = [
+  "none", "throw()", "throw(...)", "ms-any", "noexcept", "noexcept(...)",
+  "unevaluated", "uninstantiated", "unparsed", "nothrow",
+] as const;
+export type ExceptionSpec = (typeof EXCEPTION_SPECS)[number];
+
+const PREPROCESSING_RECORD = 0x01;
+const SKIP_FUNCTION_BODIES = 0x40;
+/** Go on after a fatal error, such as a missing include, so that all problems are reported together. */
+const KEEP_GOING = 0x200;
+
+const VISIT_CONTINUE = 1;
+
+/** The kinds from `CXCursor_FirstInvalid` to `CXCursor_LastInvalid`, which mean "nothing"; a null cursor has the first. */
+const isInvalid = (kind: number): boolean => kind >= 70 && kind <= 73;
+
+const LOCATION_FUNCTIONS = {
+  expansion: "clang_getExpansionLocation",
+  file: "clang_getFileLocation",
+} as const satisfies Record<LocationMode, keyof Api>;
+
+// ------------------------------------------------------------------ library
+
+const loaded = new Map<string, Libclang>();
+
+/** Loads libclang from an exact path. Loading the same path again returns the same object. */
+export function loadLibclang(path: string): Libclang {
+  let lib = loaded.get(path);
+  if (!lib) {
+    lib = new Libclang(path);
+    loaded.set(path, lib);
+  }
+  return lib;
+}
+
+export class Libclang {
+  /** The full text, such as `Ubuntu clang version 22.1.2 (2ubuntu1)`. */
+  readonly version: string;
+  readonly major: number;
+  readonly path: string;
+  readonly #api: Api;
+  /**
+   * One visitor, registered once. koffi frees a callback passed directly only when the outermost native call
+   * returns, so visits nested inside a visit fail after 64 of them.
+   */
+  readonly #visitor: bigint;
+  #children: Cursor[] = [];
+
+  /** Use `loadLibclang`. */
+  constructor(path: string) {
+    this.path = path;
+    try {
+      const library = koffi.load(path);
+      this.#api = Object.fromEntries(
+        Object.entries(FUNCTIONS).map(([name, [result, args]]) => [name, library.func(name, result as CType, args as CType[])]),
+      ) as unknown as Api;
+    } catch (error) {
+      throw new LibclangError(`Cannot load libclang from ${path}: ${(error as Error).message}`, { cause: error });
+    }
+    this.#visitor = koffi.register((cursor: Cursor) => {
+      this.#children.push(cursor);
+      return VISIT_CONTINUE;
+    }, CXCursorVisitor);
+    this.version = this.#string(this.#api.clang_getClangVersion());
+    this.major = Number(/version (\d+)/.exec(this.version)?.[1]);
+  }
+
+  /**
+   * Parses one file and hands the result to `use`. All of Clang's memory is released when `use` returns, so
+   * it must return plain data. Errors in the C++ don't throw; look at `unit.diagnostics()`.
+   */
+  parse<T>(request: ParseRequest, use: (unit: TranslationUnit) => T): T {
+    const api = this.#api;
+    const unsaved = Object.entries(request.unsaved ?? {}).map(([Filename, Contents]) => ({
+      Filename,
+      Contents,
+      Length: Buffer.byteLength(Contents),
+    }));
+    const options =
+      KEEP_GOING |
+      ((request.preprocessing ?? true) ? PREPROCESSING_RECORD : 0) |
+      ((request.skipFunctionBodies ?? false) ? SKIP_FUNCTION_BODIES : 0);
+
+    const index = api.clang_createIndex(0, 0);
+    const out: [Pointer] = [null];
+    let code: number;
+    // Clang's crash recovery turns a crash while parsing into an error code. It does that with signal
+    // handlers, which would otherwise stay installed and get in the way of Node's own.
+    api.clang_toggleCrashRecovery(1);
+    try {
+      code = api.clang_parseTranslationUnit2(
+        index, request.file, request.args, request.args.length, unsaved, unsaved.length, options, out,
+      ) as number;
+    } finally {
+      api.clang_toggleCrashRecovery(0);
+    }
+    if (code !== 0 || out[0] === null) {
+      api.clang_disposeIndex(index);
+      throw new LibclangError(`Cannot parse ${request.file}: ${PARSE_ERRORS[code]}: ${request.args.join(" ")}`);
+    }
+
+    const handle = { pointer: out[0] as Pointer };
+    try {
+      return use(new TranslationUnit(api, handle, (value) => this.#string(value), (cursor) => this.#visit(cursor)));
+    } finally {
+      api.clang_disposeTranslationUnit(handle.pointer);
+      handle.pointer = null;
+      api.clang_disposeIndex(index);
+    }
+  }
+
+  #string(value: unknown): string {
+    // Null is possible in C, but not from the functions used here: they give an empty string for "nothing".
+    const text = this.#api.clang_getCString(value) as string;
+    this.#api.clang_disposeString(value);
+    return text;
+  }
+
+  #visit(cursor: Cursor): Cursor[] {
+    const children: Cursor[] = [];
+    this.#children = children;
+    this.#api.clang_visitChildren(cursor, this.#visitor, null);
+    return children;
+  }
+}
+
+// ------------------------------------------------------------------ translation unit
+
+/** A parsed file with everything it includes. Methods return null where C++ has no answer. */
+export class TranslationUnit {
+  readonly #library: Api;
+  readonly #handle: { readonly pointer: Pointer };
+  readonly #string: (value: unknown) => string;
+  readonly #visit: (cursor: Cursor) => Cursor[];
+  readonly #fileNames = new Map<Pointer, string>();
+  readonly #cursorKinds = new Map<number, string>();
+  readonly #typeKinds = new Map<number, string>();
+
+  /** Use `Libclang.parse`. */
+  constructor(
+    api: Api,
+    handle: { readonly pointer: Pointer },
+    string: (value: unknown) => string,
+    visit: (cursor: Cursor) => Cursor[],
+  ) {
+    this.#library = api;
+    this.#handle = handle;
+    this.#string = string;
+    this.#visit = visit;
+  }
+
+  /** The library, unless this unit's memory has been released. */
+  get #api(): Api {
+    this.#requireAlive();
+    return this.#library;
+  }
+
+  #requireAlive(): void {
+    if (this.#handle.pointer === null) throw new LibclangError("This translation unit has already been released");
+  }
+
+  // ---------------------------------------------------------------- tree
+
+  /** The cursor for the whole file. */
+  root(): Cursor {
+    return this.#api.clang_getTranslationUnitCursor(this.#handle.pointer) as Cursor;
+  }
+
+  /** Direct children, in source order. */
+  children(cursor: Cursor): Cursor[] {
+    this.#requireAlive();
+    return this.#visit(cursor);
+  }
+
+  kind(cursor: Cursor): string {
+    return this.#kindName(this.#cursorKinds, "clang_getCursorKindSpelling", cursor.kind);
+  }
+
+  equal(a: Cursor, b: Cursor): boolean {
+    return this.#api.clang_equalCursors(a, b) !== 0;
+  }
+
+  // ---------------------------------------------------------------- cursors
+
+  spelling(cursor: Cursor): string {
+    return this.#string(this.#api.clang_getCursorSpelling(cursor));
+  }
+
+  /** The spelling with parameter types or template arguments, such as `f(int)`. */
+  displayName(cursor: Cursor): string {
+    return this.#string(this.#api.clang_getCursorDisplayName(cursor));
+  }
+
+  /** Clang's stable identifier; empty for cursors that aren't declarations. */
+  usr(cursor: Cursor): string {
+    return this.#string(this.#api.clang_getCursorUSR(cursor));
+  }
+
+  is(cursor: Cursor, predicate: Predicate): boolean {
+    return this.#api[PREDICATES[predicate]](cursor) !== 0;
+  }
+
+  /** The namespace, class or file that it belongs to. */
+  semanticParent(cursor: Cursor): Cursor | null {
+    return this.#cursor(this.#api.clang_getCursorSemanticParent(cursor));
+  }
+
+  /** Where it is written; differs from the semantic parent for friends and out-of-class definitions. */
+  lexicalParent(cursor: Cursor): Cursor | null {
+    return this.#cursor(this.#api.clang_getCursorLexicalParent(cursor));
+  }
+
+  /** What a reference refers to. A declaration refers to itself. */
+  referenced(cursor: Cursor): Cursor | null {
+    return this.#cursor(this.#api.clang_getCursorReferenced(cursor));
+  }
+
+  definition(cursor: Cursor): Cursor | null {
+    return this.#cursor(this.#api.clang_getCursorDefinition(cursor));
+  }
+
+  /** The same cursor for all redeclarations. */
+  canonical(cursor: Cursor): Cursor | null {
+    return this.#cursor(this.#api.clang_getCanonicalCursor(cursor));
+  }
+
+  /** The template that a specialisation or instantiation comes from. */
+  specializedTemplate(cursor: Cursor): Cursor | null {
+    return this.#cursor(this.#api.clang_getSpecializedCursorTemplate(cursor));
+  }
+
+  /** What a template would be without its header, such as `CXXMethod` or `StructDecl`; null if not a template. */
+  templateKind(cursor: Cursor): string | null {
+    const kind = this.#api.clang_getTemplateCursorKind(cursor) as number;
+    return isInvalid(kind) ? null : this.#kindName(this.#cursorKinds, "clang_getCursorKindSpelling", kind);
+  }
+
+  /** The candidates of an `OverloadedDeclRef`. */
+  overloads(cursor: Cursor): Cursor[] {
+    const count = this.#api.clang_getNumOverloadedDecls(cursor) as number;
+    return Array.from({ length: count }, (_, i) => this.#api.clang_getOverloadedDecl(cursor, i) as Cursor);
+  }
+
+  /** Parameters of a function or method. Empty for function templates: use the `ParmDecl` children there. */
+  parameters(cursor: Cursor): Cursor[] {
+    const count = this.#api.clang_Cursor_getNumArguments(cursor) as number;
+    return Array.from({ length: Math.max(count, 0) }, (_, i) => this.#api.clang_Cursor_getArgument(cursor, i) as Cursor);
+  }
+
+  access(cursor: Cursor): "public" | "protected" | "private" | null {
+    return ACCESS[this.#api.clang_getCXXAccessSpecifier(cursor) as number] ?? null;
+  }
+
+  storageClass(cursor: Cursor): "extern" | "static" | "register" | null {
+    return STORAGE[this.#api.clang_Cursor_getStorageClass(cursor) as number] ?? null;
+  }
+
+  /** Null for cursors that aren't functions. */
+  exceptionSpec(cursor: Cursor): ExceptionSpec | null {
+    return EXCEPTION_SPECS[this.#api.clang_getCursorExceptionSpecificationType(cursor) as number] ?? null;
+  }
+
+  enumValue(cursor: Cursor): bigint {
+    return BigInt(this.#api.clang_getEnumConstantDeclValue(cursor) as number | bigint);
+  }
+
+  /** The path that an `InclusionDirective` leads to; null when it was not found. */
+  includedFile(cursor: Cursor): string | null {
+    return this.#fileName(this.#api.clang_getIncludedFile(cursor) as Pointer);
+  }
+
+  // ---------------------------------------------------------------- types
+
+  type(cursor: Cursor): Type | null {
+    return this.#type(this.#api.clang_getCursorType(cursor));
+  }
+
+  /** Return type of a function cursor. */
+  resultType(cursor: Cursor): Type | null {
+    return this.#type(this.#api.clang_getCursorResultType(cursor));
+  }
+
+  /** What a `typedef` or alias stands for. */
+  aliasedType(cursor: Cursor): Type | null {
+    return this.#type(this.#api.clang_getTypedefDeclUnderlyingType(cursor));
+  }
+
+  enumIntegerType(cursor: Cursor): Type | null {
+    return this.#type(this.#api.clang_getEnumDeclIntegerType(cursor));
+  }
+
+  typeKind(type: Type): string {
+    return this.#kindName(this.#typeKinds, "clang_getTypeKindSpelling", type.kind);
+  }
+
+  typeSpelling(type: Type): string {
+    return this.#string(this.#api.clang_getTypeSpelling(type));
+  }
+
+  typeDeclaration(type: Type): Cursor | null {
+    return this.#cursor(this.#api.clang_getTypeDeclaration(type));
+  }
+
+  /** Without aliases. */
+  canonicalType(type: Type): Type {
+    return this.#api.clang_getCanonicalType(type) as Type;
+  }
+
+  /** What a pointer or reference points to. */
+  pointee(type: Type): Type | null {
+    return this.#type(this.#api.clang_getPointeeType(type));
+  }
+
+  elementType(type: Type): Type | null {
+    return this.#type(this.#api.clang_getElementType(type));
+  }
+
+  /**
+   * Older versions wrap a type that is written as `n::A` or `struct A` in one of kind `Elaborated`; LLVM 22 does
+   * not. This removes the wrapper, so that `typeKind` gives the same for all versions.
+   */
+  unwrapped(type: Type): Type {
+    return this.#type(this.#api.clang_Type_getNamedType(type)) ?? type;
+  }
+
+  functionResult(type: Type): Type | null {
+    return this.#type(this.#api.clang_getResultType(type));
+  }
+
+  functionArguments(type: Type): Type[] {
+    const count = this.#api.clang_getNumArgTypes(type) as number;
+    return Array.from({ length: Math.max(count, 0) }, (_, i) => this.#api.clang_getArgType(type, i) as Type);
+  }
+
+  /** An entry is null when the argument is a value or a template instead of a type. */
+  templateArguments(type: Type): (Type | null)[] {
+    const count = this.#api.clang_Type_getNumTemplateArguments(type) as number;
+    return Array.from({ length: Math.max(count, 0) }, (_, i) =>
+      this.#type(this.#api.clang_Type_getTemplateArgumentAsType(type, i)),
+    );
+  }
+
+  isConst(type: Type): boolean {
+    return this.#api.clang_isConstQualifiedType(type) !== 0;
+  }
+
+  /** The `&` or `&&` after a method's parameters, from the method's type. */
+  refQualifier(type: Type): "&" | "&&" | null {
+    return REF_QUALIFIERS[this.#api.clang_Type_getCXXRefQualifier(type) as number] ?? null;
+  }
+
+  // ---------------------------------------------------------------- locations
+
+  location(cursor: Cursor, mode: LocationMode = "file"): Location {
+    return this.#location(this.#api.clang_getCursorLocation(cursor), mode);
+  }
+
+  /** Attributes, and for some kinds the template header, can lie outside it. */
+  extent(cursor: Cursor, mode: LocationMode = "file"): Extent {
+    return this.#extent(this.#api.clang_getCursorExtent(cursor), mode);
+  }
+
+  /** The first piece of the name. */
+  nameExtent(cursor: Cursor, mode: LocationMode = "file"): Extent {
+    return this.#extent(this.#api.clang_Cursor_getSpellingNameRange(cursor, 0, 0), mode);
+  }
+
+  isInSystemHeader(cursor: Cursor): boolean {
+    return this.#api.clang_Location_isInSystemHeader(this.#api.clang_getCursorLocation(cursor)) !== 0;
+  }
+
+  /** Parts of a file that `#if` left out. Needs `preprocessing`. */
+  skippedRanges(file: string): Extent[] {
+    const list = this.#api.clang_getSkippedRanges(this.#handle.pointer, this.#file(file)) as Pointer;
+    try {
+      const { count, ranges } = koffi.decode(list, CXSourceRangeList) as { count: number; ranges: Pointer };
+      const all = count === 0 ? [] : (koffi.decode(ranges, CXSourceRange, count) as unknown[]);
+      return all.map((range) => this.#extent(range, "expansion"));
+    } finally {
+      this.#api.clang_disposeSourceRangeList(list);
+    }
+  }
+
+  // ---------------------------------------------------------------- tokens
+
+  /**
+   * The tokens in a stretch of a file, comments included. With `annotate`, each has its cursor, from which
+   * `referenced` gives the symbol that it names.
+   */
+  tokens(range: ByteRange, options: { annotate?: boolean } = {}): ClangToken[] {
+    const api = this.#api;
+    const unit = this.#handle.pointer;
+    const file = this.#file(range.file);
+    const start = api.clang_getLocationForOffset(unit, file, range.start);
+    const end = api.clang_getLocationForOffset(unit, file, range.end);
+    const outTokens: [Pointer] = [null];
+    const outCount: [number] = [0];
+    api.clang_tokenize(unit, api.clang_getRange(start, end), outTokens, outCount);
+    const [pointer] = outTokens;
+    const [count] = outCount;
+    if (count === 0) return [];
+    try {
+      const cursors = options.annotate ? this.#annotate(pointer, count) : null;
+      const tokens = koffi.decode(pointer, CXToken, count) as unknown[];
+      return tokens
+        .map((token, i): ClangToken => ({
+          kind: TOKEN_KINDS[api.clang_getTokenKind(token) as number] as ClangToken["kind"],
+          text: this.#string(api.clang_getTokenSpelling(unit, token)),
+          extent: this.#extent(api.clang_getTokenExtent(unit, token), "file"),
+          cursor: cursors ? (cursors[i] as Cursor) : null,
+        }))
+        // Clang includes the token that begins exactly at the end.
+        .filter((token) => token.extent.start.offset < range.end);
+    } finally {
+      api.clang_disposeTokens(unit, pointer, count);
+    }
+  }
+
+  #annotate(tokens: Pointer, count: number): Cursor[] {
+    const buffer = koffi.alloc(CXCursor, count) as unknown;
+    try {
+      this.#api.clang_annotateTokens(this.#handle.pointer, tokens, count, buffer);
+      return koffi.decode(buffer, CXCursor, count) as Cursor[];
+    } finally {
+      koffi.free(buffer);
+    }
+  }
+
+  // ---------------------------------------------------------------- diagnostics
+
+  diagnostics(): Diagnostic[] {
+    const set = this.#api.clang_getDiagnosticSetFromTU(this.#handle.pointer);
+    try {
+      return this.#diagnostics(set);
+    } finally {
+      this.#api.clang_disposeDiagnosticSet(set);
+    }
+  }
+
+  #diagnostics(set: unknown): Diagnostic[] {
+    const api = this.#api;
+    return Array.from({ length: api.clang_getNumDiagnosticsInSet(set) as number }, (_, i) => {
+      const diagnostic = api.clang_getDiagnosticInSet(set, i);
+      try {
+        return {
+          severity: SEVERITIES[api.clang_getDiagnosticSeverity(diagnostic) as number] as Diagnostic["severity"],
+          message: this.#string(api.clang_getDiagnosticSpelling(diagnostic)),
+          location: this.#location(api.clang_getDiagnosticLocation(diagnostic), "file"),
+          option: this.#string(api.clang_getDiagnosticOption(diagnostic, null)),
+          // This set belongs to the diagnostic; it must not be released separately.
+          notes: this.#diagnostics(api.clang_getChildDiagnostics(diagnostic)),
+        };
+      } finally {
+        api.clang_disposeDiagnostic(diagnostic);
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  #kindName(cache: Map<number, string>, name: keyof Api, kind: number): string {
+    let text = cache.get(kind);
+    if (text === undefined) {
+      text = this.#string(this.#api[name](kind));
+      cache.set(kind, text);
+    }
+    return text;
+  }
+
+  #cursor(value: unknown): Cursor | null {
+    const cursor = value as Cursor;
+    return isInvalid(cursor.kind) ? null : cursor;
+  }
+
+  #type(value: unknown): Type | null {
+    const type = value as Type;
+    return type.kind === 0 ? null : type;
+  }
+
+  #file(path: string): Pointer {
+    const file = this.#api.clang_getFile(this.#handle.pointer, path) as Pointer;
+    if (file === null) throw new LibclangError(`${path} is not part of this translation unit`);
+    return file;
+  }
+
+  #fileName(file: Pointer): string | null {
+    if (file === null) return null;
+    let name = this.#fileNames.get(file);
+    if (name === undefined) {
+      name = this.#string(this.#api.clang_getFileName(file));
+      this.#fileNames.set(file, name);
+    }
+    return name;
+  }
+
+  #location(location: unknown, mode: LocationMode): Location {
+    const file: [Pointer] = [null];
+    const line: [number] = [0];
+    const column: [number] = [0];
+    const offset: [number] = [0];
+    this.#api[LOCATION_FUNCTIONS[mode]](location, file, line, column, offset);
+    return { file: this.#fileName(file[0]), line: line[0], column: column[0], offset: offset[0] };
+  }
+
+  #extent(range: unknown, mode: LocationMode): Extent {
+    return {
+      start: this.#location(this.#api.clang_getRangeStart(range), mode),
+      end: this.#location(this.#api.clang_getRangeEnd(range), mode),
+    };
+  }
+}
