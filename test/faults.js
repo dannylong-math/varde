@@ -82,8 +82,8 @@ export const FAULTS = [
   {
     name: "attach a comment to the function before it",
     file: "src/core/build/attach.ts",
-    from: "    const decl = ended.at(-1);\n",
-    to: "    const decl = ended.at(-2) ?? ended.at(-1);\n",
+    from: 'const decl = choose(decls.filter((candidate) => candidate.range.start === next && candidate.kind !== "macro"));',
+    to: "const decl = decls.findLast((candidate) => candidate.range.end <= start) ?? choose(decls.filter((candidate) => candidate.range.start === next));",
   },
   {
     name: "take what a header says about itself for a comment about the namespace",
