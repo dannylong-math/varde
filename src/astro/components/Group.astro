@@ -1,0 +1,22 @@
+---
+/** A part of a page: a table of small members, then a box for each function. */
+import type { PageGroup } from "../outline.ts";
+import type { Site } from "../site.ts";
+import Documentation from "./Documentation.astro";
+import MemberTable from "./MemberTable.astro";
+import SymbolList from "./SymbolList.astro";
+import SymbolSection from "./SymbolSection.astro";
+
+interface Props {
+  site: Site;
+  group: PageGroup;
+}
+const { site, group } = Astro.props;
+const level = group.title === null ? 2 : 3;
+---
+
+{group.title !== null && !group.collapsed && <h2 id={group.id} class="varde-group-heading">{group.title}</h2>}
+{group.named?.docs && <Documentation site={site} docs={group.named.docs} level={2} />}
+{group.pages.length > 0 && <SymbolList site={site} items={group.pages} label={group.title ?? ""} />}
+{group.members.length > 0 && <MemberTable site={site} symbols={group.members} label={group.title ?? "Members"} level={level} />}
+{group.sections.map((section) => <SymbolSection site={site} section={section} level={level} />)}

@@ -1,0 +1,20 @@
+---
+/** Link to the line in the source code. */
+import type { Symbol } from "../../core/model.ts";
+import type { Site } from "../site.ts";
+
+interface Props {
+  site: Site;
+  symbol: Symbol;
+  /** Only "source", for places with little room. */
+  short?: boolean;
+}
+const { site, symbol, short = false } = Astro.props;
+const { file, line } = symbol.location;
+const url = site.sourceUrl(symbol.location);
+const name = file.split("/").at(-1);
+---
+
+{url !== null && (short
+  ? <a class="varde-source" href={url} aria-label={`Source of ${symbol.name}`}>source</a>
+  : <p class="varde-source"><a href={url}>{name}, line {line}</a></p>)}

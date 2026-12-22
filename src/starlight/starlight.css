@@ -1,0 +1,78 @@
+/*
+ * Gives Starlight the colours and fonts of the theme, also on hand-written pages, and tells the API pages where
+ * Starlight's fixed header ends. See `src/core/theme.ts` for the variables.
+ */
+@layer starlight, varde;
+
+@layer varde {
+  :root,
+  ::backdrop {
+    --sl-color-white: var(--varde-color-strong);
+    --sl-color-gray-1: var(--varde-color-strong);
+    --sl-color-gray-2: var(--varde-color-text);
+    --sl-color-gray-3: var(--varde-color-muted);
+    --sl-color-gray-4: var(--varde-color-boundary);
+    --sl-color-gray-5: var(--varde-color-line);
+    --sl-color-gray-6: var(--varde-color-surface);
+    --sl-color-gray-7: var(--varde-color-code);
+    --sl-color-black: var(--varde-color-background);
+
+    --sl-color-accent: var(--varde-color-accent);
+    --sl-color-accent-high: var(--varde-color-accent);
+    --sl-color-accent-low: var(--varde-color-surface);
+    --sl-color-text: var(--varde-color-text);
+    --sl-color-text-accent: var(--varde-color-accent);
+    --sl-color-text-invert: var(--varde-color-background);
+    --sl-color-bg: var(--varde-color-background);
+    --sl-color-bg-nav: var(--varde-color-background);
+    --sl-color-bg-sidebar: var(--varde-color-background);
+    --sl-color-bg-inline-code: var(--varde-color-code);
+    --sl-color-bg-accent: var(--varde-color-accent);
+    --sl-color-hairline-light: var(--varde-color-line);
+    --sl-color-hairline: var(--varde-color-line);
+    --sl-color-hairline-shade: var(--varde-color-line);
+
+    --sl-font: var(--varde-font-prose);
+    --sl-font-mono: var(--varde-font-code);
+    --sl-line-height: var(--varde-leading);
+    --sl-text-h1: 2.125rem;
+    --sl-text-h2: 1.5rem;
+    --sl-text-h3: 1.25rem;
+    --sl-text-h4: 1.0625rem;
+    --sl-text-h5: 1rem;
+    --sl-content-width: var(--varde-width);
+  }
+
+  :root {
+    --varde-sticky-top: calc(var(--sl-nav-height) + var(--sl-mobile-toc-height));
+  }
+
+  /* Everything around the text. */
+  :where(header.header, nav.sidebar, .right-sidebar, mobile-starlight-toc, footer) {
+    font-family: var(--varde-font-interface);
+  }
+
+  :where(header.header) kbd {
+    font-family: inherit;
+  }
+
+  /* The title and the text of an API page belong together. */
+  main:has(.varde) .content-panel:first-of-type {
+    padding-block-end: 0;
+  }
+
+  main:has(.varde) .content-panel + .content-panel {
+    border-block-start: 0;
+    padding-block-start: 1rem;
+  }
+
+  .sl-markdown-content {
+    font-size: var(--varde-size);
+  }
+
+  main h1,
+  .sl-markdown-content :is(h1, h2, h3, h4, h5, h6):not(:where(.not-content *)) {
+    font-family: var(--varde-font-headings);
+    overflow-wrap: anywhere;
+  }
+}

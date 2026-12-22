@@ -1,0 +1,102 @@
+---
+/**
+ * Everything below the title of an API page (SPEC.md section 7.5). The title itself is left to the layout, because
+ * Starlight has its own.
+ */
+import "virtual:varde/theme";
+import "./varde.css";
+import type { Page } from "../../core/model.ts";
+import { arrange, constrainedBy, derivedFrom, documentedRequirements, indexOf, outline, specializationsOf } from "../outline.ts";
+import type { Site } from "../site.ts";
+import Blocks from "./Blocks.astro";
+import Documentation from "./Documentation.astro";
+import Group from "./Group.astro";
+import Inlines from "./Inlines.astro";
+import Signature from "./Signature.astro";
+import Source from "./Source.astro";
+import SymbolList from "./SymbolList.astro";
+import Tokens from "./Tokens.astro";
+
+interface Props {
+  site: Site;
+  page: Page;
+  /** Hand-written pages that mention this one. */
+  backlinks?: { title: string; url: string }[];
+}
+const { site, page, backlinks = [] } = Astro.props;
+const { model } = site;
+const symbol = page.symbol === null ? null : site.symbol(page.symbol);
+const isType = page.kind === "class" || page.kind === "concept";
+const groups = outline(model, page);
+const open = groups.filter(({ collapsed }) => !collapsed);
+const collapsed = groups.filter((group) => group.collapsed);
+const requirements = page.kind === "concept" && symbol ? documentedRequirements(symbol) : [];
+// The summary comes first, then the declaration, then the rest of the comment.
+const { docs } = page;
+const place = docs ? site.at(docs.range) : site;
+const { first } = docs ? arrange(docs) : { first: [] };
+const rest = docs && { ...docs, brief: [], body: docs.body.filter((block) => !first.some((note) => note === block)) };
+const relations = [
+  { id: "constrained-by", title: "Used by", list: page.kind === "concept" && symbol ? constrainedBy(model, symbol.id) : [] },
+  { id: "specializations", title: "Specializations", list: page.kind === "class" && symbol ? specializationsOf(model, symbol.id) : [] },
+  { id: "derived", title: "Derived classes", list: page.kind === "class" && symbol ? derivedFrom(model, symbol.id) : [] },
+].filter(({ list }) => list.length > 0);
+---
+
+<div class="varde not-content" data-kind={page.kind}>
+  {docs && docs.brief.length > 0 && <p class="varde-lead"><Inlines site={place} inlines={docs.brief} /></p>}
+  {!docs && isType && <p class="varde-undocumented">Not documented.</p>}
+  {first.length > 0 && <div class="varde-text"><Blocks site={place} blocks={first} level={1} /></div>}
+  {isType && symbol && (
+    <div class="varde-declared">
+      {symbol.include !== null && <p class="varde-include"><code>#include &lt;{symbol.include}&gt;</code></p>}
+      <Signature site={site} symbol={symbol} />
+      <Source site={site} symbol={symbol} />
+    </div>
+  )}
+  {rest && <Documentation site={site} docs={rest} level={1} />}
+  {symbol && symbol.bases.length > 0 && (
+    <p class="varde-bases">Inherits from {symbol.bases.map((base, at) => <Fragment>{at > 0 && ", "}<code><Tokens site={site} tokens={base.type} /></code>{base.access !== "public" && ` (${base.access})`}</Fragment>)}.</p>
+  )}
+  {requirements.length > 0 && (
+    <Fragment>
+      <h2 id="requirements" class="varde-group-heading">Requirements</h2>
+      <ol class="varde-requirements">
+        {requirements.map(({ tokens, docs }) => (
+          <li>
+            <code><Tokens site={site} tokens={tokens} /></code>
+            {docs && <Documentation site={site} docs={docs} level={2} />}
+          </li>
+        ))}
+      </ol>
+    </Fragment>
+  )}
+  {indexOf(model, page).map(({ id, title, pages }) => (
+    <Fragment>
+      <h2 id={id} class="varde-group-heading">{title}</h2>
+      <SymbolList site={site} items={pages} label={title} />
+    </Fragment>
+  ))}
+  {open.map((group) => <Group site={site} group={group} />)}
+  {collapsed.map((group) => (
+    <details class="varde-collapsed">
+      <summary><h2 id={group.id} class="varde-group-heading">{group.title}</h2></summary>
+      <Group site={site} group={group} />
+    </details>
+  ))}
+  {relations.map(({ id, title, list }) => (
+    <Fragment>
+      <h2 id={id} class="varde-group-heading">{title}</h2>
+      <SymbolList site={site} items={list} label={title} />
+    </Fragment>
+  ))}
+  {backlinks.length > 0 && (
+    <Fragment>
+      <h2 id="backlinks" class="varde-group-heading">Mentioned in</h2>
+      <ul class="varde-backlinks">{backlinks.map(({ title, url }) => <li><a href={url}>{title}</a></li>)}</ul>
+    </Fragment>
+  )}
+</div>
+<script>
+  import "../client.ts";
+</script>

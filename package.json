@@ -31,6 +31,16 @@
       "varde-source": "./src/starlight/index.ts",
       "types": "./dist/starlight/index.d.ts",
       "default": "./dist/starlight/index.js"
+    },
+    "./components": {
+      "varde-source": "./src/astro/components/index.ts",
+      "types": "./dist/astro/components/index.d.ts",
+      "default": "./dist/astro/components/index.js"
+    },
+    "./starlight/components": {
+      "varde-source": "./src/starlight/components.ts",
+      "types": "./dist/starlight/components.d.ts",
+      "default": "./dist/starlight/components.js"
     }
   },
   "files": [
@@ -41,21 +51,28 @@
   ],
   "scripts": {
     "build": "node scripts/build.js",
-    "check": "tsc && astro check --root playground && eslint . --max-warnings 0",
-    "test": "vitest run --project unit",
+    "check": "tsc && astro check --root playground && astro check --tsconfig tsconfig.astro.json && eslint . --max-warnings 0",
+    "test": "vitest run --project unit --project components",
     "test:real": "vitest run --project real",
-    "test:browser": "bun run playground:build && playwright test",
+    "test:browser": "bun run playground:build && node scripts/build-demo.js && playwright test",
     "test:coverage": "vitest run --coverage",
     "test:package": "node scripts/test-package.js",
     "fugacity": "node scripts/fetch-fugacity.js",
     "doctor": "node --conditions=varde-source src/cli/main.ts doctor --config playground/varde.config.mjs",
     "playground:dev": "node --conditions=varde-source node_modules/astro/bin/astro.mjs dev --root playground",
-    "playground:build": "bun run build && astro build --root playground"
+    "playground:build": "bun run build && astro build --root playground",
+    "demo": "bun run build && astro dev --root playground --config demo.config.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/ibm-plex-sans": "5.3.1",
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/source-serif-4": "5.3.2",
+    "@fontsource/ibm-plex-mono": "5.3.2",
     "katex": "0.19.1",
     "koffi": "3.5.1",
     "satteri": "0.11.7",
+    "shiki": "4.8.2",
     "zod": "4.6.7"
   },
   "peerDependencies": {
@@ -70,6 +87,7 @@
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "@astrojs/starlight": "0.43.4",
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.1",
     "@types/node": "24.19.5",

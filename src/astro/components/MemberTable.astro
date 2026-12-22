@@ -1,0 +1,54 @@
+---
+/** Data members, type aliases and enumerators: one row each, because they are too small for a box. */
+import type { Symbol } from "../../core/model.ts";
+import { arrange } from "../outline.ts";
+import type { Site } from "../site.ts";
+import Blocks from "./Blocks.astro";
+import Inlines from "./Inlines.astro";
+import Name from "./Name.astro";
+import ReferenceTable from "./ReferenceTable.astro";
+import Source from "./Source.astro";
+import Tokens from "./Tokens.astro";
+import Unit from "./Unit.astro";
+
+interface Props {
+  site: Site;
+  symbols: Symbol[];
+  /** What the rows are, such as "Data members", for screen readers. */
+  label: string;
+  level: number;
+}
+const { site, symbols, label, level } = Astro.props;
+const hasUnits = symbols.some(({ docs }) => (docs?.unit ?? null) !== null);
+---
+
+<table class="varde-table varde-members" role="table" aria-label={label}>
+  <thead role="rowgroup" class="varde-head">
+    <tr role="row">
+      <th role="columnheader" scope="col">Name</th>
+      <th role="columnheader" scope="col">Description</th>
+      {hasUnits && <th role="columnheader" scope="col">Unit</th>}
+    </tr>
+  </thead>
+  <tbody role="rowgroup">
+    {symbols.map((symbol) => {
+      const place = symbol.docs ? site.at(symbol.docs.range) : site;
+      const { first, text } = symbol.docs ? arrange(symbol.docs) : { first: [], text: [] };
+      return (
+        <tr role="row" id={site.model.placements[symbol.id]?.anchor ?? undefined}>
+          <th role="rowheader" scope="row"><code><Name name={symbol.name} /></code></th>
+          <td role="cell">
+            <Blocks site={place} blocks={first} level={level} />
+            {symbol.docs
+              ? symbol.docs.brief.length > 0 && <p><Inlines site={place} inlines={symbol.docs.brief} /></p>
+              : <p class="varde-undocumented">Not documented.</p>}
+            <Blocks site={place} blocks={text} level={level} />
+            {symbol.docs && <ReferenceTable site={place} docs={symbol.docs} level={level} />}
+            <p class="varde-declaration"><code><Tokens site={site} tokens={symbol.signature} self={symbol.id} /></code>{" "}<Source site={site} symbol={symbol} short /></p>
+          </td>
+          {hasUnits && <td role="cell" class="varde-cell-unit"><Unit unit={symbol.docs?.unit ?? null} /></td>}
+        </tr>
+      );
+    })}
+  </tbody>
+</table>

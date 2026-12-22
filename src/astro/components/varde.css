@@ -1,0 +1,578 @@
+/*
+ * The look of the API pages. Colours, fonts and widths are variables; `src/core/theme.ts` has their values.
+ *
+ * The spacing rule of SPEC.md section 9.2: the gap between two functions (`--varde-gap-outside`) is more than twice
+ * the largest gap inside one (`--varde-gap`). So inside a box, use `--varde-gap` or less.
+ */
+@layer starlight, varde;
+
+@layer varde {
+  .varde {
+    --varde-gap: 1.125rem;
+    --varde-gap-outside: 4.25rem;
+    --varde-pad: 1.25rem;
+    /* The same in every table of a page, so that their columns line up from one function to the next. */
+    --varde-name-column: 10rem;
+    --varde-unit-column: 6.5rem;
+    --varde-small: 0.8125rem;
+
+    --varde-shiki-foreground: var(--varde-color-text);
+    --varde-shiki-background: transparent;
+    --varde-shiki-token-comment: var(--varde-color-syntax-comment);
+    --varde-shiki-token-keyword: var(--varde-color-syntax-keyword);
+    --varde-shiki-token-string: var(--varde-color-syntax-string);
+    --varde-shiki-token-string-expression: var(--varde-color-syntax-string);
+    --varde-shiki-token-constant: var(--varde-color-syntax-constant);
+    --varde-shiki-token-function: var(--varde-color-syntax-function);
+    --varde-shiki-token-parameter: var(--varde-color-text);
+    --varde-shiki-token-punctuation: var(--varde-color-text);
+    --varde-shiki-token-link: var(--varde-color-accent);
+
+    container-type: inline-size;
+    color: var(--varde-color-text);
+    font-family: var(--varde-font-prose);
+    font-size: var(--varde-size);
+    line-height: var(--varde-leading);
+  }
+
+  .varde :where(p, ul, ol, pre, h2, h3, h4, h5, h6, blockquote, table, hr) {
+    margin: 0;
+  }
+
+  .varde :where(a) {
+    color: var(--varde-color-accent);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.18em;
+  }
+
+  .varde :where(a:hover) {
+    color: var(--varde-color-strong);
+  }
+
+  .varde :where(a, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--varde-color-accent);
+    outline-offset: 2px;
+  }
+
+  .varde :where(code, pre) {
+    font-family: var(--varde-font-code);
+    font-size: 0.86em;
+    font-variant-ligatures: none;
+  }
+
+  .varde :where(pre code) {
+    font-size: inherit;
+  }
+
+  .varde-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* ------------------------------------------------------------ the box of a function */
+
+  .varde-symbol {
+    position: relative;
+    margin-block-start: var(--varde-gap-outside);
+    border: 1px solid var(--varde-color-boundary);
+    background: var(--varde-color-background);
+  }
+
+  /* Keeps the room for the bar. See SymbolSection.astro. */
+  .varde-symbol::before {
+    content: attr(data-spacer) / "";
+    visibility: hidden;
+  }
+
+  .varde-symbol::before,
+  .varde-symbol__bar {
+    display: block;
+    padding: 0.55rem var(--varde-pad);
+    border-block-end: 1px solid var(--varde-color-boundary);
+    font-family: var(--varde-font-code);
+    font-size: 1rem;
+    font-weight: 600;
+    font-variant-ligatures: none;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .varde-symbol__heading {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .varde-symbol__bar {
+    position: sticky;
+    inset-block-start: var(--varde-sticky-top, 0px);
+    background: var(--varde-color-surface);
+    color: var(--varde-color-strong);
+    pointer-events: auto;
+  }
+
+  .varde-symbol__body {
+    padding: var(--varde-pad);
+  }
+
+  /* Keyboard focus that goes up must not end behind the bar with the name. */
+  .varde-symbol__body :where(a, [tabindex]) {
+    scroll-margin-block: 3.5rem 1rem;
+  }
+
+  .varde-symbol__body > * + *,
+  .varde-overload > * + * {
+    margin-block-start: var(--varde-gap);
+  }
+
+  .varde-overload + .varde-overload {
+    border-block-start: 1px solid var(--varde-color-line);
+    padding-block-start: var(--varde-gap);
+  }
+
+  .varde-overload--others > * + * {
+    margin-block-start: 0.75rem;
+  }
+
+  .varde-overload--others .varde-signature + * {
+    margin-block-start: 0.4rem;
+  }
+
+  .varde-group-heading {
+    margin-block: var(--varde-gap-outside) 1rem;
+    color: var(--varde-color-strong);
+    font-family: var(--varde-font-headings);
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  /* ------------------------------------------------------------ signatures */
+
+  .varde-signature {
+    container-type: inline-size;
+    color: var(--varde-color-text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+  }
+
+  .varde-signature code {
+    font-size: 0.8125rem;
+  }
+
+  .varde-include code,
+  .varde-bases code {
+    font-size: 0.8125rem;
+  }
+
+  .varde-row {
+    display: block;
+  }
+
+  /* What does not fit goes on in the next line, a little further in. */
+  .varde-row,
+  .varde-part {
+    --varde-hang: 2ch;
+    padding-inline-start: calc(var(--varde-indent, 0) * 3ch + var(--varde-hang));
+    text-indent: calc(-1 * var(--varde-hang));
+  }
+
+  .varde-row > .varde-part {
+    padding-inline-start: 0;
+    text-indent: 0;
+  }
+
+  [data-indent="1"] {
+    --varde-indent: 1;
+  }
+
+  [data-indent="2"] {
+    --varde-indent: 2;
+  }
+
+  [data-indent="3"] {
+    --varde-indent: 3;
+  }
+
+  @container (max-width: 34rem) {
+    .varde-row {
+      padding-inline-start: 0;
+      text-indent: 0;
+    }
+
+    .varde-row > .varde-part {
+      display: block;
+      padding-inline-start: calc(var(--varde-indent, 0) * 2ch + var(--varde-hang));
+      text-indent: calc(-1 * var(--varde-hang));
+    }
+  }
+
+  .varde-token-self {
+    color: var(--varde-color-strong);
+    font-weight: 700;
+  }
+
+  .varde-token-param {
+    color: var(--varde-color-strong);
+    font-style: italic;
+  }
+
+  .varde-signature a,
+  .varde-declaration a,
+  .varde-table th a {
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  }
+
+  /* ------------------------------------------------------------ text */
+
+  .varde-text {
+    overflow-wrap: break-word;
+  }
+
+  .varde-text > * + * {
+    margin-block-start: 0.85rem;
+  }
+
+  .varde-lead {
+    margin: 0;
+    color: var(--varde-color-strong);
+    font-size: 1.25em;
+    line-height: 1.45;
+  }
+
+  .varde-text :where(p, li, td) code,
+  .varde-table td :where(p, li) code {
+    border-radius: 0.2em;
+    background: var(--varde-color-code);
+    padding: 0.1em 0.3em;
+    overflow-wrap: anywhere;
+  }
+
+  .varde .varde-invalid {
+    color: var(--varde-color-warning);
+  }
+
+  .varde-text :where(ul, ol) {
+    padding-inline-start: 1.4rem;
+  }
+
+  .varde-text :where(li + li) {
+    margin-block-start: 0.4rem;
+  }
+
+  .varde-text :where(li > * + *) {
+    margin-block-start: 0.4rem;
+  }
+
+  .varde-text-heading {
+    color: var(--varde-color-strong);
+    font-family: var(--varde-font-headings);
+    font-size: 1.1em;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .varde-text img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .varde-text blockquote {
+    border-inline-start: 2px solid var(--varde-color-line);
+    padding-inline-start: 1rem;
+    color: var(--varde-color-muted);
+  }
+
+  .varde-text hr {
+    border: 0;
+    border-block-start: 1px solid var(--varde-color-line);
+  }
+
+  .varde-scroll {
+    overflow: auto hidden;
+    scrollbar-width: thin;
+    scrollbar-color: var(--varde-color-boundary) transparent;
+  }
+
+  /* There is more to the right. The script takes the mark away at the end. */
+  .varde-scroll[data-more] {
+    mask-image: linear-gradient(to left, transparent, currentColor 3rem);
+  }
+
+  .varde-scroll[data-more]:focus-visible {
+    mask-image: none;
+  }
+
+  /* KaTeX puts its own margin around formulas, and a scroll bar would cut off tall ones. */
+  .varde-equation {
+    padding-block: 0.35rem;
+    text-align: center;
+  }
+
+  .varde-equation .katex-display {
+    margin: 0;
+  }
+
+  .varde .katex {
+    font-size: 1.05em;
+  }
+
+  .varde-code {
+    background: var(--varde-color-code);
+    padding: 0.85rem 1rem;
+    line-height: 1.6;
+  }
+
+  .varde-code pre {
+    font-size: 0.8125rem;
+  }
+
+  .varde-text-table {
+    border-collapse: collapse;
+    font-size: 0.95em;
+  }
+
+  .varde-text-table :where(th, td) {
+    border-block-end: 1px solid var(--varde-color-line);
+    padding: 0.4rem 1.25rem 0.4rem 0;
+    text-align: start;
+    vertical-align: baseline;
+  }
+
+  .varde-text-table [data-align="right"] {
+    text-align: end;
+  }
+
+  .varde-text-table [data-align="center"] {
+    text-align: center;
+  }
+
+  .varde-note {
+    border-inline-start: 2px solid var(--varde-color-boundary);
+    padding-inline-start: 1rem;
+  }
+
+  .varde-note--serious {
+    border-color: var(--varde-color-warning);
+  }
+
+  .varde-note__label {
+    color: var(--varde-color-strong);
+    font-family: var(--varde-font-interface);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .varde-note--serious > .varde-note__label {
+    color: var(--varde-color-warning);
+  }
+
+  .varde .varde-source,
+  .varde .varde-source a {
+    color: var(--varde-color-muted);
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  }
+
+  .varde-undocumented,
+  .varde-access,
+  .varde-source,
+  .varde-include,
+  .varde-bases,
+  .varde-brief-unit {
+    color: var(--varde-color-muted);
+    font-family: var(--varde-font-interface);
+    font-size: var(--varde-small);
+  }
+
+  /* ------------------------------------------------------------ reference tables */
+
+  .varde-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 0.95em;
+    line-height: 1.5;
+  }
+
+  .varde-table :where(th, td) {
+    padding: 0.33rem 1rem 0.33rem 0;
+    border-block-start: 1px solid var(--varde-color-line);
+    text-align: start;
+    vertical-align: baseline;
+    overflow-wrap: anywhere;
+  }
+
+  .varde-table :where(th, td):first-child {
+    width: var(--varde-name-column);
+  }
+
+  .varde-table :where(th, td):last-child {
+    padding-inline-end: 0;
+  }
+
+  .varde-table :where(th, td):nth-child(3) {
+    width: var(--varde-unit-column);
+  }
+
+  .varde-table .varde-head th {
+    border-block-start: 0;
+    color: var(--varde-color-muted);
+    font-family: var(--varde-font-interface);
+    font-size: var(--varde-small);
+    font-weight: 500;
+  }
+
+  /* Parameters after template parameters. */
+  .varde-table tbody.varde-head th {
+    padding-block-start: 1rem;
+  }
+
+  .varde-table tbody:not(.varde-head) th {
+    color: var(--varde-color-strong);
+    font-family: var(--varde-font-interface);
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+
+  .varde-table tbody th code {
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+
+  .varde-table td > * + * {
+    margin-block-start: 0.4rem;
+  }
+
+  .varde-unit,
+  .varde-cell-unit {
+    font-family: var(--varde-font-interface);
+    font-size: 0.875rem;
+  }
+
+  .varde-direction {
+    margin-inline-start: 0.5em;
+    white-space: nowrap;
+    color: var(--varde-color-muted);
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
+
+  .varde-members {
+    --varde-unit-column: 4rem;
+  }
+
+  .varde-declaration code {
+    color: var(--varde-color-muted);
+    font-size: 0.8125rem;
+  }
+
+  .varde-table td .varde-declaration code {
+    background: none;
+    padding: 0;
+  }
+
+  .varde-declaration .varde-token-self,
+  .varde-declaration .varde-token-param {
+    color: inherit;
+    font-weight: inherit;
+  }
+
+  .varde-index {
+    --varde-name-column: 15rem;
+  }
+
+  @container (max-width: 34rem) {
+    .varde-symbol::before,
+    .varde-symbol__bar,
+    .varde-symbol__body {
+      padding-inline: 1rem;
+    }
+
+    .varde-table,
+    .varde-table tbody {
+      display: block;
+    }
+
+    .varde-table .varde-head {
+      display: none;
+    }
+
+    /* Name and unit on one line, the description below them. */
+    .varde-table tr {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      column-gap: 1rem;
+      border-block-start: 1px solid var(--varde-color-line);
+      padding-block: 0.55rem;
+    }
+
+    .varde-table :where(th, td) {
+      border: 0;
+      padding: 0;
+    }
+
+    .varde-table :where(th, td):nth-child(n) {
+      width: auto;
+    }
+
+    .varde-table td:nth-child(2) {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+  }
+
+  /* ------------------------------------------------------------ pages */
+
+  .varde > * + * {
+    margin-block-start: var(--varde-gap);
+  }
+
+  .varde > * + .varde-symbol,
+  .varde > * + .varde-group-heading,
+  .varde > * + .varde-collapsed {
+    margin-block-start: var(--varde-gap-outside);
+  }
+
+  .varde > .varde-group-heading + :is(.varde-symbol, .varde-table) {
+    margin-block-start: 0;
+  }
+
+  .varde-declared > * + * {
+    margin-block-start: 0.6rem;
+  }
+
+  .varde-collapsed {
+    border-block-start: 1px solid var(--varde-color-boundary);
+    padding-block-start: 0.9rem;
+  }
+
+  .varde-collapsed > summary {
+    cursor: pointer;
+  }
+
+  .varde-collapsed > summary .varde-group-heading {
+    display: inline;
+  }
+
+  .varde-requirements {
+    padding: 0;
+    list-style: none;
+  }
+
+  .varde-requirements > li {
+    border-block-start: 1px solid var(--varde-color-line);
+    padding-block: 0.5rem;
+  }
+
+  .varde-requirements > li > code {
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+}

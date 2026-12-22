@@ -1,0 +1,19 @@
+---
+/** An API page in Starlight's layout, with its functions in the contents list. */
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import type { Page } from "../core/model.ts";
+import ApiPage from "../astro/components/ApiPage.astro";
+import { headings } from "../astro/outline.ts";
+import type { Site } from "../astro/site.ts";
+
+interface Props {
+  site: Site;
+  page: Page;
+  backlinks?: { title: string; url: string }[];
+}
+const { site, page, backlinks = [] } = Astro.props;
+---
+
+<StarlightPage frontmatter={{ title: page.title }} headings={headings(site.model, page)}>
+  <ApiPage site={site} page={page} backlinks={backlinks} />
+</StarlightPage>

@@ -1,0 +1,25 @@
+---
+/** A piece of C++ with its links. The text is exactly that of the tokens. */
+import type { Token } from "../../core/raw.ts";
+import type { Site } from "../site.ts";
+import Name from "./Name.astro";
+
+interface Props {
+  site: Site;
+  tokens: Token[];
+  /** Id of the declaration itself: its name stands out and does not link to itself. */
+  self?: string | null;
+}
+const { site, tokens, self = null } = Astro.props;
+// Shorter names go to the next line as a whole.
+const mayBreak = (name: string) => name.length > 30;
+---
+
+{tokens.map((token) => {
+  if (token.kind === "text") return token.text;
+  const name = mayBreak(token.text) ? <Name name={token.text} /> : token.text;
+  if (token.kind === "param") return <span class="varde-token-param">{name}</span>;
+  if (token.target === self) return <span class="varde-token-self">{name}</span>;
+  const url = site.symbolUrl(token.target);
+  return url === null ? name : <a href={url}>{name}</a>;
+})}

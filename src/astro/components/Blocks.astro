@@ -1,0 +1,89 @@
+---
+/** A description: paragraphs, lists, formulas, notes and so on. */
+import type { Block, NoteKind } from "../../core/model.ts";
+import type { Site } from "../site.ts";
+import Code from "./Code.astro";
+import Inlines from "./Inlines.astro";
+import Math from "./Math.astro";
+
+interface Props {
+  site: Site;
+  blocks: Block[];
+  /** Level of the heading that this text is below. */
+  level: number;
+}
+const { site, blocks, level } = Astro.props;
+const LABELS: Record<Exclude<NoteKind, "par">, string> = {
+  note: "Note",
+  warning: "Warning",
+  attention: "Attention",
+  remark: "Remark",
+  deprecated: "Deprecated",
+  since: "Since",
+  todo: "To do",
+  see: "See also",
+  pre: "Requires",
+  post: "Ensures",
+  invariant: "Invariant",
+};
+const isSerious = (kind: NoteKind) => ["warning", "attention", "deprecated"].includes(kind);
+---
+
+{blocks.map((block) => {
+  switch (block.type) {
+    case "paragraph":
+      return <p><Inlines site={site} inlines={block.children} /></p>;
+    case "heading": {
+      const Heading = `h${globalThis.Math.min(6, level + block.level)}` as "h2";
+      return <Heading class="varde-text-heading"><Inlines site={site} inlines={block.children} /></Heading>;
+    }
+    case "list": {
+      const List = block.ordered ? "ol" : "ul";
+      return (
+        <List start={block.ordered && block.start !== 1 ? block.start : undefined}>
+          {block.items.map((item) => <li><Astro.self site={site} blocks={item} level={level} /></li>)}
+        </List>
+      );
+    }
+    case "table":
+      return (
+        <div class="varde-scroll" data-label="Table">
+          <table class="varde-text-table">
+            <thead>
+              <tr>{block.header.map((cell, at) => <th scope="col" data-align={block.align[at]}><Inlines site={site} inlines={cell} /></th>)}</tr>
+            </thead>
+            <tbody>
+              {block.rows.map((row) => (
+                <tr>{row.map((cell, at) => <td data-align={block.align[at]}><Inlines site={site} inlines={cell} /></td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    case "math":
+      return <Math site={site} tex={block.tex} display />;
+    case "code":
+      return <Code site={site} text={block.text} lang={block.lang} />;
+    case "snippet":
+      return block.text === null
+        ? <p class="varde-invalid">The example {block.tag !== null && <Fragment><code>{block.tag}</code> of </Fragment>}<code>{block.file}</code> was not found.</p>
+        : <Code site={site} text={block.text} lang={block.lang} />;
+    case "verbatim":
+      return <div class="varde-code varde-scroll" data-label="Text"><pre>{block.text}</pre></div>;
+    case "quote":
+      return <blockquote><Astro.self site={site} blocks={block.children} level={level} /></blockquote>;
+    case "rule":
+      return <hr />;
+    case "html":
+      return <div class="varde-code varde-scroll" data-label="HTML"><pre>{block.html}</pre></div>;
+    case "note":
+      return (
+        <div class:list={["varde-note", { "varde-note--serious": isSerious(block.kind) }]}>
+          <p class="varde-note__label">
+            {block.kind === "par" ? <Inlines site={site} inlines={block.title ?? []} /> : LABELS[block.kind]}
+          </p>
+          <div class="varde-text"><Astro.self site={site} blocks={block.children} level={level} /></div>
+        </div>
+      );
+  }
+})}
