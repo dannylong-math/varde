@@ -1,0 +1,127 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { VardeOptions } from "../core/options.ts";
+import { checkNode, doctor, formatChecks } from "./doctor.ts";
+import type { Check, DoctorOptions } from "./doctor.ts";
+
+let root: string;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "varde-doctor-"));
+  mkdirSync(join(root, "include"));
+  writeFileSync(join(root, "include/shop.hpp"), "#include <vector>\nnamespace shop { std::vector<int> prices(); }\n");
+});
+afterEach(() => rmSync(root, { recursive: true }));
+
+function configure(changes: Partial<VardeOptions> = {}, file = "varde.config.mjs"): void {
+  const options: VardeOptions = { headers: ["include/*.hpp"], namespaces: ["shop"], ...changes };
+  writeFileSync(join(root, file), `export default ${JSON.stringify(options)};`);
+}
+
+/** `name: status` for each check. */
+const summary = (checks: Check[]): string[] => checks.map(({ name, status }) => `${name}: ${status}`);
+
+/** The only failed check. */
+async function failure(options: Partial<DoctorOptions> = {}): Promise<Check> {
+  const failed = (await doctor({ cwd: root, ...options })).filter((check) => check.status === "failed");
+  expect(failed).toHaveLength(1);
+  return failed[0] as Check;
+}
+
+describe("doctor", () => {
+  it("approves a working project", async () => {
+    configure({ compile: { includes: ["include"] } });
+    const checks = await doctor({ cwd: root });
+    expect(summary(checks)).toEqual([
+      "Node: ok", "libclang: ok", "Clang's headers: ok", "Config: ok", "Compile settings: ok", "Headers: ok",
+    ]);
+    expect(formatChecks(checks)).toContain("Everything works.");
+  });
+
+  it("still checks libclang when there is no config", async () => {
+    const checks = await doctor({ cwd: root });
+    expect(summary(checks)).toEqual([
+      "Node: ok", "libclang: ok", "Clang's headers: ok", "Config: failed", "Compile settings: skipped",
+    ]);
+  });
+
+  it("reports a libclang that is not there, from the environment and from the config", async () => {
+    configure();
+    expect(await failure({ env: { VARDE_LIBCLANG: "/none" } })).toMatchObject({
+      name: "libclang",
+      detail: "VARDE_LIBCLANG is /none, which does not exist",
+    });
+    // Another file, because Node loads each module only once.
+    configure({ libclang: "clang" }, "other.mjs");
+    expect((await failure({ config: "other.mjs" })).detail).toContain(join(root, "clang"));
+  });
+
+  it("reports a missing include, and what to add", async () => {
+    writeFileSync(join(root, "include/shop.hpp"), "#include <money.hpp>\n");
+    configure();
+    expect(await failure()).toMatchObject({
+      name: "Headers",
+      detail: expect.stringMatching(/1 error.*include\/shop\.hpp:1: 'money\.hpp' file not found/),
+      fix: "Add the folder that contains money.hpp to `compile.includes`",
+    });
+  });
+
+  it("reports other C++ errors", async () => {
+    writeFileSync(join(root, "include/shop.hpp"), "Unknown a;\nUnknown b;\n");
+    configure();
+    const { detail, fix } = await failure();
+    expect(detail).toContain("2 errors");
+    expect(fix).toContain("the same standard, includes and defines");
+  });
+
+  it.each<[string, Partial<VardeOptions>, string]>([
+    ["patterns that match nothing", { headers: ["include/*.hpp", "src/*.h"] }, "No files match src/*.h"],
+    ["comment files that are not there", { docs: ["groups.dox"] }, "No files match groups.dox"],
+    ["include folders that are not there", { compile: { includes: ["inc"] } }, "/inc"],
+    ["an unknown standard", { compile: { std: "c++1999" } }, "-std=c++1999"],
+    ["a missing compile_commands.json", { compile: { compileCommands: "none.json" } }, "none.json"],
+  ])("reports %s", async (_, changes, detail) => {
+    configure(changes);
+    const check = await failure();
+    expect(check.detail).toContain(detail);
+    expect(check.fix).toBeTruthy();
+  });
+});
+
+it("checkNode compares versions as numbers", () => {
+  expect(["22.23.4", "22.100.0", "24.0.0"].map((version) => checkNode(version).status)).toEqual(["ok", "ok", "ok"]);
+  expect(["22.23.3", "22.9.9", "8.99.99"].map((version) => checkNode(version).status)).toEqual(
+    Array(3).fill("failed"),
+  );
+});
+
+it("formatChecks shows fixes and counts problems", () => {
+  const failed: Check = { name: "B", status: "failed", detail: "two\nlines", fix: "do this" };
+  const text = formatChecks([{ name: "A", status: "ok", detail: "fine" }, failed, { name: "C", status: "skipped", detail: "later" }]);
+  expect(text).toBe("✓ A: fine\n✗ B: two\n    lines\n    Fix: do this\n- C: later\n\n1 problem found.");
+  expect(formatChecks([failed, failed])).toContain("2 problems found.");
+});
+
+describe("the command", () => {
+  const main = fileURLToPath(new URL("main.ts", import.meta.url));
+  const run = (...args: string[]): { status: number | null; stdout: string; stderr: string } =>
+    spawnSync(process.execPath, [main, ...args], { cwd: root, encoding: "utf8" });
+
+  it("exits with 0 when all is well and 1 when it is not", () => {
+    expect(run("doctor")).toMatchObject({ status: 1, stdout: expect.stringContaining("✗ Config") });
+    configure();
+    expect(run("doctor")).toMatchObject({ status: 0, stdout: expect.stringContaining("Everything works.") });
+    expect(run("doctor", "--config", "none.mjs")).toMatchObject({ status: 1 });
+  });
+
+  it("explains itself", () => {
+    expect(run("--help")).toMatchObject({ status: 0, stdout: expect.stringContaining("varde <command>") });
+    expect(run("--version")).toMatchObject({ status: 0, stdout: "0.0.0\n" });
+    expect(run()).toMatchObject({ status: 2, stderr: expect.stringContaining("Usage") });
+    expect(run("paint")).toMatchObject({ status: 2, stderr: expect.stringContaining("Unknown command: paint") });
+    expect(run("--paint")).toMatchObject({ status: 2, stderr: expect.stringContaining("--paint") });
+  });
+});
