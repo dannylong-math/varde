@@ -84,7 +84,7 @@ export function mentionsIn<N extends GuideNode>(root: N, source: string): Mentio
 export function readSource(original: string, parse: (source: string) => GuideNode): { source: string; mentions: Mention[] } {
   const { source, root, added } = escapePrices(original, parse);
   const mentions = mentionsIn(root, source).map((mention): Mention => {
-    const { offset = 0, column } = mention.node.position?.start ?? { column: 1 };
+    const { offset, column } = mention.node.position?.start as { offset: number; column: number };
     const lineStart = offset - column + 1;
     return { ...mention, column: mention.column - added.filter((place) => lineStart <= place && place < offset).length };
   });

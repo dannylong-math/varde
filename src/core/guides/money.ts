@@ -49,7 +49,7 @@ function pricesIn(root: GuideNode, source: string): number[] {
   const visit = (node: GuideNode, block: GuideNode): void => {
     if (node.type === "inlineMath" && !prices.has(block)) {
       const { start, end } = node.position as { start: { offset: number }; end: { offset: number } };
-      if (isMoney(source.slice(start.offset, end.offset), source.charAt(end.offset))) prices.set(block, pricesFrom(start.offset, block.position?.end.offset ?? source.length, source));
+      if (isMoney(source.slice(start.offset, end.offset), source.charAt(end.offset))) prices.set(block, pricesFrom(start.offset, (block.position as { end: { offset: number } }).end.offset, source));
     }
     for (const child of node.children ?? []) visit(child, PHRASING.has(node.type) ? block : node);
   };
@@ -62,6 +62,7 @@ export function escapePrices(source: string, parse: (source: string) => GuideNod
   let text = source;
   let root = parse(text);
   let added: number[] = [];
+  // Hardly ever more than once: for example, when code begins only after a price is out of its way.
   for (;;) {
     const starts = pricesIn(root, text);
     if (starts.length === 0) return { source: text, root, added };

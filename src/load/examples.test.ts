@@ -11,6 +11,6 @@ it("looks in the project and in the folders of `examples`", () => {
 });
 
 it("never leaves these folders", () => {
-  expect(paths("../secret")).toEqual([]);
-  for (const file of ["../../etc/passwd", "/etc/passwd", "a/../../../secret", "../..", "../site-old/a.cpp"]) expect(paths(file, ["examples"]), file).toEqual([]);
+  for (const file of ["../secret", "../site-old/a.cpp", ".."]) expect(paths(file), file).toEqual([]);
+  for (const file of ["../../etc/passwd", "/etc/passwd", "a/../../../secret", "../.."]) expect(paths(file, ["examples"]), file).toEqual([]);
 });

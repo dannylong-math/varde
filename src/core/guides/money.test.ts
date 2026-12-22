@@ -21,6 +21,8 @@ describe("a price", () => {
     expect(found("From $5 for `f::A` and [b](cpp:f::B) to $10")).toEqual(["1:13 code f::A", "1:24 link f::B"]);
     expect(escaped("$5 (`a$b`) or \\$6 or $7")).toBe("\\$5 (`a$b`) or \\$6 or $7");
     expect(escaped("**$5** to **$10**")).toBe("**\\$5** to **$10**");
+    // The two backticks are no code while a price is in their way.
+    expect(escapePrices("$``$5> $`", markdown)).toMatchObject({ source: "\\$``\\$5> $`", added: [0, 4] });
     expect(escaped("é 😀 $5 to $10")).toBe("é 😀 \\$5 to $10");
     expect(found("é 😀 $5 to $6 `f::A`")).toEqual(["1:15 code f::A"]);
   });
@@ -33,9 +35,9 @@ describe("a price", () => {
     for (const text of ["$x$ and $ y $", "$$5$$ 6", "a\n\n$$\n5 \n$$", "`$5` and `$6`", "only $5"]) expect(escaped(text)).toBe(text);
   });
 
-  it("is found in any text, which stays the same but for backslashes", () => {
+  it("is found in any text, which stays the same but for backslashes", async () => {
     const part = fc.constantFrom("$", "$", "$$", "5", "x", " ", "`", "``", "\\", "*", "**", "_", "|", "\n", "\n\n", "- ", "> ", "[a](b)", "<b>", "é");
-    void fc.assert(fc.property(fc.array(part, { maxLength: 25 }).map((parts) => parts.join("")), (text) => {
+    await fc.assert(fc.property(fc.array(part, { maxLength: 25 }).map((parts) => parts.join("")), (text) => {
       const { source, added } = escapePrices(text, markdown);
       expect([...added].reverse().reduce((all, at) => all.slice(0, at) + all.slice(at + 1), source)).toBe(text);
       expect(added.every((at) => source.startsWith("\\$", at))).toBe(true);

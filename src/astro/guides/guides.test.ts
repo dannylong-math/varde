@@ -127,13 +127,13 @@ describe("formulas", () => {
     expect(show("$\\frac{a*b*`c`$").html).toContain(">\\frac{a*b*`c`</code>");
   });
 
-  it("are in the text of a heading once", () => {
+  it("are in the text of a heading once", async () => {
     start();
     const texts: string[] = [];
     const headings = { name: "headings", element: { filter: ["h2"], visit: (node: object, context: { textContent: (node: never) => string }) => { texts.push(context.textContent(node as never)); } } };
     const options = { mdastPlugins: [cppLinks()], hastPlugins: [headings as never], features: { math: true } };
-    void markdownToHtml("## Height $h_i$ of a tree", options);
-    void mdxToJs("## Height $h_i$ of a tree", options);
+    await markdownToHtml("## Height $h_i$ of a tree", options);
+    await mdxToJs("## Height $h_i$ of a tree", options);
     expect(texts).toEqual(["Height h_i of a tree", "Height h_i of a tree"]);
   });
 

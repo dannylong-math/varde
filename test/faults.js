@@ -351,7 +351,7 @@ export const FAULTS = [
     noticedBy: "formulas are shown with the macros of the options, and money stays money",
     file: "src/core/guides/money.ts",
     from: "    if (starts.length === 0) return",
-    to: "    if (starts.length === 0 || text === source) return",
+    to: "    if (starts.length >= 0) return",
   },
   {
     name: "say nothing about a link from one guide to another that leads nowhere",
