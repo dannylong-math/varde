@@ -106,6 +106,7 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
     ...files.flatMap(({ parsed }) => parsed.flatMap((comment) => comment.problems)),
     ...attached.problems,
     ...checkNamespaces(attached.namespaces, { names, entities, isVisible }, options),
+    ...checkBlocks(attached, isVisible, entities),
     ...checkGroups(entities, attached.groups),
     ...families.problems,
     ...documents.problems,
@@ -201,6 +202,19 @@ function labelsOf(
     if (page !== undefined) addAnchors([part], page);
   }
   return labels;
+}
+
+/** An `@name` block that nothing is in has no place on any page. One whose members are hidden is hidden too. */
+function checkBlocks({ sections, memberships }: Attachments, isVisible: (entity: Entity) => boolean, entities: ReadonlyMap<string, Entity>): Problem[] {
+  const used = new Set([...memberships.values()].map(({ section }) => section));
+  const isShown = (scope: SectionDraft["scope"]): boolean => {
+    const around = shownScope(entities.get(scope?.id ?? "") ?? null);
+    return around === null || isVisible(around);
+  };
+  return sections.filter(({ id, scope }) => !used.has(id) && isShown(scope)).map(({ title, location: { file, line, column } }) => ({
+    rule: "orphan-comment", severity: "warning", message: `The block @name ${title} has no members`,
+    suggestion: "Put it right before what belongs to it, in the same scope, or remove it", file, line, column,
+  }));
 }
 
 function checkGroups(entities: ReadonlyMap<string, Entity>, groups: ReadonlyMap<string, GroupDraft>): Problem[] {

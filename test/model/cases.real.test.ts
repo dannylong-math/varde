@@ -438,3 +438,36 @@ void go();
     ]);
   });
 });
+
+it("an @name block without members is reported, unless what is in it is hidden", () => {
+  const model = modelOf(`#define F_ONLY 1
+/// @name Top
+/// Of nothing.
+/// @{
+/// @}
+namespace f {
+/// @name Empty
+/// Of nothing.
+/// @{
+/// @}
+/// @name Full
+/// @{
+
+int a;
+/// @}
+struct A {
+  /// @name Gone
+  /// Of nothing.
+private:
+  /// @name Hidden
+  /// Of something hidden.
+  int b;
+};
+namespace detail { struct B {
+  /// @name Unseen
+}; }
+}`, { include: { private: false } });
+  expect(problems(model)).toEqual([
+    "orphan-comment a.hpp:2 The block @name Top has no members", "orphan-comment a.hpp:7 The block @name Empty has no members", "orphan-comment a.hpp:17 The block @name Gone has no members",
+  ]);
+});
