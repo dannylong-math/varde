@@ -156,7 +156,10 @@ export function suppress(entities: ReadonlyMap<string, Entity>, { namespaces, in
         hideRest(child);
       }
     };
-    const top = [...entities.values()].filter(({ main }) => !entities.has(main.parent ?? "") || rules.get(main.parent ?? "") === "outside-namespaces");
+    const top = [...entities.values()].filter(({ main }) => {
+      const parent = main.parent ?? "";
+      return !entities.has(parent) || rules.get(parent) === "outside-namespaces";
+    });
     top.forEach(keep);
     top.forEach(hideRest);
   }

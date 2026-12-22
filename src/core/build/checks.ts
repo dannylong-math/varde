@@ -108,7 +108,7 @@ function checkNames(entity: Entity, { entry }: Part, sources: ReadonlyMap<string
 }
 
 function checkComplete(entity: Entity, docs: Documentation, report: Report): void {
-  const { main, location, decls } = entity;
+  const { main, decls } = entity;
   if (!isCallable(main.kind) || main.kind === "macro" || main.kind === "deduction-guide") return;
   // For these, there is seldom anything to say.
   if (main.attributes.some((attribute) => /^= (?:default|delete)/.test(attribute))) return;
@@ -127,7 +127,7 @@ function checkComplete(entity: Entity, docs: Documentation, report: Report): voi
     ...(hasResult && !docs.returns && docs.retvals.length === 0 ? ["the return value"] : []),
   ];
   if (parts.length === 0) return;
-  report("param-missing", `The comment of ${main.qualifiedName} does not describe ${parts.join(" and ")}`, "Add @param and @return", location.file, docs.range.file === location.file ? docs.range : location);
+  report("param-missing", `The comment of ${main.qualifiedName} does not describe ${parts.join(" and ")}`, "Add @param and @return", docs.range.file, docs.range);
 }
 
 /** Public symbols without documentation. An overload is covered by the documentation of another one. */

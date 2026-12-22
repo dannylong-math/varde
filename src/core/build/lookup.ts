@@ -86,7 +86,7 @@ export function parseQuery(text: string): Query | null {
 }
 
 /** `const int` and `int` are the same type for a parameter. */
-const normaliseType = (type: string): string => squeeze(type).replace(/^const (?!.*[*&])/, "").replace(/ const$/, "");
+const normaliseType = (type: string): string => squeeze(type).replace(/^const (?!.*[*&])/, "").replace(/ ?\bconst$/, "");
 
 /** What a finished list of symbols and places can tell about names. */
 export class Lookup {
@@ -140,25 +140,28 @@ export class Lookup {
   /** Null when this scope doesn't know the first part. */
   #inScope(scope: Entity | null, { parts, params, qualifiers }: Query): Entity[] | null {
     let current = [scope];
+    let result: Entity[] = [];
     for (const [i, part] of parts.entries()) {
       const isLast = i === parts.length - 1;
-      let found = [...new Set(current.flatMap((one) => this.#members(one, part.name)))];
-      const injected = current.filter((one) => one !== null && isClass(one.main.kind) && one.main.name === part.name) as Entity[];
+      let found = current.flatMap((one) => this.#members(one, part.name));
       // Inside a class, its name means the class. `Box::Box` and `Box(int)` are its constructors.
-      if (injected.length > 0 && (i === 0 || found.length === 0) && !(isLast && params)) found = injected;
-      found = pick(found, part.args);
+      if (!isLast || (i === 0 && !params)) {
+        found = found.map((one) => (one.main.kind === "constructor" ? (this.#entities.get(one.main.parent as string) as Entity) : one));
+      }
+      found = pick([...new Set(found)], part.args);
       if (i === 0 && found.length === 0) return null;
-      if (isLast) return matching(found, params, qualifiers);
+      result = found;
       current = found.filter(isScope);
     }
-    return null;
+    return matching(result, params, qualifiers);
   }
 
-  /** Members with this name, in the class itself or else in its base classes. */
+  /** Members with this name, in the class itself or else in its base classes. The name of a class is a member of it. */
   #members(scope: Entity | null, name: string, seen = new Set<Entity>()): Entity[] {
     if (scope) seen.add(scope);
     const own = this.#direct(scope).filter(({ main }) => squeeze(main.name) === name);
     if (own.length > 0 || !scope) return own;
+    if (isClass(scope.main.kind) && scope.main.name === name) return [scope];
     return scope.main.bases.flatMap(({ target }) => {
       const base = this.#entities.get(target ?? "");
       return base && !seen.has(base) ? this.#members(base, name, seen) : [];

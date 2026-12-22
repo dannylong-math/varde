@@ -209,7 +209,8 @@ export class Documents {
         case "symbol":
           return [this.#explicit(node.ref.query, node.children, range, subject)];
         case "link": {
-          const [, query] = /^[@\\]ref\s+(.+)$/.exec(node.url) ?? [];
+          // The parser has done those without a title.
+          const [, query] = /^[@\\]ref\s+(.+?)(?:\s+".*")?$/.exec(node.url) ?? [];
           return query === undefined ? [node] : [this.#explicit(query, node.children, range, subject)];
         }
         case "text":

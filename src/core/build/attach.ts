@@ -276,8 +276,6 @@ class FileAttacher {
     access.lastIndex = next;
     if (access.test(source.code)) next = source.nextCode(access.lastIndex);
     const around = this.#around(start);
-    // `, four` after a comment: the comma belongs to the enumerator before it.
-    if (around?.kind === "enumerator" && source.code[next] === ",") next = source.nextCode(next + 1);
 
     const macro = decls.find((decl) => decl.kind === "macro" && decl.range.start >= end);
     if (macro && macro.range.start < next) return { decl: macro };
@@ -296,8 +294,8 @@ class FileAttacher {
     const previous = source.previousCode(start);
     const isBetween = (from: number, pattern: RegExp): boolean => from <= start && pattern.test(source.code.slice(from, start));
     const ended = decls.filter(({ kind, range }) => kind !== "macro" && range.end <= previous && isBetween(range.end, /^[\s;,]*$/));
-    // Of several, the one that started last: in `struct { int x; } point;`, that is not the class.
-    const decl = ended.reduce<RawDecl | undefined>((last, one) => (last && last.range.start > one.range.start ? last : one), undefined);
+    // Of several, the last one: in `struct { int x; } point;`, that is not the class.
+    const decl = ended.at(-1);
     const macro = decls.findLast((candidate) => candidate.kind === "macro" && candidate.range.end <= start);
     if (macro && macro.range.end > previous && macro.range.endLine === source.position(start).line) return { decl: macro };
     if (decl) return { decl };
