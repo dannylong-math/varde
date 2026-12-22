@@ -190,7 +190,7 @@ Command line, for use outside a site build:
 | Command | Purpose |
 | --- | --- |
 | `varde doctor` | Check Node, libclang, compile settings and config, and print exact fixes |
-| `varde lint [--json]` | Check comments without building a site |
+| `varde lint [--json] [files]` | Check comments without building a site. With files, report only what is in those |
 | `varde dump` | Write the parsed model as JSON, for debugging and tests |
 
 The site itself is built with the normal `astro dev` and `astro build`.

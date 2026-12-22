@@ -11,6 +11,7 @@ C++ documentation tool for Astro. `SPEC.md` is the source of truth; section numb
 - `bun run test:coverage`: both, with the 100% rule. One file: `bunx vitest run src/clang/ffi.real.test.ts`.
 - `bun run test:browser`: builds the playground, then Playwright.
 - `bun run test:package`: installs the packed package in an empty project, on plain Node.
+- `node test/plugin/trial.ts`: the trial task for the skill in `claude-plugin`; the file says how.
 - `bun run fugacity`: fetch the pinned Fugacity commit into `.cache/fugacity`.
 
 Unit tests are `*.test.ts` next to the code; tests that need real programs are `*.real.test.ts`.
@@ -26,6 +27,7 @@ Node can strip, and import with `.ts` extensions.
   native code: only `src/core/comments/markdown.ts` imports it, and `src/index.ts` must not load that file. Keep its
   version equal to the one Astro uses (`test/repo/satteri.test.ts`).
 - Nothing in `src` imports from `test`.
+- Which problems fail a build or a command is decided only in `src/core/severity.ts`.
 - All Starlight code is in `src/starlight`.
 - The product must run on Node: no Bun-only APIs such as `Bun.file`.
 
@@ -34,6 +36,7 @@ Node can strip, and import with `.ts` extensions.
 - `src/core/raw.ts` and `src/core/model.ts` are the contract between stages. Change them deliberately and update every user in the same commit.
 - **Never regenerate an expected result just to make a test pass.** Work out by reading the C++ what is right, then fix the code or the expectation. Updating approved results is a separate command and a separate commit.
 - Write the fixture and expected model first, see the test fail, then implement.
+- A new lint rule needs a bad header in `test/lint/bad` and a line in the skill's `references/lint-rules.md`. All C++ in the skill is linted in the tests.
 - Nothing disappears silently: what can't be handled becomes a `Problem` or a suppressed symbol with a rule.
 - A missing link is better than a wrong one.
 - 100% line and branch coverage for `src/core` and `src/clang`. Don't add ignore pragmas to get there.

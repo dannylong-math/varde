@@ -4,8 +4,8 @@ varde reads C++ headers and their documentation comments with Clang, and turns t
 [Astro](https://astro.build) website. API reference and hand-written guides then share one build, one search and
 one theme. Comments keep Doxygen's syntax, but Doxygen itself is not needed.
 
-**Status: early development.** There are no API pages yet. What works is loading libclang from Node, the options,
-`varde doctor`, and a demo site without API pages. [SPEC.md](SPEC.md) has the plan; section 13 lists the
+**Status: early development.** There are no API pages yet. What works is reading headers and comments, the options,
+`varde doctor`, `varde lint`, `varde dump`, the Claude Code plugin, and a demo site without API pages. [SPEC.md](SPEC.md) has the plan; section 13 lists the
 checkpoints. varde is not on npm.
 
 ## Setup
@@ -47,6 +47,74 @@ Use `bun run test`, never `bun test`, which starts Bun's own test runner.
 Options are in `varde.config.mjs`, which both the website and the `varde` command read. See the
 [demo site](playground/varde.config.mjs) for an example and
 [src/core/options.ts](src/core/options.ts) for all options and defaults.
+
+## Checking comments
+
+`varde lint` checks the documentation comments without building a site. Run it in the folder with `varde.config.mjs`, or
+name that file with `--config`:
+
+```sh
+npx varde lint                       # everything
+npx varde lint ../include/shop.hpp   # reports only this file, but reads all, so that links work
+npx varde lint --json                # for programs
+```
+
+```text
+../include/shop.hpp:4:5  warning  unknown-command
+    Unknown command @parm
+    Fix: Write @param
+
+1 warning found.
+```
+
+[SPEC.md, section 10.1](SPEC.md) lists the rules. `undocumented` is off unless the config has `lint: { undocumented: true }`.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Nothing that fails: no problems, or only warnings |
+| 1 | An error, or a warning in strict mode, or the config or Clang doesn't work |
+| 2 | Wrong use, or a file that is not among `headers` and `docs` |
+
+Strict mode is the option `strict`: `"ci"` (the default) fails on warnings only when the environment variable `CI` is set, and
+`"always"` and `"never"` speak for themselves. An `unhandled-declaration` about a using declaration never fails.
+
+`--json` writes one object. When the config or Clang doesn't work, there is none, and the reason is on standard error.
+
+| Field | Meaning |
+| --- | --- |
+| `version` | `1`. Another number means that fields changed or went away |
+| `strict` | Whether warnings fail |
+| `failed` | Whether one of `problems` makes the command fail |
+| `problems` | A list of objects with `rule`, `severity` (`error` or `warning`), `message`, `suggestion` (text or null), `file`, `line` and `column` |
+| `elsewhere` | With files on the command line: the number of problems in other places |
+| `unknownFiles` | Files from the command line that are not among `headers` and `docs` |
+
+`file` is relative to the current folder, or absolute for files that are not yours, such as system headers. It is null for a
+problem with the options. Lines and columns count from 1 (0 when there is no place), and columns in UTF-16 units, as in most
+editors.
+
+## Claude Code plugin
+
+`claude-plugin/` has a skill that teaches Claude to write comments for varde, and a hook that runs `varde lint` after Claude
+edits a header, and gives Claude the problems in that file. The hook says nothing when there are none, and does nothing in a
+project without `varde.config.mjs`. It looks for the config in the folders around the header up to the root of the
+repository, and up to two levels below each of those. It handles files with the usual extensions of headers, such as `.h` and `.hpp`, and `.dox`.
+
+To try the plugin in one session, start Claude Code in your project with:
+
+```sh
+claude --plugin-dir /path/to/varde/claude-plugin
+```
+
+To install it for longer, use these commands inside Claude Code. This copies the plugin, so update it after a change:
+
+```text
+/plugin marketplace add /path/to/varde
+/plugin install varde@varde
+```
+
+The hook uses the varde that your project has installed, and runs your `varde.config.mjs`. varde is not on npm yet, so build it in its
+own folder with `bun install && bun run build`, and then in the folder of your website run `npm install /path/to/varde`.
 
 ## Licence
 
