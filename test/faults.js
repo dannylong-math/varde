@@ -216,8 +216,81 @@ export const FAULTS = [
   {
     name: "do not check the finished pages",
     file: "src/astro/index.ts",
-    from: "checkBuild(fileURLToPath(dir), run.loaded, run.settings)",
+    from: "checkBuild(fileURLToPath(dir), run.loaded, run)",
     to: "[]",
+  },
+  // ------------------------------------------------------------ hand-written pages
+  {
+    name: "link a name in a guide to the top of the page and not to the function",
+    file: "src/astro/guides/fill.ts",
+    from: "as { path: string }).path, found.place.anchor)",
+    to: "as { path: string }).path)",
+  },
+  {
+    name: "say nothing about a name in a guide that does not exist",
+    file: "src/astro/guides/middleware.ts",
+    from: "  reportGuide(page, problems);\n",
+    to: "",
+  },
+  {
+    name: "forget the front matter when counting the lines of a guide",
+    file: "src/astro/guides/plugin.ts",
+    from: "line: line + before, column",
+    to: "line, column",
+  },
+  {
+    name: "make a link of each name in a guide that could be meant",
+    file: "src/core/guides/names.ts",
+    from: "if (!query || (query.parts.length < 2 && !query.isGlobal)) return null;",
+    to: "if (!query) return null;\n    if (query.parts.length < 2) return this.link(code);",
+  },
+  {
+    name: "ignore which parts of a symbol a guide asks for",
+    file: "src/astro/guides/embed.ts",
+    from: "const parts = new Set(wanted as Part[]);",
+    to: "const parts = new Set(PARTS);",
+  },
+  {
+    name: "let a build pass with an embedded name that does not exist",
+    file: "src/astro/guides/embed.ts",
+    from: 'problem: problemAt(position, { rule, severity: "error", message, suggestion }) });\n  // Not only',
+    to: 'problem: problemAt(position, { rule, severity: "warning", message, suggestion }) });\n  // Not only',
+  },
+  {
+    name: "show an example up to the end of its file",
+    file: "src/core/build/snippets.ts",
+    from: "source.slice(start, second?.index)",
+    to: "source.slice(start)",
+  },
+  {
+    name: "list drafts on the API pages",
+    file: "src/astro/data.ts",
+    from: 'import.meta.env.MODE !== "production" || data.draft !== true',
+    to: 'import.meta.env.MODE !== "" || data.draft !== true',
+  },
+  {
+    name: "list a guide on the API pages because of its code blocks",
+    file: "src/core/guides/mentions.ts",
+    from: '      case "inlineCode":\n',
+    to: '      case "code":\n      case "inlineCode":\n',
+  },
+  {
+    name: "leave the guides off the API pages",
+    file: "src/astro/Route.astro",
+    from: "backlinks={backlinks}",
+    to: "backlinks={[]}",
+  },
+  {
+    name: "take the prices in a guide for a formula",
+    file: "src/core/guides/mentions.ts",
+    from: "isMoney(written, source.charAt(end.offset)) ?",
+    to: "isMoney(written, source.charAt(end.offset)) && written === \"\" ?",
+  },
+  {
+    name: "say nothing about a link from one guide to another that leads nowhere",
+    file: "src/astro/check/check.ts",
+    from: "const mention = inGuide.get(target.href);",
+    to: "const mention = isApi(path) ? inGuide.get(target.href) : undefined;",
   },
   // ------------------------------------------------------------ what only a browser can see
   {
