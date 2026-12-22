@@ -239,6 +239,38 @@ describe("blocks", () => {
   });
 });
 
+describe("what each symbol says", () => {
+  // Written out, because a test that takes the text from the model would not notice when it is beside another name.
+  const at: [string, number] = ["a.hpp", 1];
+  const Kind = symbol({ id: "lib::Kind", kind: "enum", name: "Kind", parent: "lib", signature: "enum {Kind|lib::Kind}", at, docs: { brief: "What there is." } });
+  const [apple, pear] = [["apple", "Red and round."], ["pear", "Green and long."]].map(([name = "", brief = ""]) =>
+    symbol({ id: `lib::Kind::${name}`, kind: "enumerator", name, parent: "lib::Kind", signature: `{${name}|lib::Kind::${name}}`, at, docs: { brief } })) as [Symbol, Symbol];
+  const pick = symbol({
+    id: "lib::pick", kind: "function", name: "pick", parent: "lib", signature: "{Kind|lib::Kind} {pick|lib::pick}({Kind|lib::Kind} <<k>> = {pear|lib::Kind::pear})", at,
+    docs: { brief: "Picks one.", body: [note("pre", "it is ripe"), note("post", "the tree is lighter"), note("invariant", "the tree stands")] },
+  });
+  const page = makePage({ kind: "namespace", path: "lib", title: "lib", sections: [{ anchor: "Kind", title: "Kind", symbols: [Kind.id, apple.id, pear.id] }, { anchor: "pick", title: "pick", symbols: [pick.id] }] });
+  const made = makeModel({ symbols: [Kind, apple, pear, pick], pages: [page] }, Object.fromEntries([apple, pear].map(({ id, name }) => [id, { page: "lib", anchor: `Kind-${name}`, section: "Kind" }])));
+  const show = () => render(ApiPage, { site: siteWith({ model: made }), page });
+  const rowsOf = (html: string) => [...html.matchAll(/<tr[^]*?<\/tr>/g)].map(([row]) => visible(row.replace(/<\/(?:t[hd]|p)>/g, "$& ")).replace(/\s+/g, " ").trim());
+
+  it("is beside its own name", async () => {
+    const rows = rowsOf(await show());
+    expect(rows).toContain("apple Red and round. apple");
+    expect(rows).toContain("pear Green and long. pear");
+  });
+
+  it("has the right word for each kind of condition", async () => {
+    const rows = rowsOf(await show());
+    expect(rows).toEqual(expect.arrayContaining(["Requires it is ripe", "Ensures the tree is lighter", "Invariant the tree stands"]));
+  });
+
+  it("links from a declaration to the place of a name, not only to its page", async () => {
+    const signature = /<pre class="varde-signature">(?:(?!<\/pre>)[^])*pick[^]*?<\/pre>/.exec((await show()).split('id="pick"')[1] ?? "")?.[0] ?? "";
+    expect([...signature.matchAll(/<a href="([^"]*)">([^<]*)</g)].map(([, url, name]) => `${name ?? ""} ${url ?? ""}`)).toEqual(["Kind /api/lib/#Kind", "Kind /api/lib/#Kind", "pear /api/lib/#Kind-pear"]);
+  });
+});
+
 describe("a function's section", () => {
   const pressure = pageAt("fugacity/pressure");
 

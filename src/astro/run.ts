@@ -71,10 +71,14 @@ export interface Run {
   guideSettings: GuideSettings | null;
   /** Addresses that need no file: redirects, and pages that a server makes. */
   flexible: readonly RegExp[];
-  /** What a guide says about C++. `body` is without front matter, and `file` relative to `root`. */
-  readGuide: (body: string, file: string) => Promise<GuideMention[]>;
+  /** What a guide says about C++. `body` is without front matter, of which `links` has the addresses, and `file` relative to `root`. */
+  readGuide: (body: string, file: string, links: readonly string[]) => Promise<GuideMention[]>;
   /** An example file for `<CppSnippet>`, or why there is none. It is read again each time. */
   readExample: (file: string) => Promise<Example | OutsideExample | null>;
+  /** Whether the site has Pagefind, so that the check misses its index. */
+  hasSearch?: boolean;
+  /** Set by the pages. Without it, they were made in another process, and nothing that they report arrives. */
+  hasRendered?: boolean;
   /** Reads the headers again. In here, so that Vite never sees the code that calls libclang. */
   load: (context: LoadContext) => Promise<void>;
 }

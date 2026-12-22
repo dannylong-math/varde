@@ -21,13 +21,16 @@ export function cppDocs(options: VardeOptions): StarlightPlugin {
           collection: "docs", locales: Object.keys(locales),
           ...(config.defaultLocale !== undefined && config.defaultLocale !== "root" && { defaultLocale: config.defaultLocale }),
         };
+        // As Starlight decides it. With `prerender: false`, it accepts no other settings.
+        const { pagefind = config.prerender ?? true } = config;
+        const hasSearch = pagefind !== false;
         // When varde is a link to another folder, that can have a Starlight of its own. Two copies of its styles are in
         // the wrong order.
         addIntegration({
           name: "varde/starlight",
           hooks: { "astro:config:setup": ({ updateConfig }) => void updateConfig({ vite: { resolve: { dedupe: ["@astrojs/starlight"] } } }) },
         });
-        addIntegration(varde(options, { layout: fileURLToPath(new URL("./Layout.astro", import.meta.url)), guides }));
+        addIntegration(varde(options, { layout: fileURLToPath(new URL("./Layout.astro", import.meta.url)), guides, search: hasSearch }));
         // Compiled, it is JavaScript, like this file.
         const extension = import.meta.url.endsWith(".ts") ? "ts" : "js";
         addRouteMiddleware({ entrypoint: fileURLToPath(new URL(`./route-data.${extension}`, import.meta.url)) });
@@ -36,8 +39,7 @@ export function cppDocs(options: VardeOptions): StarlightPlugin {
         updateConfig({ customCss: [THEME_MODULE, adapter, ...(config.customCss ?? [])] });
 
         // Otherwise all operators are the same word. Not with brackets: in `f(Tree)`, `Tree` has to be a word.
-        const { pagefind } = config;
-        if (pagefind !== false) {
+        if (hasSearch) {
           const search = typeof pagefind === "object" ? pagefind : {};
           updateConfig({ pagefind: { ...search, index: { includeCharacters: "+-*/%=!<>|^~", ...search.index } } });
         }

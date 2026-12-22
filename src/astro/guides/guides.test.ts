@@ -184,6 +184,11 @@ describe("the place in a guide", () => {
     expect(readGuide('<CppSymbol name="a" />', join(root, "c.mdx"), true)).toEqual([{ kind: "symbol", name: "a", overload: null, line: 4, column: 1 }]);
     // Astro reports that.
     expect(readGuide("<a", join(root, "c.mdx"), true)).toEqual([]);
+    writeFileSync(join(root, "h.md"), "---\ntitle: x\nhero:\n  actions:\n    - link: /a/\n    - link: cpp:f::a\n---\n[b](/b/)\n");
+    expect(readGuide("[b](/b/)", join(root, "h.md"), true, ["/a/", "cpp:f::a", "/made-elsewhere/"])).toEqual([
+      { kind: "url", url: "/a/", line: 5, column: 13 }, { kind: "link", name: "f::a", line: 6, column: 13 }, { kind: "url", url: "/made-elsewhere/", line: 0, column: 0 },
+      { kind: "url", url: "/b/", line: 8, column: 1 },
+    ]);
   });
 });
 

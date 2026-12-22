@@ -1,4 +1,5 @@
 // Whole builds of sites with hand-written pages: links by name, embedded parts, backlinks and what stops a build.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -103,6 +104,32 @@ it("has no false alarms on an ordinary site", () => {
   expect(read("index.html")).toMatch(/<a [^>]*href="\/docs\/api\/lib\/Tree\/"/);
 });
 
+it("reports links in the front matter that lead nowhere, and lists the guide on the pages of the others", () => {
+  const more = "template: splash\nhero:\n  actions:\n    - text: Go\n      link: /nowhere/\n    - text: Tree\n      link: cpp:lib::Tree\n    - text: cut\n      link: /api/lib/cut/\nnext:\n  link: /gone/\n  label: x\n";
+  const { build } = start(starlight(), { "src/content/docs/index.md": guide("Start", "Hello.", more) });
+  const { status, output, read } = build();
+  expect(status, output).toBe(0);
+  expect(output).toContain("src/content/docs/index.md:7: The link to /nowhere/ leads nowhere");
+  expect(output).toContain("src/content/docs/index.md:13: The link to /gone/ leads nowhere");
+  expect(mentioned(read("api/lib/Tree/index.html"))).toEqual(["Start /"]);
+  expect(mentioned(read("api/lib/cut/index.html"))).toEqual(["Start /"]);
+});
+
+it("says that formulas have no styles, and that the pages must be made in this process", () => {
+  const { build, write } = start(starlight("", ", math: { guides: false }"), {
+    "src/content/docs/index.mdx": guide("Start", '<span class="katex">x</span>'), "src/content/docs/a.md": guide("A", "$x$"),
+    "include/a.hpp": HEADER.replace("A tree.", "A tree of \\f$x\\f$."),
+  });
+  const { output, read } = build();
+  // Not those of the API, which bring their styles.
+  expect(output).toContain("The formulas on the page / have no styles (math-invalid)");
+  expect(content(read("a/index.html"))).toContain("<p>$x$</p>");
+  write({ "astro.config.mjs": readFileSync(join(project?.folder ?? "", "astro.config.mjs"), "utf8").replace("const site = {", "const site = { experimental: { parallelPrerender: true },") });
+  const parallel = build();
+  expect(parallel.status).not.toBe(0);
+  expect(parallel.output).toContain("varde does not work with `experimental.parallelPrerender`");
+});
+
 it("resolves relative links as browsers do when addresses have no slash at the end", () => {
   const { build } = start(starlight("", "", 'trailingSlash: "never",'), {
     "src/content/docs/index.md": guide("Start", "[a](guides/a)"), "src/content/docs/guides/a.md": guide("A", "[b](b) [t](../api/lib/Tree) [gone](guides/b)"), "src/content/docs/guides/b.md": guide("B", "x"),
@@ -177,6 +204,7 @@ import { glob } from "astro/loaders";
 import { cppLoader } from ${JSON.stringify(join(fileURLToPath(new URL("../../src", import.meta.url)), "astro/collection.ts"))};
 export const collections = { guides: defineCollection({ loader: glob({ base: "guides", pattern: "*.md" }) }), cpp: defineCollection({ loader: cppLoader() }) };`,
     "src/pages/guides/[id].astro": `---
+import "virtual:varde/theme";
 import { getCollection, render } from "astro:content";
 export const getStaticPaths = async () => (await getCollection("guides")).map((entry) => ({ params: { id: entry.id }, props: { entry } }));
 const { Content } = await render(Astro.props.entry);

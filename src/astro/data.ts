@@ -21,8 +21,7 @@ function log(problems: readonly Problem[]): void {
 }
 
 /** `from` is the text in the store, or the model of the development server. */
-let current: { from: string | Loaded; hidden: readonly Suppressed[]; site: Site } | null = null;
-const NONE: readonly Suppressed[] = [];
+let current: { from: string | Loaded; hidden: readonly Suppressed[] | null; site: Site } | null = null;
 
 /** Reads the model again only when it has changed, which it does while the development server runs. */
 export async function loadSite(): Promise<Site> {
@@ -30,9 +29,9 @@ export async function loadSite(): Promise<Site> {
   // Not from the store: Astro keeps the middleware that it has loaded, and with it the store as it was at that time.
   const from = (run?.live ? run.loaded : null) ?? await readStore();
   // The store doesn't have their names, so that no server gets them. Guides are checked where the headers are read.
-  const hidden = run?.loaded?.model.suppressed ?? NONE;
+  const hidden = run?.loaded?.model.suppressed ?? null;
   if (current?.from === from && current.hidden === hidden) return current.site;
-  const { model, sources } = typeof from === "string" ? JSON.parse(from) as Loaded : from;
+  const { model, sources, hasHidden = false } = typeof from === "string" ? JSON.parse(from) as Loaded : from;
   const site = createSite({
     model,
     base,
@@ -40,7 +39,7 @@ export async function loadSite(): Promise<Site> {
     ending,
     macros,
     namespaces,
-    hidden,
+    ...(hidden === null ? { fullNames: hasHidden } : { hidden }),
     sourceUrl: ({ file, line }) => sources[file]?.replace("{line}", String(line)) ?? null,
     onProblem(problem) {
       if (currentRun()?.problems.add("pages", problem) ?? true) log([problem]);
@@ -77,19 +76,32 @@ export async function loadExample(file: unknown): Promise<Example | OutsideExamp
 }
 
 /** What each guide says, by its id. Reading Markdown takes longer than anything else here. */
-const read = new Map<string, { body: string; mentions: GuideMention[] }>();
+const read = new Map<string, { from: string; mentions: GuideMention[] }>();
 let linked: { site: Site; lists: Map<string, Backlink[]> } | null = null;
 
 interface GuideEntry {
   id: string;
   body?: string;
   filePath?: string;
-  data: { title?: string; draft?: boolean };
+  data: { title?: string; draft?: boolean } & FrontMatterLinks;
+}
+
+/** What Starlight makes links of. The front matter of other sites can have anything there. */
+interface FrontMatterLinks {
+  hero?: { actions?: { link?: unknown }[] };
+  prev?: { link?: unknown } | string | boolean;
+  next?: { link?: unknown } | string | boolean;
+}
+
+function frontMatterLinks({ hero, prev, next }: FrontMatterLinks): string[] {
+  const actions = Array.isArray(hero?.actions) ? hero.actions : [];
+  return [...actions, prev, next].map((one) => (typeof one === "object" ? one.link : null)).filter((link) => typeof link === "string");
 }
 
 /** The guides that mention each API page. A build does this once, and the development server for each page that it shows. */
 export async function loadBacklinks(site: Site): Promise<Map<string, Backlink[]>> {
   const run = currentRun();
+  if (run) run.hasRendered = true;
   if (!settings || !run) return new Map();
   if (run.command === "build" && linked?.site === site) return linked.lists;
   // The same as Starlight's own condition for making a page.
@@ -98,9 +110,11 @@ export async function loadBacklinks(site: Site): Promise<Map<string, Backlink[]>
   const guides: Guide[] = [];
   for (const { id, body = "", filePath = null, data } of entries) {
     let known = read.get(id);
-    if (known?.body !== body) {
+    const links = frontMatterLinks(data);
+    const from = JSON.stringify([links, body]);
+    if (known?.from !== from) {
       const isMarkdown = filePath !== null && /\.(?:md|mdx|markdown|mdown|mkdn|mkd|mdwn)$/.test(filePath);
-      known = { body, mentions: isMarkdown ? await run.readGuide(body, filePath) : [] };
+      known = { from, mentions: isMarkdown ? await run.readGuide(body, filePath, links) : [] };
       read.set(id, known);
     }
     guides.push({ id, title: data.title ?? id, address: guideAddress(id, settings, site.urls), file: filePath, mentions: known.mentions });

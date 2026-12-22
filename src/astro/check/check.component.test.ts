@@ -1,6 +1,6 @@
 // The check of finished pages, run on pages that the components really make.
 import { beforeAll, describe, expect, it } from "vitest";
-import { model as makeModel, page, symbol } from "../../../test/model/build.ts";
+import { model as makeModel, namedBlock, page, symbol } from "../../../test/model/build.ts";
 import { demoModel } from "../../../test/model/index.ts";
 import { renderAll } from "../../../test/support/render.ts";
 import type { Model } from "../../core/model.ts";
@@ -107,6 +107,40 @@ describe("a small library", () => {
     const short = html.get("api/index.html")?.replaceAll('href="/api/lib/Tree/"', 'href="/api/lib/Tree"') ?? "";
     expect(check(new Map(html).set("api/index.html", short), { model: small })).toEqual([expect.stringContaining("links to /api/lib/Tree, but the address of that page is /api/lib/Tree/")]);
   });
+});
+
+it("misses the index of the search when the site has one", () => {
+  const found = checkOutput({ model: demoModel, base: "/", urls, html: pages, files: [...pages.keys(), ...OTHERS], fragments: null, hasSearch: true });
+  expect(found.map(({ message }) => message)).toEqual(["The site has no search index, but it should have one: there are no .pf_fragment files"]);
+});
+
+it("finds a block of members that no page describes", async () => {
+  const at: [string, number] = ["a.hpp", 1];
+  const area = symbol({ id: "area", kind: "variable", name: "area", section: "s", signature: "int {area|area}", at });
+  const block = namedBlock("s", "Sizes", "All in metres.");
+  const made = makeModel({ symbols: [area], namedSections: [block], pages: [page({ kind: "namespace", path: "global", title: "Global scope", sections: [{ anchor: "area", title: "area", symbols: ["area"] }] })] });
+  const html = await renderAll(made);
+  expect(check(html, { model: made })).toEqual([]);
+  const path = "api/global/index.html";
+  expect(check(new Map(html).set(path, (html.get(path) as string).replace("Sizes</h2>", "</h2>")), { model: made })).toEqual([expect.stringContaining("/api/global/ does not show the title of the block Sizes")]);
+  // The page is taken from the model, but the block is found without what the page says.
+  const lost: Model = { ...made, placements: {}, pages: { global: { ...(made.pages["global"] as Model["pages"][string]), sections: [] } } };
+  expect(check(html, { model: lost })).toContainEqual(expect.stringContaining("No page describes the block Sizes"));
+});
+
+it("warns once about formulas without styles", () => {
+  const formula = '<span class="katex">x</span>';
+  const run = (head: string, more: object = {}) => checkOutput({
+    model: demoModel, base: "/docs", urls: createUrls("/docs", "/api"), html: [["a/index.html", head + formula], ["b/index.html", head + formula], ["c/index.html", "<p>x"]], files: [], fragments: null,
+    styles: new Map([["_astro/a b.css", "p{} .katex .katex-mathml{clip:x}"], ["_astro/other.css", ".katex{color:red}"]]), ...more,
+  }).filter(({ rule }) => rule === "math-invalid").map(({ message, severity }) => `${severity} ${message}`);
+  const link = (url: string) => `<link rel="stylesheet" href="${url}">`;
+  expect(run(link("/docs/_astro/other.css"))).toEqual(["warning The formulas on the page /docs/a/ and 1 other have no styles"]);
+  expect(run(link("/docs/_astro/a%20b.css"))).toEqual([]);
+  expect(run(link("../_astro/a%20b.css"))).toEqual([]);
+  expect(run("<style>.katex .katex-mathml{}</style>")).toEqual([]);
+  // Nobody knows what is in there.
+  expect(run(link("https://cdn.example/katex.css"))).toEqual([]);
 });
 
 it("finds a page that is missing, and one that nothing links to", () => {
