@@ -1,0 +1,30 @@
+---
+title: Estimate a harvest
+description: A guide that uses everything varde offers to hand-written pages.
+---
+
+import { CppSnippet, CppSymbol } from "varde/components";
+
+This guide estimates how much fruit an orchard yields. It also shows what guides can do with the C++ headers.
+
+## Plant the trees
+
+Each tree is an `orchard::Tree`, made from [its height](cpp:orchard::Tree::height). A tree of height $h$ carries
+
+$$
+n = 12 h^2
+$$
+
+fruits. The example is compiled together with the library, so it can't go out of date:
+
+<CppSnippet file="examples/harvest.cpp" tag="plant" />
+
+## Weigh the fruit
+
+One function weighs [a single tree](<cpp:orchard::fruit_mass(const Tree<T>&, T)>), and its overload a whole orchard:
+
+<CppSymbol name="orchard::fruit_mass" overload={2} show={["signature", "summary", "params", "returns"]} />
+
+With fruits of 150 g each:
+
+<CppSnippet file="examples/harvest.cpp" tag="harvest" />
