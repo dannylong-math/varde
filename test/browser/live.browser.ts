@@ -240,6 +240,29 @@ test("the page stays where it was scrolled to", async ({ page, orchard }) => {
   await see.poll(position).toBe(before);
 });
 
+test("sections stay as the reader has set them, also if the address leads to one", async ({ page, orchard }) => {
+  await page.goto(`${orchard.url}/api/orchard/Tree/#part--member-functions`);
+  const sections = page.locator(".varde-section");
+  const button = page.locator(".varde-collapse-all");
+  await see(button).toHaveText("Collapse all");
+  await page.locator(".varde-section:has(#part--member-functions) > summary").click();
+  const states = () => sections.evaluateAll((list) => list.map((section) => [section.querySelector("h2")?.id, section.hasAttribute("open")]));
+  const before = await states();
+  expect(new Set(before.map(([, isOpen]) => isOpen))).toEqual(new Set([true, false]));
+  await page.evaluate(() => scrollTo(0, 150));
+  await mark(page);
+  orchard.edit(TREE, "A fruit tree.", "A tree with apples.");
+  await see(content(page)).toContainText("A tree with apples.");
+  expect(await isMarked(page)).toBe(false);
+  await see(button).toHaveText("Collapse all");
+  expect(await states()).toEqual(before);
+  await see.poll(() => page.evaluate(() => Math.round(scrollY))).toBe(150);
+  // Coming to the page again is another matter.
+  await page.goto(`${orchard.url}/api/`);
+  await page.goto(`${orchard.url}/api/orchard/Tree/#part--member-functions`);
+  await see(page.locator(".varde-section:has(#part--member-functions)")).toHaveAttribute("open", "");
+});
+
 test("a page that is still being loaded during a change is not left behind", async ({ page, orchard, context }) => {
   // Vite keeps a message for later only while nobody is connected at all.
   const other = await context.newPage();
@@ -391,6 +414,20 @@ test("notices also appear where Astro's client router changes the pages", async 
     await mark(page);
     await page.locator("a.up").click();
     await see(page.getByRole("heading", { level: 1 })).toHaveText("API reference");
+    expect(await isMarked(page)).toBe(true);
+    // The sections of the new page work too, and so do links into them.
+    const button = page.locator(".varde-collapse-all");
+    await button.click();
+    await see(button).toHaveText("Expand all");
+    await see(page.locator(".varde-section[open]")).toHaveCount(0);
+    await page.evaluate(() => {
+      const link = document.createElement("a");
+      link.href = "#part--index-classes";
+      link.textContent = "Go";
+      document.body.prepend(link);
+    });
+    await page.getByRole("link", { name: "Go", exact: true }).click();
+    await see(page.locator(".varde-section[open]")).toHaveCount(1);
     expect(await isMarked(page)).toBe(true);
     site.edit(TREE, "class Tree {", "class Tree { int =");
     await see(notice(page)).toContainText("The C++ code has errors.");

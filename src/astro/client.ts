@@ -42,19 +42,68 @@ const barObserver = new ResizeObserver((entries) => {
 });
 for (const bar of document.querySelectorAll(".varde-symbol__bar")) barObserver.observe(bar);
 
-/** A link to something in a collapsed part has to open it; not every browser does that. */
-function reveal(): void {
-  let id = location.hash.slice(1);
+const sections = (): HTMLDetailsElement[] => [...document.querySelectorAll<HTMLDetailsElement>(".varde > .varde-section")];
+const isAnyOpen = (): boolean => sections().some(({ open }) => open);
+
+/** The button that closes all sections says what it would do now, also after a reader has closed the last one alone. */
+function label(): void {
+  const button = document.querySelector<HTMLElement>(".varde-collapse-all");
+  if (!button) return;
+  button.textContent = isAnyOpen() ? "Collapse all" : "Expand all";
+  button.hidden = false;
+}
+
+/** Opens what is closed around the target of a link. Browsers don't do that for the heading of a closed section. */
+function reveal(hash: string): void {
+  let id = hash.slice(1);
   try {
     id = decodeURIComponent(id);
   } catch {
     // Not every address that people type is well formed.
   }
   const target = document.getElementById(id);
-  const closed = target?.closest("details:not([open])");
-  if (!target || !closed) return;
-  closed.setAttribute("open", "");
-  target.scrollIntoView();
+  let isHidden = false;
+  for (let closed = target?.closest("details:not([open])"); closed; closed = closed.parentElement?.closest("details:not([open])")) {
+    closed.setAttribute("open", "");
+    isHidden = true;
+  }
+  if (isHidden) target?.scrollIntoView();
 }
-addEventListener("hashchange", reveal);
-reveal();
+
+// On the document, because `<ClientRouter />` puts other pages in the place of this one, and does not load this file again.
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  if (event.target.closest(".varde-collapse-all")) {
+    const open = !isAnyOpen();
+    for (const section of sections()) section.open = open;
+    return;
+  }
+  // The address may be the same as before, and then nothing else tells that a link was used.
+  const link = event.target.closest<HTMLAnchorElement>("a[href*='#']");
+  const isElsewhere = event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+  if (link && !isElsewhere && link.href.split("#")[0] === location.href.split("#")[0]) reveal(link.hash);
+});
+document.addEventListener("toggle", label, true);
+addEventListener("hashchange", () => reveal(location.hash));
+document.addEventListener("astro:after-swap", () => {
+  label();
+  reveal(location.hash);
+});
+
+/**
+ * The development server loads the page again at each save. What the reader has closed or opened stays so then, also
+ * if the address leads there. Returns whether there was something to keep.
+ */
+function keepSections(): boolean {
+  const KEY = "varde-sections";
+  addEventListener("pagehide", () => {
+    sessionStorage.setItem(KEY, JSON.stringify(sections().map((section) => [section.querySelector("h2")?.id, section.open])));
+  });
+  const [navigation] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  if (navigation?.type !== "reload") return false;
+  const kept = new Map(JSON.parse(sessionStorage.getItem(KEY) ?? "[]") as [string, boolean][]);
+  for (const section of sections()) section.open = kept.get(section.querySelector("h2")?.id ?? "") ?? section.open;
+  return kept.size > 0;
+}
+if (!import.meta.hot || !keepSections()) reveal(location.hash);
+label();
