@@ -810,6 +810,20 @@ export const FAULTS = [
     to: "void [message, suggestion];",
   },
   {
+    name: "leave template arguments out of code in HTML",
+    noticedBy: "code templates",
+    file: "src/core/comments/commands.ts",
+    from: "      pairTags(inner, tokens, []);\n",
+    to: "",
+  },
+  {
+    name: "show two places with the same name on a page",
+    noticedBy: "keeps the first of several on a page, and reports the others",
+    file: "src/core/build/build.ts",
+    from: "if (known.has(key)) repeated.add(anchor);",
+    to: "void repeated;",
+  },
+  {
     name: "leave a function out of the class that @relates names",
     noticedBy: "lists functions with the classes that they name",
     file: "src/core/build/build.ts",
