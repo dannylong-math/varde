@@ -1,7 +1,7 @@
 /** Each invariant is broken on purpose, in a model that is right otherwise. */
 import { describe, expect, it } from "vitest";
 import { code, docs, text } from "../../../test/doxygen/hand-written.ts";
-import type { Documentation, Model, Symbol, SymbolRef } from "../model.ts";
+import type { Documentation, Model, Symbol, SymbolRef, Using } from "../model.ts";
 import type { RawDecl, RawProgram } from "../raw.ts";
 import { parseOptions } from "../options.ts";
 import { type DocsEntry, parseComment } from "../comments/parse.ts";
@@ -29,7 +29,7 @@ const program: RawProgram = {
     decl("variable", "a", "int a;"), decl("function", "f", "void f(int x);"), decl("variable", "b", "int b,"),
     { ...decl("variable", "c", "int b, *c;"), signature: code("int *c") }, decl("namespace", "detail", "namespace detail { }"),
   ],
-  diagnostics: [], unhandled: [], includes: [],
+  diagnostics: [], unhandled: [], usings: [], includes: [],
 };
 const options = parseOptions({ headers: ["a.hpp"], namespaces: ["::"], include: { internalNamespaces: ["detail"] } });
 
@@ -46,6 +46,8 @@ function violations(change: (model: Model) => void, changes: Partial<Evidence> =
   change(model);
   return checkInvariants(model, evidence(changes)).map(({ message }) => message);
 }
+const using = (parts: Partial<Using>): Using =>
+  ({ name: "x", access: "public", isConstructor: false, signature: [], targets: [], docs: null, section: null, location: decl("variable", "a", "int a;").range, ...parts });
 const symbolOf = (model: Model, name: string): Symbol => model.symbols[`id ${name}`] as Symbol;
 const code2 = (value: string) => ({ type: "code" as const, text: value, ref: null });
 const ref = (parts: Partial<SymbolRef>): SymbolRef => ({ query: "q", target: null, status: "unresolved", ...parts });
@@ -59,6 +61,8 @@ describe("finds", () => {
   it.each<[string, (model: Model) => void, string]>([
     ["a symbol that is nowhere", (model) => model.suppressed.pop(), "detail is on 0 pages and 0 times in the list of hidden symbols"],
     ["a block that is not there", (model) => (symbolOf(model, "a").section = "@Gone"), "a is in the block @Gone, which does not exist"],
+    ["a using declaration of something hidden", (model) => (symbolOf(model, "a").usings = [using({ targets: ["id detail"] })]), "a names a hidden member with using"],
+    ["a using declaration in a block that is not there", (model) => (symbolOf(model, "a").usings = [using({ section: "@Gone" })]), "a has a using declaration in the block @Gone, which does not exist"],
     ["a block in something hidden", (model) => {
       model.namedSections["@N"] = { id: "@N", title: "N", docs: null, parent: "id detail", isFamily: false, location: decl("variable", "a", "int a;").range };
     }, "The block @N is in something hidden"],

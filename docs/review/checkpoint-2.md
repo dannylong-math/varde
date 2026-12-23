@@ -37,7 +37,7 @@ The names in the last column are folders in `test/fixtures`.
 | `@internal` hides what follows it, and Doxygen was told to show it | 3 | `visibility` |
 | Doxygen documents `[[deprecated]]` as if it were a comment. We list it with the attributes | 6 | `attributes`, `namespaces` |
 | Doxygen leaves out classes, enums and functions that are only declared, or for which it can't read the declaration. Clang can | 4 | `attach-orphans`, `classes`, `enums`, `friends` |
-| Doxygen makes this up. It is not in the header, or is a second mention of something else | 14 | `declarators`, `enums`, `file-comments`, `friends`, `ignored`, `inheritance`, `namespaces`, `out-of-class`, `redeclared`, `structured-bindings` |
+| Doxygen makes this up. It is not in the header, or is a second mention of something else | 25 | `declarators`, `enums`, `file-comments`, `friends`, `ignored`, `inheritance`, `namespaces`, `usings`, `out-of-class`, `redeclared`, `structured-bindings` |
 | Doxygen copies the members of a class template into its specialisations | 7 | `class-specializations`, `link-clashes` |
 | Doxygen misreads the code, where Clang does not | 45 | `aliases`, `attributes`, `class-specializations`, `constraints`, `functions`, `macro-parts`, `special-members`, `templates`, `unusual`, `unusual-parts`, `variable-templates` |
 | Doxygen reads a macro as code without knowing what it stands for. Clang expands it | 59 | `generated`, `generated-members`, `macro-parts` |

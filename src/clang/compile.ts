@@ -12,12 +12,13 @@ export class CompileSettingsError extends Error {
 /**
  * Absolute paths of the files that match the glob patterns, sorted, and each file once. Links to folders are
  * followed, which Node's own `globSync` does not do. Hidden folders and `node_modules` are left out, unless a
- * pattern starts with them.
+ * pattern starts with them, and so is what matches one of `exclude`.
  */
-export function findFiles(patterns: readonly string[], root: string): string[] {
+export function findFiles(patterns: readonly string[], root: string, exclude: readonly string[] = []): string[] {
   const found = new Map<string, FoundFile>();
+  const excluded = patternPlaces(exclude, root);
   for (const file of patterns.flatMap((pattern) => matches(pattern, root))) {
-    if (file.dead) continue;
+    if (file.dead || excluded.matches(file.path)) continue;
     const known = found.get(file.real);
     // The path without links is the one that other headers use.
     if (!known || (known.linked && !file.linked)) found.set(file.real, file);
@@ -42,16 +43,20 @@ interface FoundFile {
  * What decides which files belong to the patterns, for noticing changes: a path that `matches` may be one of
  * `findFiles`, now or when it exists. All are below one of `places`, which are folders and files.
  */
-export function patternPlaces(patterns: readonly string[], root: string): { places: string[]; matches: (path: string) => boolean } {
-  const all = patterns.map((pattern) => splitPattern(pattern, root));
-  return {
-    places: [...new Set(all.map(({ base }) => base))],
-    matches: (path) => all.some(({ base, rest }) => (rest === null ? path === base : path.startsWith(join(base, "/")) && matchesGlob(relative(base, path), rest))),
-  };
+export function patternPlaces(patterns: readonly string[], root: string, exclude: readonly string[] = []): { places: string[]; matches: (path: string) => boolean } {
+  const [all, others] = [patterns, exclude].map((list) => list.map((pattern) => splitPattern(pattern, root))) as [Pattern[], Pattern[]];
+  const isIn = (path: string, list: readonly Pattern[]): boolean =>
+    list.some(({ base, rest }) => (rest === null ? path === base : path.startsWith(join(base, "/")) && matchesGlob(relative(base, path), rest)));
+  return { places: [...new Set(all.map(({ base }) => base))].filter((base) => !isIn(base, others)), matches: (path) => isIn(path, all) && !isIn(path, others) };
 }
 
 /** The part of a pattern before the first wildcard, and what comes after it; null when there is none. */
-function splitPattern(pattern: string, root: string): { base: string; rest: string | null } {
+interface Pattern {
+  base: string;
+  rest: string | null;
+}
+
+function splitPattern(pattern: string, root: string): Pattern {
   const parts = pattern.split("/");
   const magic = parts.findIndex((part) => /[*?[{]|[@+!]\(/.test(part));
   if (magic < 0) return { base: resolve(root, pattern), rest: null };

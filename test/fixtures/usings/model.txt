@@ -1,0 +1,84 @@
+page namespace f "f"
+  = namespace f @3-71
+  > f/Base
+  > f/Table
+  > f/A
+  > f/B
+  > f/C
+page class f/Base "f::Base"
+  = struct f::Base @5-21
+    : Has members.
+  #Base Base
+    = constructor f::Base::Base(int) @7
+      : From a number.
+  #go go
+    = method f::Base::go() @9 #go-*
+      : Goes.
+    = method f::Base::go(int) @11 #go-*
+      : Goes far.
+  #size size
+    = field f::Base::size @13
+      : How big.
+  #type type
+    = type-alias f::Base::type @14
+  #tell tell
+    = method f::Base::tell() @15
+  #E E
+    = enum f::Base::E @16
+    = enumerator f::Base::E::one @16 #E-one
+  #help help
+    = method f::Base::help() @18 (protected)
+  #secret secret
+    = method f::Base::secret() @20 (private)
+page class f/Table "f::Table"
+  = struct f::Table @23-30
+    : Takes arguments.
+  #Table Table
+    = constructor f::Table::Table(int) @26
+      : From a size.
+  #reinit reinit
+    = method f::Table::reinit(T) @28
+      : Empties it.
+  #value value
+    = type-alias f::Table::value @29
+page class f/A "f::A"
+  = struct f::A @34-50
+    : Uses them.
+    using Base (constructors) -> f::Base
+      : Starts in the same way.
+    using go -> f::Base::go, f::Base::go
+    using size -> f::Base::size
+    using type -> f::Base::type
+      : The type.
+    using tell -> f::Base::tell
+    using one -> f::Base::E::one
+    using operator= -> ?
+    using inner -> ?
+    using help -> f::Base::help (protected)
+      : Helps {go -> f/A#go}.
+    using E -> f::Base::E (private)
+      : Out of sight.
+    using one -> f::Base::E::one (private)
+  #go go
+    = method f::A::go(char) @38
+page class f/B "f::B"
+  = struct f::B @52-65
+    : In a template.
+    using reinit -> f::Table::reinit
+    using value -> f::Table::value
+    using Table (constructors) -> f::Table
+    using Parent (constructors) -> f::Table
+    using x -> ? (name Of the other)
+    using operator= -> ? (name Of the other)
+  #Parent Parent
+    = type-alias f::B::Parent @54
+page class f/C "f::C"
+  = struct f::C @67-70
+    : Of an instance.
+    using reinit -> f::Table::reinit
+    using Table (constructors) -> f::Table
+name Of the other in f::B
+hidden outside-namespaces F_USE
+hidden internal-namespace f::detail
+hidden hidden-parent f::detail::Hidden
+hidden hidden-parent f::detail::Hidden::inner

@@ -148,6 +148,11 @@ export class Lookup {
     return symbols([...others]);
   }
 
+  /** The members of a class with this name, those that it inherits included. */
+  membersOf(scope: Entity, name: string): Entity[] {
+    return this.#members(scope, squeeze(name));
+  }
+
   /** Null when this scope doesn't know the first part. */
   #inScope(scope: Entity | null, { parts, params, qualifiers }: Query): Entity[] | null {
     let current = [scope];
@@ -159,6 +164,8 @@ export class Lookup {
       if (!isLast || (i === 0 && !params)) {
         found = found.map((one) => (one.main.kind === "constructor" ? (this.#entities.get(one.main.parent as string) as Entity) : one));
       }
+      // `Box<T>` in a specialisation of `Box` is not the class around it, as `Box` is.
+      if (part.args !== "") found = found.flatMap((one) => (one.main.specializationArgs === null || !isClass(one.main.kind) ? [one] : this.#siblings(one)));
       found = pick([...new Set(found)], part.args);
       if (i === 0 && found.length === 0) return null;
       result = found;
@@ -177,6 +184,11 @@ export class Lookup {
       const base = this.#entities.get(target ?? "");
       return base && !seen.has(base) ? this.#members(base, name, seen) : [];
     });
+  }
+
+  /** A template and all its specialisations, by one of these. */
+  #siblings({ main: { name, parent } }: Entity): readonly Entity[] {
+    return this.#namesIn(this.#entities.get(parent ?? "") ?? null).get(name) as Entity[];
   }
 
   #namesIn(scope: Entity | null): ReadonlyMap<string, Entity[]> {

@@ -80,7 +80,7 @@ function checkPages({ pages, placements }: Model): Problem[] {
 }
 
 /** Links lead to something visible, and all names have been looked up. */
-function checkLinks({ symbols, groups, namedSections, files, pages, placements }: Model): Problem[] {
+function checkLinks({ symbols, groups, namedSections, files, pages, mainPage, placements }: Model): Problem[] {
   const problems: Problem[] = [];
   const checkTokens = (name: string, lists: readonly (readonly Token[] | null)[]): void => {
     for (const token of lists.flatMap((tokens) => tokens ?? [])) {
@@ -89,7 +89,7 @@ function checkLinks({ symbols, groups, namedSections, files, pages, placements }
   };
   const checkRef = (name: string, { query, status, target, place }: SymbolRef): void => {
     const isResolved = status === "resolved";
-    const isRight = isResolved ? place !== undefined && has(pages, place.page) && (target === null || has(placements, target)) : place === undefined && target === null;
+    const isRight = isResolved ? place !== undefined && (has(pages, place.page) || (mainPage !== undefined && place.page === "")) && (target === null || has(placements, target)) : place === undefined && target === null;
     if (status === "pending" || !isRight) problems.push(violation(`The link ${query} in ${name} leads nowhere`));
   };
   const checkDocs = (name: string, docs: Documentation | null): void => {
@@ -115,12 +115,20 @@ function checkLinks({ symbols, groups, namedSections, files, pages, placements }
     for (const id of symbol.groups) if (!has(groups, id)) problems.push(violation(`${name} is in the group ${id}, which does not exist`));
     checkDocs(name, symbol.docs);
     for (const { docs } of requirements) checkDocs(name, docs);
+    for (const { signature, targets, docs, section } of symbol.usings ?? []) {
+      checkTokens(name, [signature]);
+      checkDocs(name, docs);
+      if (!targets.every((id) => has(placements, id))) problems.push(violation(`${name} names a hidden member with using`));
+      if (section !== null && !has(namedSections, section)) problems.push(violation(`${name} has a using declaration in the block ${section}, which does not exist`));
+    }
   }
   for (const { id, parent } of Object.values(namedSections)) {
     if (parent !== null && !has(symbols, parent)) problems.push(violation(`The block ${id} is in something hidden`));
   }
   for (const { id, docs } of [...Object.values(groups), ...Object.values(namedSections)]) checkDocs(id, docs);
   for (const { path, docs } of Object.values(files)) checkDocs(path, docs);
+  for (const { kind, title, docs } of Object.values(pages)) if (kind === "text") checkDocs(title, docs);
+  checkDocs("the main page", mainPage?.docs ?? null);
   return problems;
 }
 
@@ -133,7 +141,7 @@ function problemsAt({ problems }: Model, rules: readonly string[]): (range: { fi
 
 /** Each documentation comment is about something, or reported. */
 function checkComments(model: Model, { parsed, used }: Evidence): Problem[] {
-  const isReported = problemsAt(model, ["orphan-comment", "unhandled-declaration"]);
+  const isReported = problemsAt(model, ["orphan-comment"]);
   return parsed.flatMap(({ comment, entries }) =>
     entries.flatMap((entry) => {
       if (entry.type !== "docs" || used.has(entry) || (!entry.docs && entry.copies.length === 0)) return [];

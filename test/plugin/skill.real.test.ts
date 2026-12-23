@@ -91,7 +91,7 @@ describe("what the text says about surprising behaviour", () => {
 
   it("is true for align* and for comments of using declarations", () => {
     expect(rulesOf("/// A.\n///\n/// \\f{align*}{ a &= b \\\\ c &= d \\f}\nvoid f();\n")).toEqual([]);
-    expect(rulesOf("/// A.\nstruct A {\n  /// X.\n  int x;\n};\n/// B.\nstruct B : A {\n  /// Shown.\n  using A::x;\n};\n")).toEqual(["unhandled-declaration", "unhandled-declaration"]);
+    expect(rulesOf("/// A.\nstruct A {\n  /// X.\n  int x;\n};\n/// B.\nstruct B : A {\n  /// Shown.\n  using A::x;\n};\n")).toEqual([]);
   });
 
   it("is true for @copydoc of a name with overloads", () => {

@@ -1,7 +1,6 @@
 /** Small cases that need no fixture of their own. Doxygen is asked about the fixtures only. */
 import { describe, expect, it } from "vitest";
 import type { Model, Symbol } from "../../src/core/model.ts";
-import { isFailure } from "../../src/core/severity.ts";
 import { lines, modelOf, problems } from "../support/build.ts";
 
 describe("comments", () => {
@@ -153,14 +152,7 @@ describe("problems", () => {
   });
 });
 
-it("warns about using declarations in classes, which are not mistakes", () => {
-  const model = modelOf("namespace f {\nstruct A { void go(); };\nstruct B : private A {\n  using A::go;\n};\n}");
-  expect(model.problems).toMatchObject([{
-    rule: "unhandled-declaration", severity: "warning", line: 4, message: "The inherited member that this using declaration names is not listed in this class",
-  }]);
-});
-
-it("only warns about comments of using declarations, because their place is right", () => {
+it("only using declarations in classes can have comments", () => {
   const model = modelOf(`namespace f {
 struct A { void go(); int size; };
 struct B : A {
@@ -175,10 +167,64 @@ using ::f::A;
 }
 /// In none.
 using f::B;`);
-  expect(model.problems.map(({ rule, line, column }) => [rule, line, column])).toEqual([
-    ["unhandled-declaration", 4, 7], ["unhandled-declaration", 5, 12], ["unhandled-declaration", 7, 7], ["orphan-comment", 8, 7], ["orphan-comment", 10, 5], ["orphan-comment", 13, 5],
-  ]);
-  expect(model.problems.filter((problem) => isFailure(problem, true)).map(({ line }) => line)).toEqual([8, 10, 13]);
+  expect(problems(model)).toEqual([8, 10, 13].map((line) => expect.stringMatching(`^orphan-comment a.hpp:${line} `) as string));
+  expect(lines(model, /^(using|:)/)).toEqual(["using go -> f::A::go", ": Makes it visible.", "using size -> f::A::size (private)", ": Hidden."]);
+});
+
+describe("using declarations", () => {
+  const HEADER = `namespace f {
+/// @anchor a A.
+struct A { int x; int y; int z; int nothing; protected: int p; };
+/// B.
+struct B : A {
+  /// Shown. @anchor shown
+  using A::x;
+  using A::y;
+  using A::z;
+ protected:
+  /// Protected.
+  using A::p;
+ private:
+  /// Private.
+  using A::nothing;
+};
+/// See @ref shown.
+void go();
+}`;
+
+  it("are hidden as members are", () => {
+    const usings = (include: object) => lines(modelOf(HEADER, { include }), /^using/);
+    expect(usings({ protected: false, private: false })).toEqual(["using x -> f::A::x", "using y -> f::A::y", "using z -> f::A::z"]);
+    // Without the members, only what has a comment is left.
+    expect(usings({ undocumented: false, private: false })).toEqual(["using x -> ?", "using p -> ? (protected)"]);
+    const model = modelOf(HEADER, { include: { protected: false, private: false } });
+    expect(problems(model)).toEqual([]);
+    expect(lines(model, /See/)).toEqual([": See {shown -> f/B#shown}."]);
+  });
+
+  it("find the member through aliases, but not in a parameter or in a circle", () => {
+    const model = modelOf(`namespace f {
+template <class T> struct A { int x; int y; void operator()(); struct In { int y; }; };
+template <class T> using Other = A<T>;
+template <class T> struct B : Other<T>, A<T>::In, T::Out {
+  using Other<T>::x;
+  using Other<T>::operator();
+  using Other<T>::nothing;
+  using A<T>::In::y;
+  using T::Out::y;
+  using Mine = typename T::Mine;
+  using Mine::Mine;
+};
+struct C : std::string {
+  using std::string::size;
+  using std::string::string;
+};
+}`.replace(/^/, "#include <string>\n"));
+    expect(lines(model, /^using/)).toEqual([
+      "using x -> f::A::x", "using operator() -> f::A::operator()", "using nothing -> ?", "using y -> ?", "using y -> ?", "using Mine (constructors) -> ?",
+      "using size -> ?", "using string (constructors) -> ?",
+    ]);
+  });
 });
 
 it("does not say that @} closes an @name without braces", () => {
@@ -215,14 +261,14 @@ void valueOf();`, { namespaces: ["::"], families: { names: false } });
   expect(Object.keys(model.pages)).toEqual([
     "f", "f/toString", "f/hasOwnProperty", "f/__proto__", "constructor", "valueOf", "topics/constructor", "topics/__proto__", "global",
   ]);
-  // `constructor` is a group and a namespace.
+  // `constructor` is a group and a namespace. As in Doxygen, @ref means the group.
   expect(lines(model, /^(#|:)/)).toEqual([
-    ": `toString`, {hasOwnProperty() -> f/hasOwnProperty#hasOwnProperty} and {constructor ?}.", "#operator-toString operator toString",
+    ": `toString`, {hasOwnProperty() -> f/hasOwnProperty#hasOwnProperty} and {Group -> topics/constructor}.", "#operator-toString operator toString",
     "#constructor constructor", "#hasOwnProperty hasOwnProperty", "#__proto__ __proto__", "#toString toString",
     "#valueOf valueOf", ": {Other -> topics/__proto__}",
   ]);
   expect(problems(model).filter((problem) => !problem.startsWith("clang-error"))).toEqual([
-    "unresolved-link a.hpp:8 constructor means several things", "unresolved-link a.hpp:13 There is no group toString",
+    "unresolved-link a.hpp:13 There is no group toString",
   ]);
   expect(Object.keys((JSON.parse(JSON.stringify(model)) as Model).groups)).toEqual(["constructor", "__proto__"]);
 });
@@ -344,10 +390,10 @@ int d;
 /// @anchor hidden D.
 `);
     expect(lines(model, /See/)).toEqual([
-      ": See {inside -> f#inside} and {hidden ?}.", ": See {go ?}, {it -> topics/twice}, {Title `x` -> topics/twice} and {here ?}.",
+      ": See {inside -> f#inside} and {hidden ?}.", ": See {Go -> topics/go}, {it -> topics/twice}, {Title `x` -> topics/twice} and {here ?}.",
     ]);
     expect(problems(model).filter((problem) => problem.startsWith("unresolved"))).toEqual([
-      "unresolved-link a.hpp:4 go means several things", "unresolved-link a.hpp:4 here means several things",
+      "unresolved-link a.hpp:4 here means several things",
       "unresolved-link a.hpp:16 hidden matches nothing",
     ]);
   });
@@ -478,7 +524,7 @@ namespace detail { struct B {
   ]);
 });
 
-it("an @name block with only what is not listed has a message about that, and not about the block", () => {
+it("an @name block has a message when nothing is in it, but not when it has a using declaration or code that is skipped", () => {
   const model = modelOf(`namespace f { struct Base { void go(); };
 struct A : Base {
 /// @name Inherited
@@ -496,13 +542,16 @@ int handle;
 /// @}
 /// @name Last
 };
-struct B : Base { using Base::go; };
+struct P { int a; int b; };
+/// @name Bindings
+/// @{
+auto [first, second] = P{1, 2};
+/// @}
 }`);
   expect(problems(model)).toEqual([
-    "unhandled-declaration a.hpp:5 The inherited member that this using declaration names is not listed in this class",
     "orphan-comment a.hpp:13 The block @name Empty has no members",
     "orphan-comment a.hpp:16 The block @name Last has no members",
-    "unhandled-declaration a.hpp:18 The inherited member that this using declaration names is not listed in this class",
+    ...Array<unknown>(3).fill(expect.stringMatching(/^unhandled-declaration a.hpp:21 /)),
   ]);
 });
 

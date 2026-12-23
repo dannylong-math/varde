@@ -20,6 +20,7 @@ describe("parseOptions", () => {
     expect(parseOptions(minimal)).toEqual({
       headers: ["include/a.hpp"],
       docs: [],
+      exclude: [],
       examples: [],
       namespaces: ["a"],
       compile: { includes: [], defines: [], arguments: [] },
@@ -28,6 +29,7 @@ describe("parseOptions", () => {
       families: { names: true, groups: "auto" },
       units: { enabled: true, extraSymbols: [] },
       math: { macros: {}, guides: true },
+      comments: { externalRefs: {} },
       lint: { undocumented: false },
       theme: { preset: "article", colors: { light: {}, dark: {} }, fonts: {} },
       strict: "ci",
@@ -55,6 +57,13 @@ describe("parseOptions", () => {
       strict: "ci",
     };
     expect(parseOptions(example)).toMatchObject(example);
+  });
+
+  it("explains mistakes in patterns for other sites", () => {
+    const parse = (externalRefs: Record<string, string>) => () => parseOptions({ ...minimal, comments: { externalRefs } });
+    expect(parse({ "step_(\\d+)": "https://a.example/\\1" })).not.toThrow();
+    expect(parse({ "step_(": "https://a.example/" })).toThrow("`comments.externalRefs.step_(` is \"https://a.example/\". Its name step_( is not a regular expression");
+    expect(parse({ step: "javascript:x" })).toThrow("Expected an address such as https://example.org/\\1.html");
   });
 
   it("accepts :: for the global namespace, but not in front of a name", () => {

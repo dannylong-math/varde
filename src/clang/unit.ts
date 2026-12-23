@@ -1,6 +1,6 @@
 /** Turns one parsed translation unit into declarations. */
 import { createHash } from "node:crypto";
-import type { Param, RawDecl, SourceRange, SymbolKind, TemplateParam, Token, UnhandledKind } from "../core/raw.ts";
+import type { Param, RawDecl, RawUsing, SourceRange, SymbolKind, TemplateParam, Token, UnhandledKind } from "../core/raw.ts";
 import type { ClangToken, Cursor, Libclang, TranslationUnit, Type } from "./ffi.ts";
 import { HANDLED, IGNORED, IGNORED_STATEMENTS, TEMPLATES, TRANSPARENT } from "./kinds.ts";
 import { lex } from "./lexer.ts";
@@ -25,6 +25,7 @@ export interface UnitRequest {
 
 export interface UnitResult {
   decls: RawDecl[];
+  usings: RawUsing[];
   unhandled: UnhandledKind[];
   /** By path. */
   skipped: Map<string, Span[]>;
@@ -91,6 +92,8 @@ class UnitReader {
   readonly #headers: Set<HeaderFacts>;
   readonly #entries = new Map<string, Entry>();
   readonly #unhandled: UnhandledKind[] = [];
+  /** Using declarations in classes, by their place and class. */
+  readonly #usings = new Map<string, Pick<Entry, "cursor" | "facts" | "index" | "expansion">>();
   /** Declarations by the place of their name. Those out of one macro share a place. */
   readonly #places = new Map<string, Found[]>();
   readonly #ids = new Map<Found, { id: string; suffix: string }>();
@@ -142,11 +145,13 @@ class UnitReader {
       const place = placeOf(facts, index);
       this.#places.set(place, [...(this.#places.get(place) ?? []), entry]);
     }
+    for (const { cursor } of this.#usings.values()) collectReferences(unit, this.#locate, cursor);
     this.#parseShapes(found);
     // First, because declarations refer to them.
     const macroDecls = macros.map((cursor) => this.#macro(cursor));
     return {
       decls: [...found.map((entry) => this.#declaration(entry)), ...macroDecls],
+      usings: [...this.#usings.values()].map((using) => this.#using(using)),
       unhandled: this.#unhandled,
       skipped,
       noise,
@@ -265,7 +270,7 @@ class UnitReader {
     const expansion = facts.source.index(nameLocation(unit, cursor, "expansion").offset);
     if (kind !== "macro definition" && kind !== "macro expansion" && facts.macros.has(expansion)) facts.boundaries.add(expansion);
     if (kind === "CXXAccessSpecifier") facts.boundaries.add(facts.source.index(unit.extent(cursor).end.offset) - 1);
-    if (kind === "UsingDeclaration" && unit.access(cursor) !== "private" && this.#isInClass(cursor)) this.#addUnhandled(kind, located);
+    if (kind === "UsingDeclaration" && this.#isInClass(cursor)) this.#usings.set(`${placeOf(facts, index)} ${unit.usr(cursor)}`, { cursor, facts, index, expansion });
     if (kind in IGNORED || kind === "macro definition" || unit.isPart(cursor)) return;
     if (TRANSPARENT.has(kind)) {
       this.#visitChildren(cursor, kind === "FriendDecl");
@@ -724,6 +729,38 @@ class UnitReader {
     return own ? this.#identity(own).id : this.#idOf(unit.specializedTemplate(declaration) ?? declaration);
   }
 
+  #using({ cursor, facts, index, expansion }: Pick<Entry, "cursor" | "facts" | "index" | "expansion">): RawUsing {
+    const unit = this.#unit;
+    const { tokens, source } = facts;
+    const reference = unit.children(cursor).find((child) => unit.kind(child) === "OverloadedDeclRef");
+    const overloads = reference ? unit.overloads(reference) : [];
+    // Clang gives the members that every class has, such as `operator=`, the place of the class.
+    const placeOfMember = (member: Cursor): string => JSON.stringify(unit.location(member));
+    const members = overloads.filter((member) => placeOfMember(member) !== placeOfMember(unit.semanticParent(member) as Cursor));
+    const common = { parent: this.#idOf(this.#scope(cursor) as Cursor), access: this.#access(cursor) };
+    const isConstructor = overloads.some((member) => (unit.templateKind(member) ?? unit.kind(member)) === "CXXConstructor");
+    const targets = isConstructor ? [] : [...new Set(members.map((member) => this.#idOf(member)))];
+    const at = tokens.find(expansion);
+    if (index !== expansion || facts.macros.has(index)) {
+      const name = unit.spelling(cursor);
+      return { ...common, name, isConstructor, signature: [text(name)], targets, range: this.#range(facts, [at, at + 1]) };
+    }
+    const { start, end } = unit.extent(cursor);
+    const first = tokens.find(source.index(start.offset));
+    const last = tokens.find(source.index(end.offset) - 1) + 1;
+    // In `using A::a, A::b;`, both start at `using`.
+    const before = [...this.#usings.values()].filter((other) => other.facts === facts && other.index < index && unit.extent(other.cursor).start.offset === start.offset);
+    const from = Math.max(first + 1, ...before.map((other) => tokens.find(source.index(unit.extent(other.cursor).end.offset) - 1) + 2));
+    const name = facts.parser().join([at, last]);
+    // Clang can't tell in a template, but C++ takes `A::A` for the constructors of whatever `A` is.
+    const isTwice = reference === undefined && facts.parser().join([from, at]).replace(/<.*>/s, "").endsWith(`${name}::`);
+    return {
+      ...common, name, isConstructor: isConstructor || isTwice, targets,
+      signature: [text("using "), ...this.#emit(facts, list([from, last]))].reduce((all: Token[], token) => (append(all, token), all), []),
+      range: this.#range(facts, [before.length > 0 ? from : first, last + 1]),
+    };
+  }
+
   #macro(cursor: Cursor): RawDecl {
     const unit = this.#unit;
     const { facts, index } = this.#locateCursor(cursor) as { facts: HeaderFacts; index: number };
@@ -735,7 +772,7 @@ class UnitReader {
     this.#macroCounts.set(usr, count);
     const id = count === 1 ? usr : `${usr}~${count}`;
     this.#macroIds.set(placeOf(facts, index), id);
-    const tokens = (this.#definitionTokens(cursor) ?? [])
+    const tokens = (this.#definitionTokens(cursor) as readonly ClangToken[])
       .filter(({ kind }) => kind !== "comment");
     const hash = source.text.lastIndexOf("#", index);
     const signature: Token[] = [text("#define "), { kind: "symbol", text: name, target: id }];

@@ -77,6 +77,29 @@ const units = z.strictObject({
   extraSymbols: z.array(z.string().regex(/^[^\s\d^*·/()⁻⁰¹²³⁴⁵⁶⁷⁸⁹][^\s^*·/()⁻⁰¹²³⁴⁵⁶⁷⁸⁹]*$/, "Expected a single symbol such as bar, without powers, products or fractions")).default([]),
 });
 
+const isPattern = (source: string): boolean => {
+  try {
+    return Boolean(new RegExp(source, "u"));
+  } catch {
+    return false;
+  }
+};
+
+const comments = z.strictObject({
+  /**
+   * Addresses for ids in `@ref` that another site has, by regular expressions for the whole id. `\\1` stands for the
+   * first group in it, as in `{ "step_(\\w+)": "https://example.org/step_\\1.html" }`. What the project has itself comes
+   * first. Default: none.
+   */
+  externalRefs: z.record(z.string(), z.string().regex(/^(https?:\/\/|\/)/, "Expected an address such as https://example.org/\\1.html"))
+    .superRefine((refs, context) => {
+      for (const pattern of Object.keys(refs)) {
+        if (!isPattern(pattern)) context.addIssue({ code: "custom", path: [pattern], message: `Its name ${pattern} is not a regular expression` });
+      }
+    })
+    .default({}),
+});
+
 const math = z.strictObject({
   /** KaTeX macros, such as `{ "\\R": "\\mathbb{R}" }`. Default: none. */
   macros: z.record(z.string(), z.string()).default({}),
@@ -121,6 +144,11 @@ export const optionsSchema = z.strictObject({
   headers: z.array(path).min(1),
   /** Files with only documentation comments, as glob patterns. Default: none. */
   docs: z.array(path).default([]),
+  /**
+   * Glob patterns for files to leave out of `headers` and `docs`, such as a header that undefines macros for all that
+   * are read after it. Other headers can still include them. Default: none.
+   */
+  exclude: z.array(path).default([]),
   /** Folders in which `@snippet` looks for example files. The project's own folder always counts. Default: none. */
   examples: z.array(path).default([]),
   /**
@@ -144,6 +172,7 @@ export const optionsSchema = z.strictObject({
   families: families.prefault({}),
   units: units.prefault({}),
   math: math.prefault({}),
+  comments: comments.prefault({}),
   lint: lint.prefault({}),
   theme: theme.prefault({}),
   /**

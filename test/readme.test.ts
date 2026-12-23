@@ -9,7 +9,7 @@ const rows = new Map([...readme.split("\n## Options\n")[1]?.split("\n## ")[0]?.m
 const options = parseOptions({ headers: ["a.hpp"], namespaces: ["a"] }) as unknown as Record<string, unknown>;
 
 /** Of a preset, or as deep as the table goes. */
-const GROUPS = ["compile", "include", "families", "units", "math", "lint", "theme"];
+const GROUPS = ["compile", "include", "families", "units", "math", "comments", "lint", "theme"];
 
 it("has every option in its table, and nothing else", () => {
   const names = Object.keys(optionsSchema.shape).flatMap((name) => (GROUPS.includes(name) ? [] : [name]));

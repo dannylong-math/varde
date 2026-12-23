@@ -16,6 +16,8 @@
  * - `requires`, `returns`, `type`, `attributes` (separated by ` | `), `qualifiers`, `specializes`
  * - `base` access, `virtual`, the type and the class that it leads to
  * - `-` a requirement in a concept, with its lines
+ *
+ * Before all that, `using` has a using declaration in a class: its name, lines, access, class, text and what it names.
  */
 import type { RawDecl, RawProgram, SourceRange, Token } from "../../src/core/raw.ts";
 
@@ -71,6 +73,8 @@ export function compact(program: RawProgram): string {
   return [
     ...program.diagnostics.map((d) => `${d.severity} ${d.file}:${d.line}:${d.column} ${d.message}`),
     ...program.unhandled.map((u) => `unhandled ${u.kind} ${u.file}:${u.line}`),
+    ...program.usings.map((u) =>
+      `using ${u.name}${u.isConstructor ? " (constructors)" : ""} ${lines(u.range)} ${u.access} in ${nameOf(u.parent)}: ${show(u.signature)} -> ${u.targets.map(nameOf).join(", ") || "?"}`),
     ...program.files.flatMap(({ path, skipped }) => skipped.map((s) => `skipped ${path} @${s.startLine}-${s.endLine}`)),
     ...blocks,
   ].join("\n");

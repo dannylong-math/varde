@@ -21,6 +21,8 @@ export interface PageInput {
   entities: ReadonlyMap<string, Entity>;
   groupsOf: (entity: Entity) => string[];
   groups: ReadonlyMap<string, GroupDraft>;
+  /** Pages from comments, without the main page. */
+  texts: ReadonlyMap<string, GroupDraft>;
   sections: readonly SectionDraft[];
   families: Families;
   /** All comments about something, also those in the body of a concept. */
@@ -33,6 +35,7 @@ export interface PagePlan {
   /** Keys of the pages of groups. */
   groupPages: Map<string, string>;
   sectionPages: Map<string, string>;
+  textPages: Map<string, string>;
 }
 
 /** A page before it has a path. */
@@ -46,15 +49,16 @@ interface Draft {
   symbol: Entity | null;
   group: string | null;
   section: string | null;
+  text: string | null;
   /** What has a section on it. */
   members: Entity[];
 }
 
 /** In this order, pages get their paths. */
-const PRECEDENCE: readonly PageKind[] = ["namespace", "class", "concept", "function", "family", "topic"];
+const PRECEDENCE: readonly PageKind[] = ["namespace", "class", "concept", "function", "family", "topic", "text"];
 
 export function planPages(input: PageInput): PagePlan {
-  const { visible, entities, groupsOf, groups, sections, families, partsOf } = input;
+  const { visible, entities, groupsOf, groups, texts, sections, families, partsOf } = input;
   const shown = new Set(visible);
   /** The class or namespace with a name around a symbol. */
   const containerOf = (entity: Entity): Entity | null => {
@@ -72,7 +76,7 @@ export function planPages(input: PageInput): PagePlan {
     if (!found) drafts.set(key, (found = { ...make(), members: [] }));
     return found;
   };
-  const none = { symbol: null, group: null, section: null };
+  const none = { symbol: null, group: null, section: null, text: null };
   const ownPage = (entity: Entity, kind: PageKind): Draft =>
     draft(entity.id, () => ({
       ...none, kind, symbol: entity, container: containerOf(entity), name: slugOfName(entity.main.name, entity.main.specializationArgs ?? ""),
@@ -84,6 +88,8 @@ export function planPages(input: PageInput): PagePlan {
     const name = isFamily ? slugOfTitle(id) : `topics/${slugOfTitle(id)}`;
     return draft(`@group ${id}`, () => ({ ...none, kind: isFamily ? "family" : "topic", group: id, container: null, name, title: title || id }));
   };
+  const textPage = (id: string): Draft =>
+    draft(`@page ${id}`, () => ({ ...none, kind: "text", text: id, container: null, name: `pages/${slugOfTitle(id)}`, title: (texts.get(id) as GroupDraft).title || id }));
   const globalPage = (): Draft => draft("@global", () => ({ ...none, kind: "namespace", container: null, name: "global", title: "Global scope" }));
 
   const homeOf = (entity: Entity): Draft => {
@@ -118,9 +124,10 @@ export function planPages(input: PageInput): PagePlan {
     if (home.symbol !== entity) home.members.push(entity);
   }
   for (const id of groups.keys()) groupPage(id);
+  for (const id of texts.keys()) textPage(id);
   // Macros are in no namespace, and say nothing about where a family belongs.
   for (const page of drafts.values()) if (page.kind === "family") page.container = commonScope(page.members.filter(({ main }) => main.kind !== "macro").map(containerOf), containerOf);
-  const isLoose = ({ kind, container }: Draft): boolean => container === null && kind !== "namespace" && kind !== "topic";
+  const isLoose = ({ kind, container }: Draft): boolean => container === null && kind !== "namespace" && kind !== "topic" && kind !== "text";
   if ([...drafts.values()].some(isLoose)) globalPage();
 
   // ------------------------------------------------------------ paths
@@ -149,7 +156,7 @@ export function planPages(input: PageInput): PagePlan {
   const comments = new Map<Draft, Part[]>([...drafts.values()].map((page) => [page, [
     ...[...(page.symbol ? [page.symbol] : []), ...page.members].flatMap((entity) =>
       [entity, ...entity.children.filter(({ main }) => main.kind === "enumerator")]).flatMap(partsOf),
-    ...(groups.get(page.group ?? "")?.parts ?? []),
+    ...((page.text === null ? groups.get(page.group ?? "") : texts.get(page.text))?.parts ?? []),
   ]]));
   for (const { id, part, scope } of sections) {
     const around = shownScope(entities.get(scope?.id ?? "") ?? null);
@@ -162,7 +169,7 @@ export function planPages(input: PageInput): PagePlan {
     if (page.symbol) placements.set(page.symbol.id, { page: key, anchor: null, section: null });
     return {
       key, kind: page.kind, path: key, title: page.title, symbol: page.symbol?.id ?? null, group: page.group,
-      namedSection: page.section, docs: null, sections: makeSections(page.members, shown, key, placements, anchorsIn(comments.get(page) as Part[])), children: [],
+      namedSection: page.section, docs: null, sections: makeSections(page.members, shown, key, placements, anchorsIn(comments.get(page) as Part[]).map(({ id }) => id)), children: [],
     };
   });
   const pageOf = new Map([...drafts.values()].map((page, i) => [page, pages[i] as Page]));
@@ -186,23 +193,29 @@ export function planPages(input: PageInput): PagePlan {
   for (const [id, { parents }] of groups) {
     for (const parent of parents) list(drafts.get(`@group ${parent.id}`), groupPage(id));
   }
+  for (const [id, { parts, parents }] of texts) {
+    for (const parent of parents) list(drafts.get(`@group ${parent.id}`), textPage(id));
+    for (const { id: child } of parts.flatMap(({ entry }) => entry.subpages ?? [])) if (texts.has(child)) list(textPage(id), textPage(child));
+  }
   for (const page of ordered) {
     const contents = [...(page.symbol ? [page.symbol] : []), ...page.members];
     for (const id of new Set(contents.flatMap(groupsOf))) list(drafts.get(`@group ${id}`), page);
   }
   const pathsOf = (get: (page: Draft) => string | null): Map<string, string> =>
     new Map([...drafts.values()].flatMap((page) => (get(page) === null ? [] : [[get(page) as string, paths.get(page) as string]])));
-  return { pages, placements, groupPages: pathsOf(({ group }) => group), sectionPages: pathsOf(({ section }) => section) };
+  return { pages, placements, groupPages: pathsOf(({ group }) => group), sectionPages: pathsOf(({ section }) => section), textPages: pathsOf(({ text }) => text) };
 }
 
 /** Tells pages with the same name apart. Specialisations with other constraints have the same title. */
 const identityOf = ({ title, symbol }: Draft): string => [title, ...(symbol?.main.constraints ?? []).map((tokens) => squeeze(textOf(tokens)))].join(";");
 
-/** The names from `@anchor` in some comments. Sections on the same page must not take them. */
-export function anchorsIn(parts: readonly Part[]): string[] {
-  const found: string[] = [];
+type Anchor = Extract<Inline, { type: "anchor" }>;
+
+/** Those from `@anchor`, `@section` and the like in some comments. */
+export function anchorsIn(parts: readonly Part[]): Anchor[] {
+  const found: Anchor[] = [];
   const inline = (node: Inline): void => {
-    if (node.type === "anchor") found.push(node.id);
+    if (node.type === "anchor") found.push(node);
   };
   for (const { entry: { docs } } of parts) if (docs) visitDocs(docs, { inline });
   return found;

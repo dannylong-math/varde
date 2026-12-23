@@ -173,7 +173,7 @@ export class MarkdownReader {
         return [{ type: "code", lang, text: this.#restore(node.value) }];
       }
       case "html":
-        return [{ type: "html", html: this.#restore(node.value) }];
+        return this.#html(node.value);
       case "list": {
         const items = node.children.map(({ checked, children }) => {
           const content = this.#blocks(children, context);
@@ -203,6 +203,19 @@ export class MarkdownReader {
         return [{ type: "paragraph", children: [this.#asWritten([node], context)] }];
       }
     }
+  }
+
+  /** Raw HTML is shown as it was written, but `@anchor` in it still is a place that links can lead to. */
+  #html(written: string): Block[] {
+    const anchors: Inline[] = [];
+    const html = written.split(this.#placeholder).map((part, index) => {
+      if (index % 2 === 0) return part;
+      const { item } = this.#held[Number(part)] as Piece;
+      if (item.value.type !== "anchor") return this.#mark + part + this.#mark;
+      anchors.push(item.value);
+      return "";
+    }).join("");
+    return [...(anchors.length > 0 ? [{ type: "paragraph" as const, children: anchors }] : []), { type: "html", html: this.#restore(html) }];
   }
 
   /** A paragraph, split where a block such as a displayed formula stands in it. */
@@ -272,6 +285,8 @@ export class MarkdownReader {
       case "html":
         return one({ type: "html", html: this.#restore(node.value) });
       case "link":
+        // `<std::string>` is no address.
+        if (/^[\w.+-]+::/.test(node.url) && context.markdown[spanOf(node).start] === "<") return one({ type: "text", text: `<${node.url}>` });
         return link(node.url, node.title, node.children);
       case "linkReference": {
         const { url, title } = definition(node.identifier);

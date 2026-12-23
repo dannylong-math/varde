@@ -449,8 +449,8 @@ export const FAULTS = [
     name: "let a build in CI pass with a broken link",
     noticedBy: "finds links of other pages to the API that lack the base",
     file: "src/core/severity.ts",
-    from: 'new Set(["unhandled-declaration",',
-    to: 'new Set(["unresolved-link", "unhandled-declaration",',
+    from: 'new Set(["low-contrast",',
+    to: 'new Set(["unresolved-link", "low-contrast",',
   },
   {
     name: "list the problems but never stop",

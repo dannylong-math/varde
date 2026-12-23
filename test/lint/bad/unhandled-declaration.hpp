@@ -1,14 +1,14 @@
 #pragma once
 namespace f {
 
-/// Base.
-struct Base {
-  /// Goes.
-  void go();
+/// Two numbers.
+struct Pair {
+  /// The first.
+  int first;
+  /// The second.
+  int second;
 };
-/// Derived.
-struct Derived : private Base {
-  using Base::go;
-};
+
+auto [one, two] = Pair{1, 2};
 
 } // namespace f

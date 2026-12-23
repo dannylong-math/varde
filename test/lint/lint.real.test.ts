@@ -31,8 +31,8 @@ const BAD: Record<Exclude<RuleName, "invariant" | "low-contrast" | "missing-sour
   "clang-error": [[5, 8, "unknown type name 'Missing'"]],
   "skipped-code": [[5, 7, "The preprocessor skips lines 5 to 6, which contain a documentation comment, because of #ifdef F_EXTRA"]],
   "missing-snippet": [[6, 5, "use.cpp has no region [nothing]"], [7, 5, "There is no example file lost.cpp"]],
-  // At the name that is not listed.
-  "unhandled-declaration": [[11, 15, "The inherited member that this using declaration names is not listed in this class"]],
+  // For the whole, and for each of the names.
+  "unhandled-declaration": [6, 7, 12].map((column) => [12, column, "This declaration is not documented, because varde does not know the kind UnexposedDecl"]),
 };
 
 const lint = (header: string, changes: Partial<VardeOptions> = {}) =>
