@@ -32,6 +32,64 @@ function symbolOf(model: Model, id: string): Symbol {
   return symbol;
 }
 
+/** What the functions below look up. Finding it anew for each page would take most of the time for a big library. */
+interface Relations {
+  /** Everything that is on a page. What isn't has been left out on purpose, and must not show up in a list. */
+  placed: Symbol[];
+  /** By the id of the class, enum or namespace around them. */
+  members: Map<string, Symbol[]>;
+  /** The pages of classes and concepts, by the id of the class or namespace around them. */
+  pages: Map<string | null, Page[]>;
+  /** By the key of a page that they list. */
+  topics: Map<string, Page[]>;
+  /** By the id of the class. */
+  specializations: Map<string, Symbol[]>;
+  derived: Map<string, Symbol[]>;
+  operatorsAndFriends: Map<string, Symbol[]>;
+}
+
+/** The development server makes a new model for each change, and never changes one. */
+const known = new WeakMap<Model, Relations>();
+
+function relationsOf(model: Model): Relations {
+  let relations = known.get(model);
+  if (!relations) {
+    relations = relate(model);
+    known.set(model, relations);
+  }
+  return relations;
+}
+
+function relate(model: Model): Relations {
+  const placed = Object.values(model.symbols).filter(({ id }) => model.placements[id] !== undefined);
+  const pages = Object.values(model.pages);
+  return {
+    placed,
+    members: groupBy(placed, ({ parent }) => (parent === null ? [] : [parent])),
+    pages: groupBy(pages, ({ symbol }) => (symbol !== null && model.symbols[symbol] ? [model.symbols[symbol].parent] : [])),
+    topics: groupBy(pages.filter(({ kind }) => kind === "topic"), ({ children }) => children),
+    specializations: groupBy(placed, ({ specializationOf }) => (specializationOf === null ? [] : [specializationOf])),
+    derived: groupBy(placed, ({ bases }) => bases.flatMap(({ target }) => target ?? [])),
+    operatorsAndFriends: groupBy(placed.filter(({ kind }) => kind === "function"), (symbol) => [
+      ...(symbol.friendOf ?? []),
+      ...(isOperator(symbol) ? symbol.params.flatMap(({ type }) => classOf(model, type) ?? []) : []),
+    ]),
+  };
+}
+
+/** Each item under each of its keys, once, in the same order. */
+function groupBy<K, T>(items: readonly T[], keysOf: (item: T) => readonly K[]): Map<K, T[]> {
+  const groups = new Map<K, T[]>();
+  for (const item of items) {
+    for (const key of new Set(keysOf(item))) {
+      const group = groups.get(key);
+      if (group) group.push(item);
+      else groups.set(key, [item]);
+    }
+  }
+  return groups;
+}
+
 /** Enums, and unions and classes without a name, have no page. Their small members are in their box. */
 const isContainer = ({ kind, isAnonymous }: Symbol) => kind === "enum" || isAnonymous;
 
@@ -39,8 +97,8 @@ const isContainer = ({ kind, isAnonymous }: Symbol) => kind === "enum" || isAnon
 export function membersOf(model: Model, symbol: Symbol): Symbol[] {
   const page = model.placements[symbol.id]?.page;
   if (page === undefined || !isContainer(symbol)) return [];
-  return Object.values(model.symbols).filter(
-    (member) => member.parent === symbol.id && ROWS.includes(member.kind) && model.placements[member.id]?.page === page,
+  return (relationsOf(model).members.get(symbol.id) ?? []).filter(
+    (member) => ROWS.includes(member.kind) && model.placements[member.id]?.page === page,
   );
 }
 
@@ -188,20 +246,15 @@ export function blockPageOf(model: Model, symbol: Symbol): Page | undefined {
 
 /** The pages of the classes inside a class. */
 const nestedPages = (model: Model, page: Page): Page[] =>
-  Object.values(model.pages).filter(
-    (other) => other.symbol !== null && other !== page && model.symbols[other.symbol]?.parent === page.symbol,
-  );
+  (relationsOf(model).pages.get(page.symbol) ?? []).filter((other) => other !== page);
 
 // ---------------------------------------------------------------- relations
-
-/** Everything that is on a page. What isn't has been left out on purpose, and must not show up in a list. */
-const placed = (model: Model) => Object.values(model.symbols).filter(({ id }) => model.placements[id] !== undefined);
 
 const mentions = (id: string, tokens: Token[]) => tokens.some((token) => token.kind === "symbol" && token.target === id);
 
 /** The symbols that name a concept: `template<Concept T>`, `requires Concept<T>`, `Concept auto`, and other concepts. */
 export function constrainedBy(model: Model, id: string): Symbol[] {
-  return placed(model).filter((symbol) => symbol.id !== id && mentions(id, symbol.signature));
+  return relationsOf(model).placed.filter((symbol) => symbol.id !== id && mentions(id, symbol.signature));
 }
 
 /** A concept's requirements, if any has a comment. Without comments, the definition shows them well enough. */
@@ -209,11 +262,11 @@ export const documentedRequirements = ({ requirements }: Symbol) =>
   requirements.some(({ docs }) => docs !== null) ? requirements : [];
 
 export function specializationsOf(model: Model, id: string): Symbol[] {
-  return placed(model).filter(({ specializationOf }) => specializationOf === id);
+  return relationsOf(model).specializations.get(id) ?? [];
 }
 
 export function derivedFrom(model: Model, id: string): Symbol[] {
-  return placed(model).filter(({ bases }) => bases.some(({ target }) => target === id));
+  return relationsOf(model).derived.get(id) ?? [];
 }
 
 const isClass = ({ kind }: Symbol) => kind === "class" || kind === "struct" || kind === "union";
@@ -235,10 +288,7 @@ function classOf(model: Model, type: Token[]): string | null {
  */
 export function operatorsAndFriends(model: Model, id: string): Symbol[] {
   const found = new Map<string, Symbol>();
-  for (const symbol of placed(model)) {
-    if (symbol.kind !== "function") continue;
-    const classes = new Set(symbol.params.map(({ type }) => classOf(model, type)).filter((one) => one !== null));
-    if (!symbol.friendOf?.includes(id) && !(isOperator(symbol) && classes.has(id))) continue;
+  for (const symbol of relationsOf(model).operatorsAndFriends.get(id) ?? []) {
     const { page, section } = model.placements[symbol.id] as Placement;
     const key = `${page}#${section ?? ""}`;
     if (!found.get(key)?.docs) found.set(key, symbol.docs || !found.has(key) ? symbol : (found.get(key) as Symbol));
@@ -374,7 +424,7 @@ export function searchNames(symbol: Symbol | null | undefined, heading: "full" |
 
 /** Topics that list a page. */
 export const topicsOf = (model: Model, page: Page): Page[] =>
-  Object.values(model.pages).filter(({ kind, children }) => kind === "topic" && children.includes(page.key));
+  relationsOf(model).topics.get(page.key) ?? [];
 
 /** The innermost scope that all of a family is in. */
 function familyScope(model: Model, { sections }: Page): string | null {
