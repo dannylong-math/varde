@@ -85,6 +85,12 @@ export function readUnit(unit: TranslationUnit, request: UnitRequest): UnitResul
   return new UnitReader(unit, request).read();
 }
 
+/** A name such as `A<int>::B<T>::` as `A::B::`. */
+function withoutArguments(name: string): string {
+  const shorter = name.replace(/\s*<[^<>]*>/g, "");
+  return shorter === name ? name : withoutArguments(shorter);
+}
+
 class UnitReader {
   readonly #unit: TranslationUnit;
   readonly #request: UnitRequest;
@@ -366,7 +372,11 @@ class UnitReader {
     const template = tokens.text(first) === "extern" ? first + 1 : first;
     // `template class A<int>;` and `using enum E;` have the kind of what they refer to.
     if (tokens.text(template) === "template" && tokens.text(template + 1) !== "<") return null;
-    if (kind === "EnumDecl" && tokens.text(first) === "using") return null;
+    // Out of a macro, only the missing type tells.
+    if (kind === "EnumDecl" && (tokens.text(first) === "using" || unit.type(cursor) === null)) {
+      if (this.#isInClass(cursor)) this.#usings.set(`${placeOf(facts, index)} ${unit.usr(cursor)}`, entry);
+      return null;
+    }
     let symbol = this.#symbolKind(cursor, kind);
     // `friend class ::a::B;` can only name what is declared elsewhere. In templates, Clang looks for that too late.
     if (entry.isFriend && symbol !== null && TAGS.has(symbol) && tokens.text(tokens.find(index) - 1) === "::") return null;
@@ -739,21 +749,25 @@ class UnitReader {
     const members = overloads.filter((member) => placeOfMember(member) !== placeOfMember(unit.semanticParent(member) as Cursor));
     const common = { parent: this.#idOf(this.#scope(cursor) as Cursor), access: this.#access(cursor) };
     const isConstructor = overloads.some((member) => (unit.templateKind(member) ?? unit.kind(member)) === "CXXConstructor");
+    const isEnum = unit.kind(cursor) === "EnumDecl";
     const targets = isConstructor ? [] : [...new Set(members.map((member) => this.#idOf(member)))];
     const at = tokens.find(expansion);
     if (index !== expansion || facts.macros.has(index)) {
       const name = unit.spelling(cursor);
       return { ...common, name, isConstructor, signature: [text(name)], targets, range: this.#range(facts, [at, at + 1]) };
     }
-    const { start, end } = unit.extent(cursor);
+    const { start } = unit.extent(cursor);
     const first = tokens.find(source.index(start.offset));
-    const last = tokens.find(source.index(end.offset) - 1) + 1;
+    const endOf = (using: Cursor): number => tokens.find(source.index(unit.extent(using).end.offset) - 1) + 1;
+    /** For Clang, `using T::x...;` ends before the dots. */
+    const withDots = (end: number): number => (tokens.text(end) === "..." ? end + 1 : end);
+    const last = withDots(endOf(cursor));
     // In `using A::a, A::b;`, both start at `using`.
     const before = [...this.#usings.values()].filter((other) => other.facts === facts && other.index < index && unit.extent(other.cursor).start.offset === start.offset);
-    const from = Math.max(first + 1, ...before.map((other) => tokens.find(source.index(unit.extent(other.cursor).end.offset) - 1) + 2));
-    const name = facts.parser().join([at, last]);
+    const from = Math.max(first + 1, ...before.map((other) => withDots(endOf(other.cursor)) + 1));
+    const name = facts.parser().join([at, endOf(cursor)]);
     // Clang can't tell in a template, but C++ takes `A::A` for the constructors of whatever `A` is.
-    const isTwice = reference === undefined && facts.parser().join([from, at]).replace(/<.*>/s, "").endsWith(`${name}::`);
+    const isTwice = !isEnum && reference === undefined && withoutArguments(facts.parser().join([from, at])).endsWith(`${name}::`);
     return {
       ...common, name, isConstructor: isConstructor || isTwice, targets,
       signature: [text("using "), ...this.#emit(facts, list([from, last]))].reduce((all: Token[], token) => (append(all, token), all), []),

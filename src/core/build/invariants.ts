@@ -176,6 +176,8 @@ function wordsOf(value: unknown, isRead: boolean): string[] {
   if (Array.isArray(value)) return value.flatMap((one) => wordsOf(one, isRead));
   if (typeof value !== "object" || value === null) return [];
   const { type, ref, url, children } = value as { type?: unknown; ref?: SymbolRef; url?: string; children?: { text?: string }[] };
+  // The title of an anchor is that of its heading, which has the same words.
+  if (type === "anchor") return [];
   const query = type === "symbol" ? ref?.query : type === "link" ? refIn(url as string) : undefined;
   if (isRead && query !== undefined) return children?.length === 1 && children[0]?.text === query ? [] : wordsOf(children, isRead);
   return Object.entries(value).flatMap(([key, inner]) => (NO_TEXT.has(key) ? [] : wordsOf(inner, isRead)));

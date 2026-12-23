@@ -104,6 +104,14 @@ describe("using declarations", () => {
     expect(parts("f/B")).toEqual(["Inherited members: reinit value Table Parent", "Of the other: x operator="]);
   });
 
+  it("are shown with their block for a class without a page", async () => {
+    const block = (title: string, inside: string) => `/// @name ${title}\n/// About ${title}.\n/// @{\n\n${inside}\n/// @}\n`;
+    const nameless = modelOf(`namespace f { struct A { int x; int y; int z; };\nstruct B { struct : A {\n${block("One", "using A::x;")}${block("Two", "using A::y; int own;")}using A::z;\n} b; }; }`);
+    const pages = await renderAll(nameless);
+    expect(check(nameless, pages)).toEqual([]);
+    expect(pages.get("api/f/B/index.html")?.match(/About (One|Two)/g)).toEqual(["About Two", "About One"]);
+  });
+
   it("are also shown for a class without a page", async () => {
     const nameless = modelOf("namespace f { struct A { int x; };\nstruct B { struct : A { /** Shown. */ using A::x; } b; }; }");
     const pages = await renderAll(nameless);

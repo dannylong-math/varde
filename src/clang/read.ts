@@ -2,7 +2,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { ResolvedOptions } from "../core/options.ts";
-import type { RawDecl, RawDiagnostic, RawFile, RawProgram } from "../core/raw.ts";
+import type { RawDecl, RawDiagnostic, RawFile, RawProgram, RawUsing } from "../core/raw.ts";
 import { compileArguments, findDeadLinks, findFiles, patternPlaces } from "./compile.ts";
 import type { Diagnostic } from "./ffi.ts";
 import type { Span } from "./lexer.ts";
@@ -146,11 +146,15 @@ function saysTheSame(once: Together, together: Together): boolean {
   return (
     [...after].every((error) => before.has(error)) &&
     errors(inRepeated).every((error) => after.has(error) || clashes.has(error)) &&
-    keysOf(together.decls).every((key) => declared.has(key))
+    keysOf(together.decls).every((key) => declared.has(key)) &&
+    together.usings.every((using) => once.usings.some((other) => isSameUsing(using, other)))
   );
 }
 
 const placeOf = ({ kind, nameRange }: RawDecl): string => `${nameRange.file}:${nameRange.start} ${kind}`;
+
+const isSameUsing = (one: RawUsing, other: RawUsing): boolean =>
+  one.range.file === other.range.file && one.range.start === other.range.start && one.name === other.name;
 
 /** The place of each declaration, with its id if that is the same however often the header is read. */
 function keysOf(decls: readonly RawDecl[]): string[] {

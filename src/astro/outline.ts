@@ -117,6 +117,14 @@ export function blocksOfMembers(model: Model, members: Symbol[], subjects: Symbo
   return [...new Set(members.map(idOf))].map((id) => ({ block: id === null ? null : (model.namedSections[id] ?? null), members: members.filter((member) => idOf(member) === id) }));
 }
 
+/** The same for using declarations, of a class without a page. */
+export function blocksOfUsings(model: Model, subjects: Symbol[]): { block: NamedSection | null; usings: Using[] }[] {
+  const all = subjects.flatMap(({ usings = [] }) => usings);
+  const outer = new Set(subjects.map(({ section }) => section));
+  const idOf = ({ section }: Using) => (outer.has(section) ? null : section);
+  return [...new Set(all.map(idOf))].map((id) => ({ block: id === null ? null : (model.namedSections[id] ?? null), usings: all.filter((using) => idOf(using) === id) }));
+}
+
 const PARTS = [
   { id: "member-types", title: "Types", has: (kind: SymbolKind) => TYPES.includes(kind) },
   { id: "data-members", title: "Data members", has: (kind: SymbolKind) => kind === "field" || kind === "variable" },

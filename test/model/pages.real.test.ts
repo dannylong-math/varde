@@ -33,6 +33,40 @@ int a;
     expect(problems(model)).toEqual(["unresolved-link a.hpp:3 none matches nothing", "malformed-command a.hpp:6 @subpage needs the name of a page"]);
   });
 
+  it("have links in titles of sections, to what has a title of its own", () => {
+    const model = modelOf("namespace f { int a; }\n/// @page guide How to use it\n\n/// @page start Start\n/// @section first Read @ref guide\n/// Text.");
+    expect(problems(model)).toEqual([]);
+    expect(lines(model, /^#+ /)).toEqual(["# (anchor first)Read {How to use it -> pages/guide}"]);
+  });
+
+  it("keep only the first of several places with the same id", () => {
+    const model = modelOf(`/// @file
+/// @anchor start
+
+/// @mainpage
+/// @section start Start
+namespace f {
+/// Goes. @section use Use
+void go();
+/// Goes far. @section use Use it
+void go(int);
+/// See @ref use, @ref intro and @ref start.
+int a;
+}
+/// @page p P
+/// @section intro Intro and intro
+/// @section intro Again
+
+/// @page q Q
+/// @section other Other`);
+    expect(problems(model)).toEqual([[2, "start"], [9, "use"], [16, "intro"]].map(([line, id]) => `malformed-command a.hpp:${line} The name ${id} is already that of another place on the same page, so this one has none`).toSpliced(2, 0,
+      ...["use", "intro"].map((id) => `unresolved-link a.hpp:11 ${id} means several things`)));
+    expect(lines(model, /^(# |: See)/)).toEqual([
+      ": See {use ?}, {intro ?} and {Start -> main#start}.", "# (anchor use)Use", "# Use it", "# (anchor intro)Intro and intro", "# (anchor again)Again",
+      "# (anchor other)Other", "# (anchor start)Start",
+    ]);
+  });
+
   it("have links, also from what a comment copies", () => {
     const model = modelOf(`namespace f {
 /// Go. @anchor here
@@ -69,7 +103,7 @@ int a;
   });
 
   it("leads to another site for ids that the project does not have", () => {
-    const externalRefs = { "step_(\\d+)(b?)": "https://example.org/\\1/\\2\\3.html", "(std::.*)": "/std/\\1", "f::.*|here": "https://wrong.example" };
+    const externalRefs = { "step_(\\d+)(b)?": "https://example.org/\\1/\\2.html", "(std::.*)": "/std/\\1", "f::.*|here": "https://wrong.example" };
     const source = `/// @anchor here Here.
 namespace f {
 namespace detail { struct Hidden; }
@@ -77,6 +111,9 @@ namespace detail { struct Hidden; }
 /// @see step_4
 void go();
 }`;
+    // Also not for what stands in a hidden comment.
+    const hidden = modelOf("namespace f {\nnamespace detail {\n/// @anchor step_1\n/// @internal\n/// @section step_2 Two\nint a;\n}\n/// See @ref step_1 and @ref step_2.\nint b;\n}", { comments: { externalRefs } });
+    expect(lines(hidden, /See/)).toEqual([": See {step_1 ?} and {step_2 ?}."]);
     const model = modelOf(source, { comments: { externalRefs }, namespaces: ["::"] });
     expect(lines(model, /^(:|see:).*step/)).toEqual([
       ": [step_12](https://example.org/12/.html), [the step](https://example.org/1/b.html), [this](https://example.org/3/.html), {step_x ?}, " +
@@ -145,6 +182,17 @@ describe("blocks", () => {
     const model = modelOf("/// @defgroup g G\n\nnamespace f {\n/// @ingroup g\n/// @{\n\nint a;\n}\nnamespace f {\nint b;\n/// @}\nint c;\n}");
     expect(problems(model)).toEqual([]);
     expect(lines(model, /^= variable/)).toEqual(["= variable f::c @12", "= variable f::a @7 (group g)", "= variable f::b @10 (group g)"]);
+  });
+
+  it("without braces end with their namespace, also when it is opened again", () => {
+    const model = modelOf("namespace f {\n/// @name One\n\nvoid a();\n}\nnamespace f {\n/// B.\nvoid b();\n}\nnamespace g {\n/// @name Two\n\nvoid c();\n}\nnamespace g { void d(); }", { namespaces: ["f", "g"] });
+    expect(lines(model, /^= function/)).toEqual(["= function f::a() @4 (name One)", "= function f::b() @8", "= function g::c() @13 (name Two)", "= function g::d() @15"].sort());
+  });
+
+  it("have the text after @{ at the start of a file", () => {
+    const model = modelOf("/** @defgroup g G\n * @{\n * Text of the group. */\n\n/** @defgroup h H */\n/** @} */\nnamespace f { int a; }");
+    expect(lines(model, /^(:|file)/)).toEqual([": Text of the group."]);
+    expect(problems(model)).toEqual([]);
   });
 
   it("have the text after @{ when no declaration follows, as in Doxygen", () => {

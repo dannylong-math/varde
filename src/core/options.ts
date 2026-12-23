@@ -93,8 +93,16 @@ const comments = z.strictObject({
    */
   externalRefs: z.record(z.string(), z.string().regex(/^(https?:\/\/|\/)/, "Expected an address such as https://example.org/\\1.html"))
     .superRefine((refs, context) => {
-      for (const pattern of Object.keys(refs)) {
-        if (!isPattern(pattern)) context.addIssue({ code: "custom", path: [pattern], message: `Its name ${pattern} is not a regular expression` });
+      for (const [pattern, url] of Object.entries(refs)) {
+        const add = (message: string): void => context.addIssue({ code: "custom", path: [pattern], message });
+        if (!isPattern(pattern)) {
+          add(`Its name ${pattern} is not a regular expression`);
+          continue;
+        }
+        // With an empty alternative it always matches, and the result has a place for each group.
+        const count = (new RegExp(`${pattern}|`, "u").exec("") as RegExpExecArray).length - 1;
+        const missing = [...url.matchAll(/\\(\d)/g)].find(([, index]) => Number(index) > count);
+        if (missing) add(`${url} has ${missing[0]}, but its name ${pattern} has ${count === 1 ? "only one group" : `${count} groups`} in brackets`);
       }
     })
     .default({}),

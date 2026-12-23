@@ -6,7 +6,7 @@ import type { Documentation, Using } from "../model.ts";
 import type { ResolvedOptions } from "../options.ts";
 import type { RawUsing, Token } from "../raw.ts";
 import type { Part, UsingPlace } from "./attach.ts";
-import type { Entity } from "./entities.ts";
+import { type Entity, hides, textOf } from "./entities.ts";
 import type { Lookup } from "./lookup.ts";
 import { push } from "./tree.ts";
 
@@ -19,10 +19,12 @@ export interface UsingContext {
   docsOf: (scope: Entity, parts: readonly Part[]) => Documentation | null;
 }
 
-/** By the id of their class, those that the options don't hide. */
-export function shownUsings(all: Iterable<RawUsing>, include: ResolvedOptions["include"]): Map<string, RawUsing[]> {
+/** By the id of their class, those that neither the options nor `@internal` hide. */
+export function shownUsings(all: ReadonlyMap<RawUsing, UsingPlace>, include: ResolvedOptions["include"]): Map<string, RawUsing[]> {
   const usings = new Map<string, RawUsing[]>();
-  for (const using of all) if (using.access === "public" || include[using.access]) push(usings, using.parent, using);
+  for (const [using, { parts }] of all) {
+    if ((using.access === "public" || include[using.access]) && !parts.some(hides)) push(usings, using.parent, using);
+  }
   return usings;
 }
 
@@ -33,7 +35,7 @@ export function readUsings(scope: Entity, usings: readonly RawUsing[], places: R
     const { name, access, isConstructor, signature, range } = using;
     const { parts, section } = places.get(using) as UsingPlace;
     // Clang gives overloads in no useful order.
-    const targets = membersOf(using, context).flatMap((id) => entities.get(id) ?? []).filter(isVisible)
+    const targets = membersOf(scope, using, context).flatMap((id) => entities.get(id) ?? []).filter(isVisible)
       .sort((a, b) => a.main.range.start - b.main.range.start).map(({ id }) => id);
     const docs = docsOf(scope, parts);
     if (!include.undocumented && !docs && targets.length === 0) return [];
@@ -41,15 +43,20 @@ export function readUsings(scope: Entity, usings: readonly RawUsing[], places: R
   });
 }
 
-/** Ids of the members, or that of the class whose constructors are inherited. */
-function membersOf({ name, isConstructor, signature, targets }: RawUsing, { entities, lookup }: UsingContext): readonly string[] {
+/** Ids of the members, or that of the class whose constructors are inherited, or that of an enum. */
+function membersOf(around: Entity, { name, isConstructor, signature, targets }: RawUsing, { entities, lookup }: UsingContext): readonly string[] {
   if (targets.length > 0) return targets;
+  const [, written] = /^using\s+enum\b\s*(.+)$/s.exec(textOf(signature)) ?? [];
+  if (written !== undefined) {
+    const found = lookup.find(written, { scopes: lookup.scopesOf(around), params: new Set(), fallback: [] });
+    return found.kind === "symbols" ? found.entities.filter(({ main }) => main.kind === "enum").map(({ id }) => id) : [];
+  }
   const last = signature.at(-1) as Token;
   // `Base::Base` ends with the name of the class.
   const scope = isConstructor ? signature : [...signature.slice(0, -1), { ...last, text: last.text.slice(0, -name.length) }];
   const base = classIn(scope, entities);
   if (!base) return [];
-  return (isConstructor ? [base] : lookup.membersOf(base, name)).map(({ id }) => id);
+  return (isConstructor ? lookup.versionsOf(base) : lookup.membersOf(base, name)).map(({ id }) => id);
 }
 
 /** The class that a type such as `a::Box<int>` is, also through aliases. Null for what depends on a parameter, as in `Box<T>::Part`. */

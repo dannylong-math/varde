@@ -19,7 +19,7 @@
 | `missing-snippet` | Correcting the file or the region after `@snippet`, or proposing its folder for the option `examples` |
 | `skipped-code` | Nothing in the comments: tell the user which condition the message names. If it is a macro of the project, `compile.defines` in the config may lack it |
 | `clang-error` | Nothing in the comments: the code or the `compile` options are wrong. Tell the user |
-| `unhandled-declaration` | Nothing: this kind of declaration is a gap in varde. Tell the user |
+| `unhandled-declaration` | Nothing: this kind of declaration is a gap in varde. Tell the user, who can leave the header out with `exclude` |
 | `invariant` | Nothing: this is a mistake in varde. Tell the user |
 
 Don't remove correct information to silence a rule, and don't turn rules off in the config unasked.

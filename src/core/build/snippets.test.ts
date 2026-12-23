@@ -51,6 +51,15 @@ describe("fillSnippets", () => {
     expect(problems).toEqual([]);
   });
 
+  it("fills in the text of the main page, and comments about using declarations", () => {
+    const value = docs({ body: [snippet("a.cpp")] });
+    const using = { name: "x", access: "public" as const, isConstructor: false, signature: [], targets: [], docs: value, section: null, location: value.range };
+    const before = { ...model([symbol({ kind: "class", name: "C", usings: [using] })]), mainPage: { title: "", docs: value } };
+    const { symbols, mainPage } = fillSnippets(before, read, new Map());
+    const filled = [{ ...snippet("a.cpp"), text: "one();" }];
+    expect([symbols["C"]?.usings?.[0]?.docs?.body, mainPage?.docs?.body]).toEqual([filled, filled]);
+  });
+
   it("reports what is missing, once for each comment", () => {
     const { problems } = fillSnippets(withDocs(docs({ body: [snippet("a.cpp", "y"), snippet("b.cpp")] })), read, new Map());
     expect(problems.map(({ rule, message, suggestion }) => [rule, message, suggestion])).toEqual([

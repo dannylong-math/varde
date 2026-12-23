@@ -47,7 +47,9 @@ export function patternPlaces(patterns: readonly string[], root: string, exclude
   const [all, others] = [patterns, exclude].map((list) => list.map((pattern) => splitPattern(pattern, root))) as [Pattern[], Pattern[]];
   const isIn = (path: string, list: readonly Pattern[]): boolean =>
     list.some(({ base, rest }) => (rest === null ? path === base : path.startsWith(join(base, "/")) && matchesGlob(relative(base, path), rest)));
-  return { places: [...new Set(all.map(({ base }) => base))].filter((base) => !isIn(base, others)), matches: (path) => isIn(path, all) && !isIn(path, others) };
+  // A pattern that excludes a folder need not exclude what is in it.
+  const places = all.filter(({ base, rest }) => rest !== null || !isIn(base, others)).map(({ base }) => base);
+  return { places: [...new Set(places)], matches: (path) => isIn(path, all) && !isIn(path, others) };
 }
 
 /** The part of a pattern before the first wildcard, and what comes after it; null when there is none. */

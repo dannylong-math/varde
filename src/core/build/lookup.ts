@@ -148,9 +148,20 @@ export class Lookup {
     return symbols([...others]);
   }
 
-  /** The members of a class with this name, those that it inherits included. */
+  /**
+   * The members with this name that a base class such as `Box<T>` has, those that it inherits included. Only Clang could
+   * tell which specialisation that is, so there are none if it makes a difference.
+   */
   membersOf(scope: Entity, name: string): Entity[] {
-    return this.#members(scope, squeeze(name));
+    const found = this.versionsOf(scope, true).map((one) => this.#members(one, squeeze(name))).filter((members) => members.length > 0);
+    const [first = [], ...others] = found;
+    return others.every((members) => members.length === first.length && members.every((one) => first.includes(one))) ? first : [];
+  }
+
+  /** The class, or nothing when it is a template with specialisations. With `all`, these too. */
+  versionsOf(scope: Entity, all = false): Entity[] {
+    const versions = this.#siblings(scope).filter(({ main }) => isClass(main.kind));
+    return all || versions.length === 1 ? versions : [];
   }
 
   /** Null when this scope doesn't know the first part. */

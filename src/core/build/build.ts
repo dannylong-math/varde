@@ -13,24 +13,25 @@
  *
  * `snippets` is for the loader, which can read files.
  */
-import type { Documentation, Group, Model, NamedSection, Problem, SourceFile, Symbol, Using } from "../model.ts";
+import type { Documentation, Group, Inline, Model, NamedSection, Problem, SourceFile, Symbol, Using } from "../model.ts";
 import { MODEL_VERSION } from "../model.ts";
 import type { ResolvedOptions } from "../options.ts";
-import type { RawDecl, RawProgram, Requirement, Token } from "../raw.ts";
+import type { RawDecl, RawProgram, RawUsing, Requirement, Token } from "../raw.ts";
 import { MAIN_PAGE } from "../comments/commands.ts";
 import { parseComment } from "../comments/parse.ts";
+import type { Position } from "../comments/scan.ts";
 import { plainText } from "../comments/text.ts";
 import { type AnnotatedFile, type Attachments, attachComments, type GroupDraft, type Membership, type Part, redirectTypedefs, type SectionDraft, type UsingPlace } from "./attach.ts";
 import { checkMath, checkParams, checkReading, checkUndocumented, sortProblems } from "./checks.ts";
 import { Documents, type Label } from "./documents.ts";
-import { type Entity, isCallable, listSuppressed, mergeDeclarations, suppress } from "./entities.ts";
+import { type Entity, hasDocs, isCallable, listSuppressed, mergeDeclarations, suppress } from "./entities.ts";
 import { findFamilies } from "./families.ts";
 import { isInline, leaveOutInline, type NamespaceNames, namespaceNames, namespacesCalled, shownScope } from "./inline.ts";
 import { checkInvariants, type Evidence } from "./invariants.ts";
 import { Lookup } from "./lookup.ts";
 import { listNames } from "./misses.ts";
 import { NameAllocator, slugOfTitle } from "./names.ts";
-import { anchorsIn, type PageInput, type PagePlan, planPages } from "./pages.ts";
+import { anchorsIn, type PageInput, type PagePlan, planPages, repeatedAnchors } from "./pages.ts";
 import { SourceText } from "./source.ts";
 import { push, visitDocs } from "./tree.ts";
 import { readUsings, shownUsings } from "./usings.ts";
@@ -60,14 +61,16 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   redirectNamespaces(attached.namespaces, names, namespaces);
   const entities = mergeDeclarations(program, attached, sources);
   const internalNamespaces = options.include.internalNamespaces.flatMap((name) => [name, ...namespacesCalled(name, names)]);
-  const rules = suppress(entities, { namespaces, include: { ...options.include, internalNamespaces } });
+  const usings = shownUsings(attached.usings, options.include);
+  const isUsingDocumented = (using: RawUsing): boolean => (attached.usings.get(using) as UsingPlace).parts.some(hasDocs);
+  const withUsings = new Set([...usings].flatMap(([id, own]) => (own.some(isUsingDocumented) ? [id] : [])));
+  const rules = suppress(entities, { namespaces, include: { ...options.include, internalNamespaces }, withUsings });
   leaveOutInline(entities, rules, namespaces);
   const isVisible = ({ id, isLeftOut }: Entity): boolean => !rules.has(id) && !isLeftOut;
   const visible = [...entities.values()].filter(isVisible);
 
   const groupsOf = ({ groups }: Entity): string[] => [...new Set(groups.map(({ id }) => id))].filter((id) => attached.groups.has(id));
   const families = findFamilies(visible, groupsOf, attached, options.families);
-  const usings = shownUsings(program.usings, options.include);
   const partsOf = ({ id, parts, main }: Entity): Part[] => [
     ...parts, ...main.requirements.flatMap((one) => attached.requirements.get(one) ?? []),
     ...(usings.get(id) ?? []).flatMap((using) => (attached.usings.get(using) as UsingPlace).parts),
@@ -78,11 +81,15 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   texts.delete(MAIN_PAGE);
   const plan = planPages({ visible, entities, groupsOf, partsOf, groups: attached.groups, texts, sections, families });
 
+  const onOverview = [...(mainPage?.parts ?? []), ...[...attached.files.values()].flat()];
+  for (const [anchor, part] of repeatedAnchors(onOverview)) plan.repeated.set(anchor, part);
+
   const isListed = ({ main, id }: Entity): boolean => main.kind === "namespace" && namespaces.includes(names.get(id)?.full as string);
   const lookup = new Lookup(entities, plan.placements);
+  const { externalRefs } = options.comments;
   const documents = new Documents({
     entities, isVisible, sources, labels: labelsOf(plan, { visible, entities, partsOf }, { groups: attached.groups, texts: attached.texts, sections }),
-    lookup, namespaces: visible.filter(isListed), externalRefs: options.comments.externalRefs,
+    lookup, namespaces: visible.filter(isListed), repeated: plan.repeated, externalRefs, anchors: Object.keys(externalRefs).length > 0 ? allAnchors(files) : new Set(),
   });
 
   const clean = cleaner(plan);
@@ -134,6 +141,7 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
     ...checkGroups(entities, attached),
     ...families.problems,
     ...documents.problems,
+    ...checkAnchors(plan.repeated, sources),
     ...checkMath(visibleEntries, sources, options.math.macros),
     ...visible.flatMap((entity) => checkParams(entity, documents.ofSymbol(entity), sources)),
     ...checkUndocumented(entities, rules, options),
@@ -247,6 +255,19 @@ function labelsOf(
   return labels;
 }
 
+/** The names of all places in comments, those that nobody will see included. */
+function allAnchors(files: readonly AnnotatedFile[]): Set<string> {
+  const ids = new Set<string>();
+  const inline = (node: Inline): void => {
+    if (node.type === "anchor") ids.add(node.id);
+  };
+  for (const entry of files.flatMap(({ parsed }) => parsed.flatMap(({ entries }) => entries))) {
+    if (entry.type !== "docs") continue;
+    for (const docs of [entry.docs, entry.internal?.docs]) if (docs) visitDocs(docs, { inline });
+  }
+  return ids;
+}
+
 /** Gives each heading of a page from comments a place, for the list of contents. */
 function withAnchors(docs: Documentation | null): Documentation | null {
   if (!docs) return null;
@@ -261,6 +282,22 @@ function withAnchors(docs: Documentation | null): Documentation | null {
     if (first?.type === "anchor") return { ...block, children: [{ ...first, title }, ...rest] };
     return { ...block, children: [{ type: "anchor", id: allocator.allocate(slugOfTitle(title), "section", title), title }, ...block.children] };
   }) };
+}
+
+/** On one page, only the first of several places with the same id is one. */
+function checkAnchors(repeated: PagePlan["repeated"], sources: ReadonlyMap<string, SourceText>): Problem[] {
+  return [...repeated].map(([anchor, part]) => {
+    const { id } = anchor;
+    const { range } = part.entry;
+    const find = (start: number): Position => (sources.get(range.file) as SourceText).find({ ...range, start }, id, /[@\\](?:anchor|\w*(?:section|paragraph))[ \t]+$/);
+    // The same comment can have the others too.
+    const own = anchorsIn([part]).filter((one) => one.id === id);
+    const { line, column } = own.slice(0, own.indexOf(anchor)).reduce(({ offset }) => find(offset + id.length), find(range.start));
+    return {
+      rule: "malformed-command", severity: "warning", message: `The name ${id} is already that of another place on the same page, so this one has none`,
+      suggestion: "Give each section and anchor a name of its own", file: range.file, line, column,
+    };
+  });
 }
 
 interface BlockContext {

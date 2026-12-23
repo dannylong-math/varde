@@ -159,7 +159,10 @@ export interface RawDecl {
   isAnonymous: boolean;
 }
 
-/** A using declaration in a class, such as `using Base::go;`, which gives an inherited member another access. */
+/**
+ * A using declaration in a class, such as `using Base::go;`, which gives an inherited member another access, or
+ * `using enum E;`, which gives a class the enumerators.
+ */
 export interface RawUsing {
   /** Id of the class. */
   parent: string;
@@ -170,7 +173,10 @@ export interface RawUsing {
   isConstructor: boolean;
   /** `using` and the name as written. Out of a macro, only the name. */
   signature: Token[];
-  /** Ids of the members with that name. None if it depends on the parameters of a template, and none for constructors. */
+  /**
+   * Ids of the members with that name. None if it depends on the parameters of a template, and none for constructors
+   * and `using enum E;`.
+   */
   targets: string[];
   /** From `using`, or in `using A::a, A::b;` from the name after a comma, up to the `;` or comma. */
   range: SourceRange;

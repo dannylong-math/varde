@@ -307,7 +307,7 @@ Names from `std::` stay as text for now.
 - Inline namespaces are left out of the names, titles and addresses that the site shows, so `fmt::v12::format` is `fmt::format`, and links survive the next version. Both forms can be written. Where that would give two things the same name, both keep their full names; one that is documented itself, or is in a group, keeps its page. A comment before a macro that opens `fmt` and `v12` together is about `fmt`.
 - The name of an overloaded function leads to the section of all its overloads, and `f(int)` or `f() const` to one of them.
 - `@ref`, `@see` and `@copydoc` must lead somewhere, or `unresolved-link` reports them. Names in backticks, and names with `::` or `()` in running text, are guesses: they become links when they match and stay as they are when they don't.
-- `@ref` looks for a page, section or anchor with that id first, then for a group, and then for a symbol, as Doxygen does. In `@see`, a symbol comes first. An id that several places have leads nowhere, and is reported.
+- `@ref` looks for a page, section or anchor with that id first, then for a group, and then for a symbol, as Doxygen does. In `@see`, a symbol comes first. An id that several places have leads nowhere, and is reported. On one page only the first of them gets it, which is a `malformed-command`.
 - `comments.externalRefs` has regular expressions for ids that another site has, such as `"step_(\\w+)"`, with their addresses. They count only for `@ref` and `@see`, and only when nothing in the project has that name, not even something hidden.
 - In comments that are in no namespace, such as those of files and groups, names are looked up in the listed namespaces.
 
@@ -394,7 +394,7 @@ A trial version of this grammar accepted all 25 different units in Fugacity's co
 
 **Class:** summary, include line, declaration, description, base classes, public members, then protected and private members in a collapsed section, derived classes, "Operators and friends", specialisations, backlinks, and a link to the source line. "Operators and friends" links to functions that are documented elsewhere but belong to the class: its friends, and free operators with a parameter of its type.
 
-"Inherited members", among the others or in their `@name` block, has the using declarations, such as `using Base::go;`: the name with a link to the member, the declaration, and its own comment or else the summary of the member. `using Base::Base;` says that the constructors are inherited. Clang can't tell what a name in a base class such as `Base<T>` means, so it is looked up in the template. Without a page for the member, there is no link.
+"Inherited members", among the others or in their `@name` block, has the using declarations, such as `using Base::go;`: the name with a link to the member, the declaration, and its own comment or else the summary of the member. `using Base::Base;` says that the constructors are inherited. `using enum E;` is there too, with a link to the enum. Clang can't tell what a name in a base class such as `Base<T>` means, so it is looked up in the template, and there is no link when a specialisation has another member with that name. `@internal` hides a using declaration as it does a member. Without a page for the member, there is no link.
 
 **Concept:** summary, definition with links, the documentation of each requirement, and the list of symbols constrained by it.
 
@@ -427,7 +427,7 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 - `@page id` a second time adds to the page. `@section` and the commands below it need an id, and end the description of a parameter or a note before them. `@tableofcontents` changes nothing: every page has its contents list.
 - `@anchor` also counts inside HTML.
 - In a file without declarations, a comment before `namespace a {` is about that namespace. As in `@namespace`, what the option `namespaces` has can be left out of its name.
-- Text directly after `@{` is about the group when no declaration follows. A block may close where the same namespace is opened again.
+- Text directly after `@{` is about the group when no declaration follows, or another documentation comment comes first. A block may close where the same namespace is opened again.
 - `$ ... $` is not a formula, as in Doxygen 1.18.0. When it contains TeX commands, or `\{`, which would else open a group, it is shown as written, and reported once as `malformed-command` with the right form.
 - An unknown command is shown as written, and reported with its file and line. In CI this is an error. New commands are added when a real project needs them.
 - A default value that only another declaration has is added to the signature that is shown, because it counts for that one too, unless it names something that this one calls otherwise.
@@ -522,7 +522,7 @@ theme: {
 | `skipped-code` | Code that the preprocessor skipped and that has documentation comments |
 | `missing-snippet` | `@snippet` with a file or region that doesn't exist |
 | `malformed-command` | A command without what it needs, such as `@param` without a name |
-| `unhandled-declaration` | A declaration that this tool doesn't know, which is an error |
+| `unhandled-declaration` | A declaration that this tool doesn't know, which is an error. `exclude` can leave its header out |
 | `invariant` | A broken rule of section 11.4, which is a mistake in this tool |
 | `clang-error` | Any error Clang finds in your headers, because types may then be wrong. Also Clang's warnings about them, as warnings |
 

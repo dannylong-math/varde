@@ -7,7 +7,7 @@
  * room, so a hidden copy of the name (`data-spacer`, shown by CSS) keeps the room for the bar.
  */
 import type { PageSection, Symbol } from "../../core/model.ts";
-import { blocksOfMembers, commonInclude, membersOf, searchNames, splitName, subjectsOf } from "../outline.ts";
+import { blocksOfMembers, blocksOfUsings, commonInclude, membersOf, searchNames, splitName, subjectsOf } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Documentation from "./Documentation.astro";
 import MemberTable from "./MemberTable.astro";
@@ -35,8 +35,8 @@ const anchorOf = (id: string) => {
 };
 const isMixed = new Set(symbols.map(({ access }) => access)).size > 1;
 const lists = blocksOfMembers(site.model, symbols.flatMap((symbol) => membersOf(site.model, symbol)), symbols);
-/** Those of a class without a name, which has no page. */
-const usings = symbols.flatMap((symbol) => symbol.usings ?? []);
+/** Those of a class without a name, which has no page. What is said about a block with members stands above these. */
+const usings = blocksOfUsings(site.model, symbols).map(({ block, usings: list }) => ({ block, list, isNew: !lists.some((one) => one.block === block) }));
 const include = hasInclude ? commonInclude(symbols) : null;
 /** Overloads can come from different headers. */
 const ownInclude = ({ include: own }: Symbol) => (hasInclude && include === null ? own : null);
@@ -80,6 +80,12 @@ const access = symbols[0]?.access ?? "public";
         <MemberTable site={site} symbols={members} label={block?.title ?? `Members of ${section.title}`} level={level} access={access} />
       </Fragment>
     ))}
-    {usings.length > 0 && <UsingTable site={site} usings={usings} label="Inherited members" level={level} />}
+    {usings.map(({ block, list, isNew }) => (
+      <Fragment>
+        {block && <p class="varde-block-title">{block.title}</p>}
+        {isNew && block?.docs && <Documentation site={site} docs={block.docs} level={level} />}
+        <UsingTable site={site} usings={list} label={block?.title ?? "Inherited members"} level={level} />
+      </Fragment>
+    ))}
   </div>
 </section>

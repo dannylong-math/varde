@@ -202,6 +202,81 @@ void go();
     expect(lines(model, /See/)).toEqual([": See {shown -> f/B#shown}."]);
   });
 
+  it("are hidden by @internal, and keep a class that has nothing else with documentation", () => {
+    const model = modelOf(`namespace f {
+struct A { int x; int y; };
+struct B : A {
+  /// @internal
+  using A::x;
+  /// Shown.
+  /// @internal
+  /// Not this.
+  using A::y;
+};
+struct C : A { /** @internal Not this. */ using A::x; };
+}`, { include: { undocumented: false } });
+    expect(lines(model, /^(page class|using|:)/)).toEqual(['page class f/B "f::B"', "using y -> ?", ": Shown."]);
+    expect(problems(model)).toEqual([]);
+  });
+
+  it("have no groups", () => {
+    const model = modelOf("/// @defgroup g G\nnamespace f {\nstruct A { int x; };\nstruct B : A {\n  /// Shown.\n  /// @ingroup g\n  using A::x;\n};\n}");
+    expect(problems(model)).toEqual([expect.stringMatching(/^malformed-command a.hpp:6 @ingroup does nothing for a using declaration/)]);
+  });
+
+  it("name no member of a template when its specialisations have others", () => {
+    const model = modelOf(`namespace f {
+struct Top { void same(); };
+template <int n, class T> struct A : Top { A(int); void go(); void only(); };
+template <class T> struct A<2, T> : Top { void go(); };
+template <class T> struct B : A<2, T> {
+  using A<2, T>::go;
+  using A<2, T>::same;
+  using A<2, T>::only;
+  using A<2, T>::A;
+};
+}`);
+    expect(lines(model, /^using/)).toEqual(["using go -> ?", "using same -> f::Top::same", "using only -> f::A::only", "using A (constructors) -> ?"]);
+  });
+
+  it("can be of an enum with all its enumerators", () => {
+    const model = modelOf(`#define F_ALL(name) using enum name;
+namespace f {
+/// Kinds.
+enum class Kind { one };
+struct Box {
+  enum class In { two };
+  /// All kinds.
+  using enum Kind;
+  using enum ::f::Box::In;
+};
+struct Other { F_ALL(Kind) };
+namespace g { using namespace f; struct Last { using enum Kind; }; }
+using enum Kind;
+}`);
+    expect(lines(model, /^(using|: All)/)).toEqual(["using Kind -> f::Kind", ": All kinds.", "using In -> f::Box::In", "using Kind -> ?", "using Kind -> f::Kind"]);
+    expect(model.symbols["c:@N@f@S@Box"]?.usings?.map(({ signature }) => signature.map(({ text }) => text).join(""))).toEqual(["using enum Kind", "using enum ::f::Box::In"]);
+  });
+
+  it("can name a pack, or the constructors of a template in another", () => {
+    const model = modelOf(`namespace f {
+template <class T> struct Out { template <class U> struct In { In(int); }; };
+template <class... T> struct A : T... {
+  /// All.
+  using T::operator()...;
+  using T::x..., T::y ...;
+};
+template <class T> struct B : Out<T>::template In<Out<T>> { using Out<T>::template In<Out<T>>::In; };
+}`);
+    const usings = Object.values(model.symbols).flatMap((symbol) => symbol.usings ?? []);
+    expect(usings.map(({ name, isConstructor, signature }) => [name, isConstructor, signature.map(({ text }) => text).join("")])).toEqual([
+      ["operator()", false, "using T::operator()..."], ["x", false, "using T::x..."], ["y", false, "using T::y ..."],
+      ["In", true, "using Out<T>::template In<Out<T>>::In"],
+    ]);
+    expect(lines(model, /^: /)).toEqual([": All."]);
+    expect(problems(model)).toEqual([]);
+  });
+
   it("find the member through aliases, but not in a parameter or in a circle", () => {
     const model = modelOf(`namespace f {
 template <class T> struct A { int x; int y; void operator()(); struct In { int y; }; };

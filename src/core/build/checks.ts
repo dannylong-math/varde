@@ -28,7 +28,8 @@ export function checkReading({ diagnostics, unhandled }: RawProgram, sources: re
   for (const { kind, file, line, column } of unhandled) {
     problems.push({
       rule: "unhandled-declaration", severity: "error", file, line, column,
-      message: `This declaration is not documented, because varde does not know the kind ${kind}`, suggestion: "Report it to varde",
+      message: `This declaration is not documented, because varde does not know the kind ${kind}`,
+      suggestion: "Report it to varde. Until it can, leave this header out with `exclude`, or hide the declaration with #ifndef and a macro from `compile.defines`",
     });
   }
   const skipped = collect((report) => {

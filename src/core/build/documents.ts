@@ -51,6 +51,10 @@ export interface DocumentContext {
   labels: ReadonlyMap<string, Label[]>;
   /** Addresses on other sites, by patterns for ids. For what is not in the project. */
   externalRefs: Readonly<Record<string, string>>;
+  /** Places that are left out, because another one on the same page has their id. */
+  repeated: ReadonlyMap<Inline, unknown>;
+  /** The names of all sections and anchors, hidden ones included. Only needed for `externalRefs`. */
+  anchors: ReadonlySet<string>;
 }
 
 const CODE_NAME = /(?<![\p{L}\p{N}_:./~\\@-])(?:(?:::)?(?:[\p{L}_][\p{L}\p{N}_]*::)+~?[\p{L}_][\p{L}\p{N}_]*(?:\(\))?|[\p{L}_][\p{L}\p{N}_]*\(\))(?![\p{L}\p{N}_:(<])/gu;
@@ -252,6 +256,8 @@ export class Documents {
           this.#checkAddress(node.url, range, subject);
           return [node];
         }
+        case "anchor":
+          return this.#context.repeated.has(node) ? [] : [node];
         case "text":
           return inLink ? [node] : linkText(node.text, guess);
         default:
@@ -275,7 +281,7 @@ export class Documents {
    */
   #explicit({ query, isPlain }: Pick<SymbolRef, "query" | "isPlain">, children: Inline[], range: SourceRange, subject: Subject): Inline {
     const link = (ref: Omit<SymbolRef, "query">, content = children): Inline => ({ type: "symbol", ref: { query, ...ref }, children: content });
-    const { lookup, labels, sources, externalRefs } = this.#context;
+    const { lookup, labels, sources, externalRefs, anchors } = this.#context;
     const resolution = lookup.resolve(query, subject.place);
     const isSymbol = resolution.kind === "found" || resolution.kind === "ambiguous";
     const all = labels.get(query) ?? [];
@@ -287,7 +293,7 @@ export class Documents {
       return link({ target: null, status: "resolved", place: label.place }, isOnlyId ? [{ type: "text", text: label.title as string }] : children);
     }
     if (!label && resolution.kind === "found") return link({ target: resolution.target.id, status: "resolved", place: resolution.place });
-    const url = !label && resolution.kind === "none" ? externalAddress(query, externalRefs) : null;
+    const url = !label && resolution.kind === "none" && !anchors.has(query) ? externalAddress(query, externalRefs) : null;
     if (url !== null) return { type: "link", url, title: null, children };
     // The standard library is not linked: SPEC.md section 7.1.
     if (this.#isShown(subject.entity) && !/^(::)?std::/.test(query)) {

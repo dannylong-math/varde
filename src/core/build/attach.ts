@@ -208,6 +208,7 @@ class FileAttacher {
         }
       });
     }
+    this.#leave(source.text.length);
     for (const block of this.#open) {
       if (block.brace) this.#problem("group-unbalanced", "@{ without @}", "Close the block with /// @}", block.brace);
     }
@@ -230,6 +231,7 @@ class FileAttacher {
   /** Ends the blocks of `@name` without braces whose scope ended before this place. */
   #leave(offset: number): void {
     for (let last = this.#open.at(-1); last && !last.brace && last.scope && last.scope.range.end <= offset; last = this.#open.at(-1)) {
+      last.end = last.scope.range.end;
       this.#open.pop();
     }
   }
@@ -349,7 +351,8 @@ class FileAttacher {
   #isAboutFile(part: Part): boolean {
     const { trailing, range } = part.comment;
     const { source, parsed } = this.#file;
-    if (part.comment !== source.comments[0] || trailing || source.directiveAt(range.start) || !hasDocs(part) || isAboutDeclaration(part.entry) || source.previousCode(range.start) > 0) return false;
+    // Text after `@{` is about the group, or about what follows.
+    if (part.entry.joinedToGroup || part.comment !== source.comments[0] || trailing || source.directiveAt(range.start) || !hasDocs(part) || isAboutDeclaration(part.entry) || source.previousCode(range.start) > 0) return false;
     const next = Math.min(source.nextCode(range.end), this.#macroAfter(range.end)?.range.start ?? Infinity);
     const other = parsed.find(({ comment, entries }) => comment.range.start >= range.end && !entries.every(isAddition))?.comment.range;
     // Without an empty line, a `//` comment between two others doesn't separate them.
@@ -364,7 +367,10 @@ class FileAttacher {
     const { comment, entry } = part;
     const target = this.#onDirective(comment.range) ?? (comment.trailing ? this.#before(comment.range) : this.#after(comment.range));
     if (entry.joinedToGroup) {
-      const group = "orphan" in target ? this.#result.groups.get(this.#open.at(-1)?.group ?? "") : undefined;
+      // With another comment before the declaration, such as one with @}, this one is not about that.
+      const next = this.#file.source.nextCode(comment.range.end);
+      const isApart = this.#file.source.comments.some(({ range }) => range.start >= comment.range.end && range.start < next);
+      const group = "orphan" in target || isApart ? this.#result.groups.get(this.#open.at(-1)?.group ?? "") : undefined;
       if (group) {
         group.parts.push(part);
         return;
@@ -375,7 +381,11 @@ class FileAttacher {
     const namespace = "orphan" in target && !comment.trailing ? this.#namespaceAfter(comment.range.end) : null;
     if (namespace !== null) add(this.#result.namespaces, namespace, part);
     else if ("decl" in target) add(this.#result.decls, target.decl, target.param ? { ...part, param: target.param } : part);
-    else if ("using" in target) (this.#result.usings.get(target.using) as UsingPlace).parts.push(part);
+    else if ("using" in target) {
+      (this.#result.usings.get(target.using) as UsingPlace).parts.push(part);
+      const [group] = positioned(entry.groups, this.#file.source);
+      if (group) this.#problem("malformed-command", "@ingroup does nothing for a using declaration, which is only shown in its class", "Remove it, or write it in the comment of the class", group.position);
+    }
     else if ("requirement" in target) add(this.#result.requirements, target.requirement, part);
     else this.#problem("orphan-comment", target.orphan, target.suggestion, startOfEntry(entry));
   }

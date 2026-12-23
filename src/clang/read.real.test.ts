@@ -562,6 +562,14 @@ static_assert(x_a<int> == 1 && x_b<int> == 2 && x_b<int*> == 3);
     expect(usings).toMatchObject([{ name: "x", targets: ["c:@S@A@FI@x"], range: { file: "a.hpp", line: 3, column: 16 } }]);
   });
 
+  it("does not leave a header to one that changes the using declarations in it", () => {
+    const { usings } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project({
+      "a.hpp": "struct A { int x; int y; };\nstruct B : A {\nusing A::y;\n#ifndef SMALL\nusing A::x;\n#endif\n};\n",
+      "b.hpp": '#pragma once\n#define SMALL\n#include "a.hpp"\n',
+    }));
+    expect(usings.map(({ name }) => name)).toEqual(["y", "x"]);
+  });
+
   it("does not leave a header to one after another that needs it", () => {
     const { errors } = readFiles({
       "a.hpp": "struct A {};\n",

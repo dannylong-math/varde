@@ -36,6 +36,8 @@ export interface PagePlan {
   groupPages: Map<string, string>;
   sectionPages: Map<string, string>;
   textPages: Map<string, string>;
+  /** Places that can't have the id that their comment gives them. */
+  repeated: Map<Anchor, Part>;
 }
 
 /** A page before it has a path. */
@@ -203,13 +205,27 @@ export function planPages(input: PageInput): PagePlan {
   }
   const pathsOf = (get: (page: Draft) => string | null): Map<string, string> =>
     new Map([...drafts.values()].flatMap((page) => (get(page) === null ? [] : [[get(page) as string, paths.get(page) as string]])));
-  return { pages, placements, groupPages: pathsOf(({ group }) => group), sectionPages: pathsOf(({ section }) => section), textPages: pathsOf(({ text }) => text) };
+  const repeated = new Map([...comments.values()].flatMap((parts) => [...repeatedAnchors(parts)]));
+  return { pages, placements, repeated, groupPages: pathsOf(({ group }) => group), sectionPages: pathsOf(({ section }) => section), textPages: pathsOf(({ text }) => text) };
 }
 
 /** Tells pages with the same name apart. Specialisations with other constraints have the same title. */
 const identityOf = ({ title, symbol }: Draft): string => [title, ...(symbol?.main.constraints ?? []).map((tokens) => squeeze(textOf(tokens)))].join(";");
 
-type Anchor = Extract<Inline, { type: "anchor" }>;
+export type Anchor = Extract<Inline, { type: "anchor" }>;
+
+/** Those whose id another one on the same page has already, with the comment that they are in. */
+export function repeatedAnchors(parts: readonly Part[]): Map<Anchor, Part> {
+  const ids = new Set<string>();
+  const repeated = new Map<Anchor, Part>();
+  for (const part of new Set(parts)) {
+    for (const anchor of anchorsIn([part])) {
+      if (ids.has(anchor.id)) repeated.set(anchor, part);
+      ids.add(anchor.id);
+    }
+  }
+  return repeated;
+}
 
 /** Those from `@anchor`, `@section` and the like in some comments. */
 export function anchorsIn(parts: readonly Part[]): Anchor[] {
