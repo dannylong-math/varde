@@ -141,6 +141,23 @@ describe("ids", () => {
     expect(new Set([...clock, ...local].map(({ id }) => id)).size).toBe(2);
   });
 
+  it("doesn't ask Clang for the bodies of functions, except where they matter", () => {
+    const { decls, diagnostics } = readText(
+      [
+        "int plain() { return missing_a; }",
+        "struct S { S() try : i(missing_b) {} catch (...) {} void f() { missing_c(); } int i; };",
+        "constexpr int two() { return 2; }",
+        "using Two = int[two()];",
+        "inline auto found() { return 1L; }",
+        "using Found = decltype(found());",
+        "int wrong(Missing);",
+      ].join("\n"),
+    );
+    expect(diagnostics.map(({ message }) => message)).toEqual([expect.stringContaining("Missing")]);
+    expect(decls.filter(({ isDefinition }) => !isDefinition).map(({ name }) => name)).toEqual(["wrong"]);
+    expect(decls.map(({ name }) => name)).toEqual(["plain", "S", "S", "f", "i", "two", "Two", "found", "Found", "wrong"]);
+  });
+
   it("differ for friends in specialisations that differ only in constraints", () => {
     const { decls, diagnostics } = readText(
       [

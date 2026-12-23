@@ -30,7 +30,7 @@ struct f::A @12-15
 constructor f::A::A @13 decl
   = {F_RULE}({A -> f::A})
   p _: const A &
-destructor f::A::~A @13
+destructor f::A::~A @13 decl
   = {F_RULE}({A -> f::A})
 method f::A::late @14 decl
   = {F_LATE}(late)

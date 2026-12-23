@@ -79,6 +79,8 @@ export interface Shape {
   /** Whether the name is written as `Class::name`. */
   isQualified: boolean;
   fragments: Fragment[];
+  /** Whether it is a function with its body. Clang isn't asked for those, so it doesn't know. */
+  hasBody: boolean;
 }
 
 const SPECIFIERS = new Set([
@@ -228,6 +230,7 @@ export class Parser {
     else if (trailing) shape.returnType = trailing;
     else if (before.length + after.length > 0) shape.returnType = [...before, ...after];
     const end = this.#skipFunctionBody(i);
+    shape.hasBody = end > i;
     return this.#close(shape, i, end, end === i);
   }
 
@@ -418,7 +421,7 @@ export class Parser {
   /** Reads the template headers, and the requires clause after them. */
   #open(start: number, name: number): Shape {
     const shape: Shape = {
-      range: [start, start], bodyStart: start, skipped: [start, start], signature: [], name: this.nameRange(name), specializationArgs: null,
+      range: [start, start], hasBody: false, bodyStart: start, skipped: [start, start], signature: [], name: this.nameRange(name), specializationArgs: null,
       templateParams: [], constraints: [], paramList: null, params: [], returnType: null, type: null, attributes: [],
       qualifiers: [], bases: [], requirements: [], isQualified: false, fragments: [],
     };

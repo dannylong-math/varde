@@ -578,6 +578,7 @@ class UnitReader {
         symbol === "deduction-guide" ||
         !DEFINABLE.has(entry.kind) ||
         unit.is(cursor, "definition") ||
+        shape.hasBody ||
         // Clang doesn't count these, but C++ does.
         shape.attributes.some((attribute) => /^= (default|delete)/.test(attribute)),
       signature: this.#emit(facts, shape.signature, own),

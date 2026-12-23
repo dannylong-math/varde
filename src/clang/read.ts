@@ -181,7 +181,7 @@ function readTogether(
     }
     return found;
   };
-  return library.parse({ file: main, args, unsaved }, (unit) => {
+  return library.parse({ file: main, args, unsaved, skipFunctionBodies: true }, (unit) => {
     const found = unit.diagnostics().filter(isProblem);
     const convert = (diagnostics: readonly Problem[]): RawDiagnostic[] =>
       unique(diagnostics.map((diagnostic) => convertDiagnostic(diagnostic, header, main)));
