@@ -113,8 +113,8 @@ const startWith = (dollars: boolean): RegExp => new RegExp(
     "(?<html><!--)",
     // `@@` stands for `@`, and `@<` for `<`. After a backslash, Markdown takes punctuation as it is.
     "@(?<at>[@<>&$#%\"])",
-    // Keeps Doxygen from linking a word, but `%C3` in an address is something else.
-    "(?<unlinked>(?<![\\p{L}\\p{N}_%/.=&?-])%(?=[\\p{L}_]))",
+    // Keeps Doxygen from linking a word. `%C3` in an address and `%d` in quotes are something else.
+    "(?<unlinked>(?<![\\p{L}\\p{N}_%/.=&?\"'-])%(?=[\\p{L}_]))",
     "\\\\[!-/:-@[-`|~]",
     // Sätteri drops the first and changes the second.
     "(?<odd>[\\uFEFF\\p{Cs}])",
@@ -412,8 +412,8 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
         case "p": {
           const word = takeWord();
           if (word === null) return malformed("a word");
-          // `@p` names a parameter, and those are never links.
-          return inline({ type: "code", text: word, ref: name === "c" && isSymbolName(word) ? pending(word) : null });
+          // `@p` names a parameter, and those are never links. With a `%`, no word is one.
+          return inline({ type: "code", text: word.replace(/^%(?=[\p{L}_])/u, ""), ref: name === "c" && isSymbolName(word) ? pending(word) : null });
         }
         case "code": {
           const lang = take(PATTERNS.braces);

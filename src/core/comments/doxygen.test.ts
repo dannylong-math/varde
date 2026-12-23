@@ -192,6 +192,8 @@ describe("small commands", () => {
     ["% before a word", "%Box, (%Box) and a::%Box", [p("Box, (Box) and a::Box")]],
     ["% before a word in bold", "<b>%Box</b> **%Box**", [p({ type: "strong", children: [t("Box")] }, " ", { type: "strong", children: [t("Box")] })]],
     ["% before a word in code of HTML", "<code>%Box a</code>", [p({ type: "code", text: "Box a", ref: null })]],
+    ["% in quotes", "\"%d\" and '%s'", [p("\"%d\" and '%s'")]],
+    ["% after @c and @p", "@c %Box @p %Box", [p({ type: "code", text: "Box", ref: null }, " ", { type: "code", text: "Box", ref: null })]],
     ["% that is something else", "50% of 5%of `%d` [a](b/%C3%A4) a%b 5 % c", [
       p("50% of 5%of ", { type: "code", text: "%d", ref: null }, " ", { type: "link", url: "b/%C3%A4", title: null, children: [t("a")] }, " a%b 5 % c"),
     ]],
