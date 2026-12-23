@@ -51,10 +51,10 @@ export function codeTokens(text: string): string[] {
     const result: string[] = [];
     let [end, directive] = [0, false];
     for (const token of unit.tokens({ file, start: 0, end: bytes.length })) {
-      const newLine = end === 0 || /(^|[^\\\r])\r?\n/.test(bytes.toString("utf8", end, token.extent.start.offset));
+      const newLine = end === 0 || /(^|[^\\\r])\r?\n/.test(bytes.toString("utf8", end, token.start));
       if (directive && newLine) result.push("end of directive");
       directive = (directive && !newLine) || (newLine && token.text === "#");
-      end = token.extent.end.offset;
+      end = token.end;
       if (token.kind !== "comment") result.push(`${token.kind} ${token.text}`);
     }
     return result;

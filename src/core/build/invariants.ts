@@ -124,24 +124,31 @@ function checkLinks({ symbols, groups, namedSections, files, pages, placements }
   return problems;
 }
 
+/** Finds the problems with one of these rules that a comment has. */
+function problemsAt({ problems }: Model, rules: readonly string[]): (range: { file: string; line: number; endLine: number }) => boolean {
+  const lines = new Map<string | null, number[]>();
+  for (const { rule, file, line } of problems) if (rules.includes(rule)) lines.set(file, [...(lines.get(file) ?? []), line]);
+  return ({ file, line, endLine }) => lines.get(file)?.some((one) => one >= line && one <= endLine) ?? false;
+}
+
 /** Each documentation comment is about something, or reported. */
-function checkComments({ problems }: Model, { parsed, used }: Evidence): Problem[] {
+function checkComments(model: Model, { parsed, used }: Evidence): Problem[] {
+  const isReported = problemsAt(model, ["orphan-comment", "unhandled-declaration"]);
   return parsed.flatMap(({ comment, entries }) =>
     entries.flatMap((entry) => {
       if (entry.type !== "docs" || used.has(entry) || (!entry.docs && entry.copies.length === 0)) return [];
-      const { file, line, column, endLine } = entry.range;
-      const isReported = problems.some((problem) => problem.file === file && problem.line >= line && problem.line <= endLine && ["orphan-comment", "unhandled-declaration"].includes(problem.rule));
-      return isReported ? [] : [violation(`This comment got lost: ${comment.text.slice(0, 40)}`, { file, line, column })];
+      const { file, line, column } = entry.range;
+      return isReported(entry.range) ? [] : [violation(`This comment got lost: ${comment.text.slice(0, 40)}`, { file, line, column })];
     }));
 }
 
 /** Every word of a visible comment, as it was read, is in the finished documentation. */
-function checkWords({ problems }: Model, { shown }: Evidence): Problem[] {
+function checkWords(model: Model, { shown }: Evidence): Problem[] {
+  const isMismatch = problemsAt(model, ["param-mismatch"]);
   return shown.flatMap(({ entry: { docs, range }, isAboutParam, docs: finished }) => {
     if (!docs) return [];
-    const { file, line, endLine } = range;
     // Of two descriptions of one parameter, the second is not shown, and reported.
-    const isTwice = problems.some((problem) => problem.rule === "param-mismatch" && problem.file === file && problem.line >= line && problem.line <= endLine);
+    const isTwice = isMismatch(range);
     if (isTwice && isAboutParam) return [];
     const kept = new Set(finished.flatMap((one) => wordsOf(one, false)));
     const lost = wordsOf(isTwice ? { ...docs, params: [], tparams: [] } : docs, true).filter((word) => !kept.has(word));

@@ -23,6 +23,8 @@ export interface Names {
   isMacro(i: number): boolean;
   /** A macro for attributes or specifiers, such as an export macro. */
   isSpecifierMacro(i: number): boolean;
+  /** A macro for the body of a function. */
+  isBodyMacro(i: number): boolean;
   /** A macro for a template header. */
   isTemplateMacro(i: number): boolean;
   /** The name of a function parameter or template parameter, where that is declared. */
@@ -79,6 +81,8 @@ export interface Shape {
   /** Whether the name is written as `Class::name`. */
   isQualified: boolean;
   fragments: Fragment[];
+  /** Whether it is a function with its body. Clang doesn't know that when it skips bodies. */
+  hasBody: boolean;
 }
 
 const SPECIFIERS = new Set([
@@ -107,6 +111,35 @@ export function isSpecifierText(tokens: readonly string[]): boolean {
 
 /** Whether a macro's replacement text is one or more template headers, perhaps with a requires clause. */
 export const isTemplateText = ([first, second]: readonly string[]): boolean => first === "template" && second === "<";
+
+/** Whether a macro's replacement text opens something that is closed after it. */
+export function isOpeningText(tokens: readonly string[]): boolean {
+  let depth = 0;
+  for (const text of tokens) depth = Math.max(0, depth + Number(text === "{") - Number(text === "}"));
+  return depth > 0;
+}
+
+/**
+ * Which of the functions in a macro's replacement text have a body there, as far as that is clear.
+ * @param depth How many classes and namespaces in the same text they are in.
+ */
+export function bodiesIn(tokens: readonly string[], depth: number): "all" | "last" | "none" {
+  // Those have brackets that belong to no body.
+  if (tokens.some((text, i) => text === "requires" || (text === "{" && tokens[i - 1]?.startsWith('"')))) return "none";
+  const own: string[] = [];
+  let level = 0;
+  for (const text of outsideBrackets(tokens)) {
+    if (text === "}") level--;
+    if (level === depth) own.push(text);
+    if (text === "{") level++;
+  }
+  if (own.at(-1) === ";" && own.at(-2) === "}") own.pop();
+  if (own.at(-1) !== "}") return "none";
+  return own.includes(";") ? "last" : "all";
+}
+
+/** Whether a macro's replacement text is the body of a function, perhaps with something before it. */
+export const isBodyText = (tokens: readonly string[]): boolean => outsideBrackets(tokens).at(-1) === "}" && !tokens.includes("requires");
 
 /** Whether a new declaration starts after a macro, because its replacement text ends one. */
 export const isBoundaryText = (tokens: readonly string[]): boolean => [";", "{", "}"].includes(outsideBrackets(tokens).at(-1) ?? "");
@@ -186,6 +219,7 @@ export class Parser {
     const after: number[] = [];
     for (;;) {
       const text = this.#text(i);
+      if (this.#names.isBodyMacro(i)) shape.hasBody = true;
       // In `void (*f())(int) noexcept`, that is part of the type that the function returns.
       if (after.length > 0 && (QUALIFIERS.has(text) || text === "noexcept")) after.push(i++);
       else if (QUALIFIERS.has(text)) {
@@ -228,6 +262,7 @@ export class Parser {
     else if (trailing) shape.returnType = trailing;
     else if (before.length + after.length > 0) shape.returnType = [...before, ...after];
     const end = this.#skipFunctionBody(i);
+    shape.hasBody ||= end > i;
     return this.#close(shape, i, end, end === i);
   }
 
@@ -338,14 +373,22 @@ export class Parser {
     return this.#close(shape, signatureEnd, this.#tokens.partner(body) + 1, false);
   }
 
-  /** A declaration that comes out of a macro, whose parts can't be seen in the file. `last` is where Clang says it ends. */
-  generated(start: number, macro: number, last: number, isNamespace: boolean): Shape {
+  /**
+   * A declaration that comes out of a macro, whose parts can't be seen in the file. `last` is where Clang says it ends.
+   * `mayHaveBody` says whether a body after the macro would be its own.
+   */
+  generated(start: number, macro: number, last: number, isNamespace: boolean, mayHaveBody: boolean): Shape {
     const shape = this.#open(start, macro);
     shape.name = [macro, macro + 1];
     const end = this.#skipMacro(macro);
     // In `TEST(a) { ... }`, the body is not in the macro.
-    const signatureEnd = isNamespace ? end : Math.min(this.#scan(end, new Set(["{", ";"])), Math.max(end, last));
-    return this.#close(shape, signatureEnd, Math.max(end, last), !isNamespace);
+    const head = Math.max(end, last);
+    const stops = new Set(mayHaveBody ? ["{", ";", ":", "try"] : ["{", ";"]);
+    const signatureEnd = isNamespace ? end : Math.min(this.#scan(end, stops), head);
+    // Clang skips bodies, so it doesn't know where this one ends.
+    const close = mayHaveBody ? this.#skipFunctionBody(head) : head;
+    shape.hasBody = close > head;
+    return this.#close(shape, signatureEnd, close, !isNamespace);
   }
 
   // ---------------------------------------------------------------- helpers for callers
@@ -418,7 +461,7 @@ export class Parser {
   /** Reads the template headers, and the requires clause after them. */
   #open(start: number, name: number): Shape {
     const shape: Shape = {
-      range: [start, start], bodyStart: start, skipped: [start, start], signature: [], name: this.nameRange(name), specializationArgs: null,
+      range: [start, start], hasBody: false, bodyStart: start, skipped: [start, start], signature: [], name: this.nameRange(name), specializationArgs: null,
       templateParams: [], constraints: [], paramList: null, params: [], returnType: null, type: null, attributes: [],
       qualifiers: [], bases: [], requirements: [], isQualified: false, fragments: [],
     };

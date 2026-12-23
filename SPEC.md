@@ -517,7 +517,7 @@ theme: {
 | `malformed-command` | A command without what it needs, such as `@param` without a name |
 | `unhandled-declaration` | A declaration that this tool doesn't list. A using declaration in a class, or a comment about one, is only a warning, and never fails |
 | `invariant` | A broken rule of section 11.4, which is a mistake in this tool |
-| `clang-error` | Any error Clang finds in your headers, because types may then be wrong. Also Clang's warnings about them, as warnings |
+| `clang-error` | Any error Clang finds in your headers, because types may then be wrong. Also Clang's warnings about them, as warnings. Not what is wrong inside the body of a function, which varde doesn't show, unless the function is `constexpr` or returns `auto`, or the end of the body can't be found. Also not that something is unused, because its use may be in a body |
 
 A build also reports `low-contrast`, for colours of the theme that are hard to read, and `missing-source`, for headers without a link to the source although `repo` is set. Both never fail.
 
@@ -773,6 +773,7 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 10.1 | New rules: `skipped-code`, `missing-snippet`, `malformed-command`, `unhandled-declaration`, `invariant`, `low-contrast` and `missing-source` |
 | 10.1 | `varde lint <file>` counts the errors in other files, and still succeeds |
 | 10.1 | Using declarations are not listed on pages, only reported |
+| 10.1 | **Weaker:** Clang skips the bodies of functions, which takes a quarter off the time for reading. Errors in them are no longer reported, and neither are links to names that stand only in them, nor Clang's warnings that something is unused. Where the end of a body can't be found without Clang, as when a bracket is missing or comes out of a macro, all headers are read again with the bodies. So the live preview shows the new pages in spite of a mistake inside a body, because nothing on them depends on it |
 | 11.4 | **Weaker:** the build no longer proves that every word of every visible comment is in the HTML, only every word that varde has *read* from it. That reading loses none is tested with random comments, but not checked for your headers |
 | 11.4 | **Weaker:** signatures may differ from the source in what 7.6 leaves out or adds. In return, their ends are checked, and the complete signatures in the HTML |
 | 11.4 | New checks that can stop a build: links in guides, backlinks, the search index, and styles for formulas |

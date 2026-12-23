@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { readProgram } from "../../src/clang/read.ts";
+import { compileArguments } from "../../src/clang/compile.ts";
+import { openClang } from "../../src/clang/locate.ts";
 import { readMentions } from "../../src/core/comments/markdown.ts";
 import { Names } from "../../src/core/guides/names.ts";
 import { parseOptions } from "../../src/core/options.ts";
@@ -41,9 +42,14 @@ it("have an example that Clang accepts", () => {
   // It can't be linked without Enzyme, which makes the derivatives.
   const root = mkdtempSync(join(tmpdir(), "varde-example-"));
   const errors = (text: string) => {
-    writeFileSync(join(root, "tutorial.cpp"), text);
-    const options = parseOptions({ headers: ["tutorial.cpp"], namespaces: ["fugacity"], compile: { includes: [join(fugacity(), "include")] } });
-    return readProgram(options, root).diagnostics.filter(({ severity }) => severity === "error").map(({ message }) => message);
+    const file = join(root, "tutorial.cpp");
+    writeFileSync(file, text);
+    const { compile } = parseOptions({ headers: ["tutorial.cpp"], namespaces: ["fugacity"], compile: { includes: [join(fugacity(), "include")] } });
+    // Not with varde's reader, which skips the bodies of functions.
+    const { library, resourceDir } = openClang();
+    return library.parse({ file, args: compileArguments(compile, root, resourceDir) }, (unit) => (
+      unit.diagnostics().filter(({ severity }) => severity === "error" || severity === "fatal").map(({ message }) => message)
+    ));
   };
   try {
     const { "tutorial.cpp": program = "" } = examples;

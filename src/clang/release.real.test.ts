@@ -30,7 +30,7 @@ vi.mock("koffi", async (importOriginal) => {
     clang_createIndex: "clang_disposeIndex",
     clang_getDiagnosticSetFromTU: "clang_disposeDiagnosticSet",
     clang_getDiagnosticInSet: "clang_disposeDiagnostic",
-    clang_getSkippedRanges: "clang_disposeSourceRangeList",
+    clang_getAllSkippedRanges: "clang_disposeSourceRangeList",
   };
   const load = (path: string): Library => {
     const library = koffi.load(path);
@@ -93,7 +93,7 @@ it("gives everything back to libclang", () => {
       if (type) unit.typeSpelling(type);
     }
     expect(unit.diagnostics()[0]?.notes).toHaveLength(1);
-    expect(unit.skippedRanges(FILE)).toHaveLength(1);
+    expect(unit.skippedRanges().get(FILE)).toHaveLength(1);
     expect(unit.tokens({ file: FILE, start: 0, end: TEXT.length }, { annotate: true }).length).toBeGreaterThan(10);
     unit.tokens({ file: FILE, start: TEXT.length, end: TEXT.length });
     expect(held.get("clang_disposeTranslationUnit")).toHaveLength(1);

@@ -24,15 +24,28 @@ export function listNames(names: readonly string[], most: number): string {
   return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1) as string}`;
 }
 
+/** Big libraries have thousands of names that lead nowhere, and tens of thousands of symbols. */
+export function byName(entities: Iterable<Entity>): Map<string, Entity[]> {
+  const names = new Map<string, Entity[]>();
+  for (const entity of entities) {
+    const { name } = entity.main;
+    const known = names.get(name);
+    if (known) known.push(entity);
+    else names.set(name, [entity]);
+  }
+  return names;
+}
+
 /**
  * What to do about it: write the full name of something visible that its author may have meant, or else `otherwise`.
+ * @param visible By their names, see `byName`.
  * @param resolve Says where a name leads that is written in the same place. Only what works is suggested.
  */
-export function suggestName(query: string, miss: Miss, visible: readonly Entity[], resolve: (name: string) => Resolution, otherwise: string): string {
+export function suggestName(query: string, miss: Miss, visible: ReadonlyMap<string, readonly Entity[]>, resolve: (name: string) => Resolution, otherwise: string): string {
   const [last] = /[\p{L}_][\p{L}\p{N}_]*(?=\W*(?:\(.*)?$)/su.exec(query) ?? [];
   const names = new Set<string>();
-  for (const { main: { name, kind, qualifiedName, specializationArgs } } of visible) {
-    if (name !== last || kind === "constructor" || names.size === MOST_SUGGESTIONS) continue;
+  for (const { main: { kind, qualifiedName, specializationArgs } } of visible.get(last as string) ?? []) {
+    if (kind === "constructor" || names.size === MOST_SUGGESTIONS) continue;
     const full = qualifiedName + (specializationArgs ?? "");
     // Something further in can have the same name as the first part.
     const works = [full, `::${full}`].find((written) => written !== query && resolve(written).kind === "found");
