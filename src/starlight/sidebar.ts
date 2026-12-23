@@ -27,7 +27,8 @@ const GROUPS: Group[] = [
 ];
 
 /**
- * Pages from comments and topics come first, as the author has arranged them, and then what is in none of them, by namespace. Inside each:
+ * Pages from comments and topics come first, as the author has arranged them, and then what is in none of them, by namespace. Several
+ * namespaces are in a group of their own. Inside each:
  * concepts, types, families, functions and constants. The page of the topic or namespace itself is the first link.
  */
 export function apiSidebar(model: Model, limit: number = LIMIT): SidebarItem {
@@ -99,11 +100,17 @@ function build(model: Model, groups: Group[]): SidebarItem[] {
   const first = firstTopics(model);
   const texts = first.filter(({ kind }) => kind === "text").map((page) => topic(page, []));
   const nestedClasses = new Set(pages.filter(({ kind }) => kind === "class").flatMap(({ children }) => children));
-  return [
+  const above = [
     ...(texts.length > LONG ? [{ label: "Pages", items: texts, collapsed: true }] : texts),
     ...first.filter(({ kind }) => kind === "topic").map((page) => topic(page, [])),
-    ...namespaces.map((page) =>
-      group(page, lists(childrenOf(model, page).filter((child) => child.kind !== "namespace" && !covered.has(child) && !nestedClasses.has(child.key)), page))),
+  ];
+  const scopes = namespaces.map((page) =>
+    group(page, lists(childrenOf(model, page).filter((child) => child.kind !== "namespace" && !covered.has(child) && !nestedClasses.has(child.key)), page)));
+  const isSingle = namespaces.filter((page) => !isGlobal(page)).length < 2;
+  return [
+    ...above,
+    // Open when there is nothing else to see.
+    ...(isSingle ? scopes : [{ label: "Namespaces", items: scopes, collapsed: above.length > 0 }]),
     ...(hasReferences(model) ? [{ label: REFERENCES_TITLE, path: REFERENCES }] : []),
   ];
 }

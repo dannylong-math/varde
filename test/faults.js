@@ -404,6 +404,13 @@ export const FAULTS = [
     to: "return `/${folders}",
   },
   {
+    name: "list all namespaces in the sidebar without a group",
+    noticedBy: "has a group for namespaces if there are several",
+    file: "src/starlight/sidebar.ts",
+    from: "...(isSingle ? scopes",
+    to: "...(above ? scopes",
+  },
+  {
     name: "leave functions out of the sidebar",
     noticedBy: "the sidebar has topics, then what is in none of them by namespace, with long lists closed",
     file: "src/starlight/sidebar.ts",

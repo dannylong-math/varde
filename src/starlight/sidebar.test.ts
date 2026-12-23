@@ -43,6 +43,17 @@ describe("the sidebar", () => {
     ]);
   });
 
+  it("has a group for namespaces if there are several, which is closed below topics and pages", () => {
+    const other = symbol({ id: "lib::in", kind: "namespace", name: "in", parent: "lib", signature: "namespace {in|lib::in}", at });
+    const of = (...pages: Page[]) => {
+      const made = build([page({ kind: "namespace", path: "lib/in", title: "lib::in", symbol: "lib::in" }), classPage("lib::Tree"), ...pages], [], [cls("lib::Tree")]);
+      return { ...made, symbols: { ...made.symbols, [other.id]: other } };
+    };
+    const inside = ["    + lib", "      Overview > lib", "      Tree > lib/Tree", "    lib::in > lib/in", "    Global scope > global"];
+    expect(show(apiSidebar(of(topic("A", []))))).toEqual(["- API reference", "  Overview > ", "  A > topics/A", "  + Namespaces", ...inside]);
+    expect(show(apiSidebar(of()))).toEqual(["- API reference", "  Overview > ", "  - Namespaces", ...inside]);
+  });
+
   it("ends with the references, if there are any", () => {
     expect(show(apiSidebar({ ...model, references: [{ key: "a", number: 1, text: [] }] })).at(-1)).toBe("  References > references");
   });
