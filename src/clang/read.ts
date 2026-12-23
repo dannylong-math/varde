@@ -2,7 +2,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { ResolvedOptions } from "../core/options.ts";
-import type { RawDiagnostic, RawFile, RawProgram } from "../core/raw.ts";
+import type { RawDecl, RawDiagnostic, RawFile, RawProgram } from "../core/raw.ts";
 import { compileArguments, findDeadLinks, findFiles } from "./compile.ts";
 import type { Diagnostic } from "./ffi.ts";
 import type { Span } from "./lexer.ts";
@@ -26,7 +26,10 @@ interface Reading extends Omit<UnitResult, "repeated"> {
   diagnostics: RawDiagnostic[];
 }
 
-type Together = Reading & Pick<UnitResult, "repeated">;
+interface Together extends Reading, Pick<UnitResult, "repeated"> {
+  /** The `diagnostics` that only say that something is declared twice at one place, so in a header that was read twice. */
+  clashes: RawDiagnostic[];
+}
 
 /**
  * Reads all configured headers and comment files. Problems in the C++ don't throw but are in `diagnostics`.
@@ -98,7 +101,7 @@ function readHeaders(headers: readonly Header[], args: readonly string[], root: 
   const others = headers.filter(({ source }) => !together.repeated.has(source.path));
   const once = others.length === 0 ? together : readTogether(others, headers, args, root, clang);
   // Nothing may include it: code with mistakes can also say something twice.
-  if (!hasErrorsOfRepeating(once) && headers.every(({ source }) => once.skipped.has(source.path))) return once;
+  if (!hasErrorsOfRepeating(once) && headers.every(({ source }) => once.skipped.has(source.path)) && saysTheSame(once, together)) return once;
   // Else read each header by itself. That takes long, and does not help against errors elsewhere.
   const apart = headers.map((header) => ({ header, ...readTogether([header], headers, args, root, clang) }));
   const own = <T>(list: (result: Reading) => T[], file: (item: T) => string): T[] =>
@@ -117,6 +120,40 @@ function readHeaders(headers: readonly Header[], args: readonly string[], root: 
 /** Whether there are errors in a header that was read more than once. */
 const hasErrorsOfRepeating = ({ diagnostics, repeated }: Pick<Together, "diagnostics" | "repeated">): boolean =>
   diagnostics.some(({ severity, file }) => severity !== "warning" && file !== null && repeated.has(file));
+
+/**
+ * Whether nothing but the errors of repeating is gone without the headers that others include, and nothing is wrong that
+ * was not before. The others may include such a header in a namespace, define macros that change it, or declare what it
+ * needs, and headers after it may need it without saying so.
+ */
+function saysTheSame(once: Together, together: Together): boolean {
+  const errors = (diagnostics: readonly RawDiagnostic[]): string[] =>
+    diagnostics.filter(({ severity }) => severity !== "warning").map((error) => JSON.stringify(error));
+  const before = new Set(errors(together.diagnostics));
+  const after = new Set(errors(once.diagnostics));
+  const clashes = new Set(errors(together.clashes));
+  const inRepeated = together.diagnostics.filter(({ file }) => file !== null && together.repeated.has(file));
+  const declared = new Set(once.decls.flatMap((decl) => [placeOf(decl), `${placeOf(decl)} ${decl.id}`]));
+  return (
+    [...after].every((error) => before.has(error)) &&
+    errors(inRepeated).every((error) => after.has(error) || clashes.has(error)) &&
+    keysOf(together.decls).every((key) => declared.has(key))
+  );
+}
+
+const placeOf = ({ kind, nameRange }: RawDecl): string => `${nameRange.file}:${nameRange.start} ${kind}`;
+
+/** The place of each declaration, with its id if that is the same however often the header is read. */
+function keysOf(decls: readonly RawDecl[]): string[] {
+  const byId = new Map(decls.map((decl) => [decl.id, decl]));
+  // Clang takes the name away from a class that it can't have twice, and with it the ids of what is inside.
+  const isNameless = (decl: RawDecl): boolean => {
+    const parent = decl.parent === null ? undefined : byId.get(decl.parent);
+    return decl.isAnonymous || (parent !== undefined && isNameless(parent));
+  };
+  // The ids of macros count how often they are defined.
+  return decls.map((decl) => (decl.kind === "macro" || isNameless(decl) ? placeOf(decl) : `${placeOf(decl)} ${decl.id}`));
+}
 
 /** Reads one translation unit that includes `included`. */
 function readTogether(
@@ -144,10 +181,17 @@ function readTogether(
     }
     return found;
   };
-  return library.parse({ file: main, args, unsaved }, (unit) => ({
-    ...readUnit(unit, { library, args, main, unsaved, header, included: included.map(({ path }) => header(path) as HeaderFacts) }),
-    diagnostics: unique(unit.diagnostics().filter(isProblem).map((diagnostic) => convertDiagnostic(diagnostic, header, main))),
-  }));
+  return library.parse({ file: main, args, unsaved }, (unit) => {
+    const found = unit.diagnostics().filter(isProblem);
+    const convert = (diagnostics: readonly Problem[]): RawDiagnostic[] =>
+      unique(diagnostics.map((diagnostic) => convertDiagnostic(diagnostic, header, main)));
+    return {
+      ...readUnit(unit, { library, args, main, unsaved, header, included: included.map(({ path }) => header(path) as HeaderFacts) }),
+      diagnostics: convert(found),
+      clashes: convert(found.filter(({ location, notes }) =>
+        notes.some((note) => note.location.file === location.file && note.location.offset === location.offset))),
+    };
+  });
 }
 
 type Problem = Diagnostic & Pick<RawDiagnostic, "severity">;

@@ -106,6 +106,8 @@ class UnitReader {
   readonly #macroIds = new Map<string, string>();
   /** By the place of the definition. Those of big libraries are asked for thousands of times. */
   readonly #macroTokens = new Map<string, readonly ClangToken[]>();
+  /** Where a macro is used in a header that was read twice. */
+  readonly #usedAgain = new Set<string>();
   readonly #repeated = new Set<string>();
 
   constructor(unit: TranslationUnit, request: UnitRequest) {
@@ -173,9 +175,12 @@ class UnitReader {
     const found = this.#locateCursor(cursor);
     const definition = found && unit.referenced(cursor);
     if (!definition) return;
+    const { macros } = found.facts;
+    // Clang doesn't list the macros in the text of another one, so this place was read before.
+    if (macros.has(found.index)) this.#usedAgain.add(placeOf(found.facts, found.index));
     const texts = lazy(() => this.#expansion(definition, order));
     const isFunctionLike = lazy(() => this.#isFunctionLike(definition));
-    found.facts.macros.set(found.index, {
+    macros.set(found.index, {
       target: targetOf(unit, this.#locate, definition),
       isSpecifier: lazy(() => isSpecifierText(texts())),
       isTemplate: lazy(() => isTemplateText(texts())),
@@ -276,7 +281,7 @@ class UnitReader {
     // Without the USR, because Clang takes the name away from something that it has seen before and can't have twice.
     const spot = `${place} ${kind}`;
     // One use of a macro can declare the same name in two classes, at the same place.
-    if (index === expansion && !facts.macros.has(index) && kind !== "UnexposedDecl" && this.#spots.has(spot)) this.#repeated.add(facts.source.path);
+    if (index === expansion && (!facts.macros.has(index) || this.#usedAgain.has(place)) && kind !== "UnexposedDecl" && this.#spots.has(spot)) this.#repeated.add(facts.source.path);
     this.#spots.add(spot);
     // With it, because a header can be included in two namespaces.
     const key = `${spot} ${unit.usr(cursor)}`;
@@ -290,7 +295,12 @@ class UnitReader {
   /** For an `UnexposedDecl` out of a macro, where there is no `template` to see. Other kinds have a type or no name. */
   #isVariableTemplate(cursor: Cursor): boolean {
     const unit = this.#unit;
-    return unit.spelling(cursor) !== "" && (unit.type(cursor) === null || unit.usr(cursor).includes("@VP>"));
+    return unit.spelling(cursor) !== "" && (unit.type(cursor) === null || this.#isPartialVariable(cursor));
+  }
+
+  /** Whether it is a partial specialisation of a variable template, which libclang tells only here. */
+  #isPartialVariable(cursor: Cursor): boolean {
+    return this.#unit.usr(cursor).includes("@VP>");
   }
 
   #addUnhandled(kind: string, { facts: { source }, index }: Pick<Entry, "facts" | "index">): void {
@@ -375,7 +385,7 @@ class UnitReader {
   // ---------------------------------------------------------------- parts of declarations
 
   #parseShapes(found: readonly Found[]): void {
-    const probes = new Probes();
+    const probes = new Probes(this.#request.args);
     const parsers = new Map([...this.#headers].map((facts) => [facts, facts.parser()]));
     for (const entry of found) {
       entry.shape = this.#shape(entry, parsers);
@@ -604,12 +614,14 @@ class UnitReader {
     const unit = this.#unit;
     const template = unit.specializedTemplate(cursor);
     if (template) return this.#idOf(template);
-    if (kind !== "UnexposedDecl" || !shape.specializationArgs) return null;
+    // One that comes out of a macro has no arguments in the file.
+    const isSpecial = (of: Pick<Found, "cursor" | "shape">): boolean => of.shape.specializationArgs !== null || this.#isPartialVariable(of.cursor);
+    if (kind !== "UnexposedDecl" || !isSpecial({ cursor, shape })) return null;
     // libclang doesn't tell for variable templates, so look for one with the same name in the same scope.
     const key = (of: Cursor): string => `${unit.usr(this.#scope(of) ?? unit.root())} ${unit.spelling(of)}`;
     const primary = [...this.#places.values()]
       .flat()
-      .find((other) => other.kind === kind && !other.shape.specializationArgs && key(other.cursor) === key(cursor));
+      .find((other) => other.kind === kind && !isSpecial(other) && key(other.cursor) === key(cursor));
     return primary ? this.#identity(primary).id : null;
   }
 

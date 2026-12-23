@@ -751,7 +751,7 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 7.4 | Who gets the plain address when two names clash, and topics below `/api/topics/` |
 | 7.5 | One place for each variable, alias, enum and macro; the page "Global scope"; "Operators and friends"; include lines on function pages |
 | 7.5 | **Not everything is always listed.** Above 300 entries, the sidebar leaves out functions, constants and macros, and then everything but topics and namespaces. Above 500, the first page lists only those two |
-| 6 | All headers are read together, in two passes. If one without an include guard causes errors that way, it is left to the header that includes it, and only if that fails is each header read by itself, which is slow for a big library |
+| 6 | All headers are read together, in two passes. If one without an include guard causes errors that way, it is left to the header that includes it. If that loses a declaration or an error, or causes a new error, each header is read by itself instead, which is slow for a big library |
 | 7.6 | An opening comment is about the file also without `@file` |
 | 7.6 | All comments of a symbol that is declared more than once count; `@internal` can hide a symbol; `$…$` is not a formula in a comment |
 | 7.6 | Macros that say nothing to a reader are left out of signatures, and a default value that only another declaration has is shown |

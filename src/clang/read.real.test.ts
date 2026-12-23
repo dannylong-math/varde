@@ -462,8 +462,10 @@ TRAIT(x)
 static_assert(x_a<int> == 1 && x_b<int> == 2 && x_b<int*> == 3);
 `);
     expect(unhandled).toEqual([]);
-    expect(decls.filter(({ kind }) => kind !== "macro").map(({ kind, name }) => [kind, name])).toEqual([
-      ["variable", "x_a"], ["variable", "x_b"], ["variable", "x_b"],
+    const variables = decls.filter(({ kind }) => kind !== "macro");
+    // The last one is not another template with the same name.
+    expect(variables.map(({ kind, name, specializationOf }) => [kind, name, specializationOf])).toEqual([
+      ["variable", "x_a", null], ["variable", "x_b", null], ["variable", "x_b", variables[1]?.id],
     ]);
   });
 
@@ -486,6 +488,102 @@ static_assert(x_a<int> == 1 && x_b<int> == 2 && x_b<int*> == 3);
     expect(diagnostics).toEqual([]);
     expect(decls.map(({ qualifiedName }) => qualifiedName)).toEqual(["A", "b", "c"]);
     expect(parse).toHaveBeenCalledTimes(5);
+  });
+
+  /** Reads the files, and says how often Clang had to parse. */
+  const readFiles = (files: Record<string, string>, compile: Record<string, unknown> = {}) => {
+    const clang = openClang({});
+    const parse = vi.spyOn(clang.library, "parse");
+    const program = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile }), project(files), clang);
+    return {
+      names: program.decls.filter(({ kind }) => kind !== "macro").map(({ qualifiedName }) => qualifiedName),
+      errors: program.diagnostics.map(({ file, message }) => `${file}: ${message}`),
+      parses: parse.mock.calls.length,
+    };
+  };
+
+  it("notices that a header was read twice when everything in it comes out of a macro", () => {
+    const { names, errors, parses } = readFiles({
+      "a.hpp": "MAKE(x)\n",
+      "b.hpp": '#pragma once\n#include "a.hpp"\nstruct_x b;\n',
+    }, { defines: ["MAKE(n)=struct struct_##n {};"] });
+    expect({ names, errors, parses }).toEqual({ names: ["struct_x", "b"], errors: [], parses: 2 });
+  });
+
+  it.each([
+    {
+      name: "declares less where it is included",
+      files: {
+        "a.hpp": "struct A {};\n#ifndef SMALL\nstruct B {};\n#endif\n",
+        "b.hpp": '#pragma once\n#define SMALL\n#include "a.hpp"\n',
+      },
+      names: ["A", "B"],
+      errors: [],
+    },
+    {
+      name: "is included in a namespace",
+      files: {
+        "a.hpp": "struct A {};\nUnknown a;\n",
+        "b.hpp": '#pragma once\nnamespace f {\n#include "a.hpp"\n}\n',
+      },
+      names: ["A", "f::A", "a", "f::a", "f"],
+      errors: ["a.hpp: unknown type name 'Unknown'"],
+    },
+    {
+      name: "needs something that only the other one declares",
+      files: {
+        "a.hpp": "struct A {};\nB b;\n",
+        "b.hpp": '#pragma once\nstruct B {};\n#include "a.hpp"\n',
+      },
+      names: ["A", "b", "B"],
+      errors: ["a.hpp: unknown type name 'B'"],
+    },
+  ])("does not leave a header to the one that includes it when it $name", ({ files, names, errors }) => {
+    const found = readFiles(files);
+    expect({ names: found.names.sort(), errors: found.errors }).toEqual({ names: names.sort(), errors });
+  });
+
+  it("keeps what it does not know of a header that it reads by itself", () => {
+    const { unhandled } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project({
+      "a.hpp": "struct A { int x; };\n#ifndef SMALL\nstruct B : A { using A::x; };\n#endif\n",
+      "b.hpp": '#pragma once\n#define SMALL\n#include "a.hpp"\n',
+    }));
+    expect(unhandled).toEqual([{ kind: "UsingDeclaration", file: "a.hpp", line: 3, column: 25 }]);
+  });
+
+  it("does not leave a header to one after another that needs it", () => {
+    const { errors } = readFiles({
+      "a.hpp": "struct A {};\n",
+      "b.hpp": "#pragma once\nA b();\nA c();\n",
+      "c.hpp": '#pragma once\n#include "a.hpp"\n',
+    });
+    // Whichever way they are read, something is wrong. This is the least.
+    expect(errors).toEqual(["a.hpp: redefinition of 'A'"]);
+  });
+
+  it("leaves a header to the one that includes it whatever Clang makes of the second reading", () => {
+    const { names, errors, parses } = readFiles({
+      "a.hpp": `#define ONE 1
+struct A { int x; struct In { int y; }; union { int u; }; };
+enum E { e };
+template <class T> struct B { T t; };
+template <class T> int v = ONE;
+namespace f { inline void go(A a = {}) {} }
+`,
+      "b.hpp": '#pragma once\n#include "a.hpp"\n',
+    });
+    expect(names).toEqual(["A", "A::x", "A::In", "A::In::y", "A", "A::u", "E", "E::e", "B", "B::t", "v", "f", "f::go"]);
+    expect(errors).toEqual([]);
+    // Each reading takes another one for `v`.
+    expect(parses).toBe(4);
+  });
+
+  it.each(["c++11", "gnu++11", "c++14", "c++20"])("finds what the names in the condition of noexcept refer to in %s", (std) => {
+    const { decls } = readText("struct A { static const bool ok = true; };\nvoid go() noexcept(A::ok);\nstruct B { void m() noexcept(A::ok) {} };\n", { std });
+    for (const name of ["go", "B::m"]) {
+      const signature = decls.find(({ qualifiedName }) => qualifiedName === name)?.signature.filter(({ kind }) => kind === "symbol");
+      expect(signature?.map(({ text }) => text)).toEqual([name.replace("B::", ""), "A", "ok"]);
+    }
   });
 
   it("finishes with a header in which a class hides a namespace", () => {
