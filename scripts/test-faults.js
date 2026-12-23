@@ -54,17 +54,17 @@ function vitest(name) {
 }
 
 /**
- * The same for the tests in a browser. They need a built site.
+ * The same for the tests in a browser. They need a built site, or start a server themselves.
  * @param {NonNullable<Fault["browser"]>} browser
  */
 function playwright({ site, tests }) {
-  const [kind = "", name = ""] = site.split("-");
-  for (const script of [["scripts/build.js"], [`scripts/build-${kind}.js`, name]]) {
+  const [kind = "", name = ""] = site?.split("-") ?? [];
+  for (const script of site === null ? [] : [["scripts/build.js"], [`scripts/build-${kind}.js`, name]]) {
     const { status, stdout, stderr } = node(script);
     // Then no browser has seen the fault, and it belongs with those of Vitest.
     if (status !== 0) throw new Error(`The build fails: ${/^.*(?:varde found|rror).*$/m.exec(stderr + stdout)?.[0] ?? stderr}`);
   }
-  const { status, stdout, stderr } = node(["node_modules/@playwright/test/cli.js", "test", "--max-failures=1", "--reporter=line", `--grep=${tests}`], { VARDE_TEST_SITES: site });
+  const { status, stdout, stderr } = node(["node_modules/@playwright/test/cli.js", "test", "--max-failures=1", "--reporter=line", `--grep=${tests}`], { VARDE_TEST_SITES: site ?? "none" });
   if (status === 0) return [];
   const failed = /^\s*1\) (.*)$/m.exec(stdout)?.[1];
   if (!failed) throw new Error(`Playwright did not run:\n${stdout}\n${stderr}`);

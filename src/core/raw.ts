@@ -185,4 +185,9 @@ export interface RawProgram {
   decls: RawDecl[];
   diagnostics: RawDiagnostic[];
   unhandled: UnhandledKind[];
+  /**
+   * Absolute paths of the files that the headers include, and of the places where a missing one was looked for.
+   * What only system headers include is left out. For noticing changes; the model has nothing of it.
+   */
+  includes: string[];
 }

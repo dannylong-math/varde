@@ -8,13 +8,15 @@
  * @property {string} file The file to change.
  * @property {string} from Text that this file contains exactly once.
  * @property {string} to What to put there.
- * @property {{ site: string, tests: string }} [browser] For what only a browser can see: the site to build, and a
- *   pattern for the names of the tests to run. Without it, everything that Vitest runs.
+ * @property {{ site: string | null, tests: string }} [browser] For what only a browser can see: the site to build, if
+ *   the tests don't start their own, and a pattern for the names of the tests to run. Without it, everything that Vitest runs.
  */
 
 const DEMO = { site: "demo-article", tests: "article, (phone|laptop), light" };
 const SIDEBAR = { site: "fugacity-article", tests: "Fugacity article, laptop the menu" };
 const SEARCH = { site: "fugacity-article", tests: "the search article: (Nasa7::SpeciesInput|calc_pressure)$" };
+/** @param {string} test */
+const live = (test) => ({ site: null, tests: `live\\.browser.* ${test}` });
 
 /** @type {Fault[]} */
 export const FAULTS = [
@@ -228,10 +230,10 @@ export const FAULTS = [
   // ------------------------------------------------------------ builds and their checks
   {
     name: "throw the old pages away before the new ones are there",
-    noticedBy: "the loader keeps the old pages in the development server when reading fails halfway",
+    noticedBy: "the loader stops a build when reading fails, although Astro still has the pages of the last one",
     file: "src/astro/loader.ts",
-    from: "  let loaded: Loaded;\n",
-    to: "  let loaded: Loaded;\n  context.store.clear();\n",
+    from: "    const started = performance.now();\n    showModel(",
+    to: "    const started = performance.now();\n    context.store.set({ id: ENTRY, data: {} });\n    showModel(",
   },
   {
     name: "give the names of hidden symbols to the files of a server",
@@ -251,8 +253,8 @@ export const FAULTS = [
     name: "build with the old pages when the headers can't be read",
     noticedBy: "the loader stops a build when reading fails, although Astro still has the pages of the last one",
     file: "src/astro/loader.ts",
-    from: 'if (run.command !== "dev" || !context.store.has(ENTRY)) throw error;',
-    to: "if (!context.store.has(ENTRY)) throw error;",
+    from: "    showModel(run, read(run.options, run.root));\n",
+    to: "    try {\n      showModel(run, read(run.options, run.root));\n    } catch (error) {\n      if (context.store.has(ENTRY)) return;\n      throw error;\n    }\n",
   },
   {
     name: "let a build in CI pass with a broken link",
@@ -378,7 +380,7 @@ export const FAULTS = [
     name: "look up names in guides without knowing what is hidden",
     noticedBy: "knows hidden names, which are not in what a server gets",
     file: "src/astro/data.ts",
-    from: "currentRun()?.loaded?.model.suppressed ?? NONE",
+    from: "run?.loaded?.model.suppressed ?? NONE",
     to: "NONE",
   },
   {
@@ -387,6 +389,220 @@ export const FAULTS = [
     file: "src/astro/guides/middleware.ts",
     from: "      hasMark = isMarked(text);\n",
     to: "      hasMark = isMarked(text) || text !== \"\";\n",
+  },
+  // ------------------------------------------------------------ live preview
+  {
+    name: "show what was read before the last change",
+    noticedBy: "never gives out what was read before the last change",
+    file: "src/astro/latest.ts",
+    from: "if (this.isOutdated() && !this.#isLate()) continue;",
+    to: "",
+  },
+  {
+    name: "read a file that is only half saved",
+    noticedBy: "waits until a file has been saved completely",
+    file: "src/astro/latest.ts",
+    from: "setTimeout(resolve, this.#delay)",
+    to: "setTimeout(resolve, 0 * this.#delay)",
+  },
+  {
+    name: "replace good pages with those of broken code",
+    noticedBy: "broken code leaves the last good pages, says so",
+    file: "src/astro/live.ts",
+    from: "if (errors.length > 0) {",
+    to: "if (errors.length > 999) {",
+  },
+  {
+    name: "keep every change back in a project that has errors already",
+    noticedBy: "broken code at the start is shown as well as it can be",
+    file: "src/astro/live.ts",
+    from: "newProblems(before.model.problems.filter(isIncomplete), problems.filter(isIncomplete))",
+    to: "newProblems([], problems.filter(isIncomplete))",
+  },
+  {
+    name: "still complain after the code has been repaired",
+    noticedBy: "broken code leaves the last good pages, says so",
+    file: "src/astro/live.ts",
+    from: '    this.#notify("code", null);\n',
+    to: "",
+  },
+  {
+    name: "do not notice new headers",
+    noticedBy: "notices matching files that are made, changed, moved",
+    file: "src/astro/watch.ts",
+    from: "    onChange(path);\n  });\n\n  const look",
+    to: "    if (event !== \"add\") onChange(path);\n  });\n\n  const look",
+  },
+  {
+    name: "postpone the update for as long as someone keeps saving",
+    noticedBy: "a change is seen after a while even when the changes do not stop",
+    file: "src/astro/live.ts",
+    from: "const LIMIT = 3000;",
+    to: "const LIMIT = 1e9;",
+  },
+  {
+    name: "stop after a reading that was given out too early",
+    noticedBy: "a change is seen after a while even when the changes do not stop",
+    file: "src/astro/live.ts",
+    from: "while (this.#latest.isOutdated() && !this.#isClosed)",
+    to: "while (this.#isClosed)",
+  },
+  {
+    name: "follow every file beside the headers",
+    noticedBy: "does not even follow other files, of which there may be too many",
+    file: "src/astro/watch.ts",
+    from: "(stats.isFile() ? !matches(path) : ",
+    to: "(stats.isFile() ? false : ",
+  },
+  {
+    name: "follow links in circles",
+    noticedBy: "follows links, but not in circles",
+    file: "src/astro/watch.ts",
+    from: "isLeftOut(path) || isCircle(path))",
+    to: "isLeftOut(path))",
+  },
+  {
+    name: "lose a folder that is deleted and made again",
+    noticedBy: "goes on when a folder of the patterns is deleted and made again",
+    file: "src/astro/watch.ts",
+    from: "        if (now !== null) watcher.add(path);\n",
+    to: "",
+  },
+  {
+    name: "miss what changes before a file is known",
+    noticedBy: "notices what has changed before it knew the file",
+    file: "src/astro/watch.ts",
+    from: "      if (stats && isNewer(stats, since)) onChange(path);\n",
+    to: "",
+  },
+  {
+    name: "say nothing when files can't be followed",
+    noticedBy: "a change can't always be noticed, which is said once",
+    file: "src/astro/live.ts",
+    from: '    this.#notify("watcher", ',
+    to: '    if (message === "") this.#notify("watcher", ',
+  },
+  {
+    name: "start a process after the end of the server",
+    noticedBy: "starts no process after it has been closed",
+    file: "src/astro/reader.ts",
+    from: "      isClosed = true;\n",
+    to: "",
+  },
+  {
+    name: "print an error when the server ends during a reading",
+    noticedBy: "prints nothing when the server ends during a reading",
+    file: "src/astro/reader-process.ts",
+    from: "process.send?.(answer, undefined, undefined, () => {});",
+    to: "process.send?.(answer);",
+  },
+  {
+    name: "crash because of a missing file that is included on the command line",
+    noticedBy: "reports a missing file of -include",
+    file: "src/clang/read.ts",
+    from: '[from === null ? "." : dirname(from), ',
+    to: "[dirname(from as string), ",
+  },
+  {
+    name: "end the live preview when Astro can't restart",
+    noticedBy: "a mistake in Astro's configuration does not end the preview",
+    file: "src/astro/index.ts",
+    from: 'if (command !== "dev" || !currentRun()?.live) startRun(run);',
+    to: "currentRun()?.live?.close();\n        startRun(run);",
+    browser: live("a mistake in Astro's configuration does not end"),
+  },
+  {
+    name: "forget during a restart by Astro that the options are old",
+    noticedBy: "after a restart by Astro the good pages and the notice about old options stay",
+    file: "src/astro/live.ts",
+    from: "    this.#notices.config = live.#notices.config;\n",
+    to: "",
+  },
+  {
+    name: "lose the notices when a client router changes the page",
+    noticedBy: "notices also appear where Astro's client router changes the pages",
+    file: "src/astro/notice.ts",
+    from: '  document.addEventListener("astro:after-swap", () => document.body.append(host));\n',
+    to: "",
+    browser: live("notices also appear where Astro's client router"),
+  },
+  {
+    name: "leave the store empty after Astro has emptied it",
+    noticedBy: "broken code does not hide the pages when Astro empties its store",
+    file: "src/astro/loader.ts",
+    from: "  if (!run.loaded) return;\n",
+    to: "  if (!run.loaded || run.live?.notices.length) return;\n",
+  },
+  {
+    name: "wait forever for a process that has crashed",
+    noticedBy: "survives a crash",
+    file: "src/astro/reader.ts",
+    from: '.on("exit", onExit)',
+    to: "",
+  },
+  {
+    name: "leave the process that reads the headers behind",
+    noticedBy: "ends with the process that started it",
+    file: "src/astro/reader-process.ts",
+    from: 'process.on("disconnect", () => process.exit());\n',
+    // Not forever, because it would keep this script waiting too.
+    to: "setTimeout(() => process.exit(), 40_000);\n",
+  },
+  {
+    name: "forget pages that were being loaded during a change",
+    noticedBy: "a page that is still being loaded during a change is not left behind",
+    file: "src/astro/notice.ts",
+    from: "known !== undefined && known !== count",
+    to: "known !== undefined && known > count",
+    browser: live("a page that is still being loaded during a change"),
+  },
+  {
+    name: "leave the links in guides as they were at the start",
+    noticedBy: "a guide follows the headers and its examples",
+    file: "src/astro/data.ts",
+    from: "(run?.live ? run.loaded : null) ?? ",
+    to: "",
+    browser: live("a guide follows the headers and its examples"),
+  },
+  {
+    name: "do not watch the examples in guides",
+    noticedBy: "a guide follows the headers and its examples",
+    file: "src/astro/index.ts",
+    from: "            run.live?.watchExamples(examplePaths(options, run.root, path));\n",
+    to: "",
+    browser: live("a guide follows the headers and its examples"),
+  },
+  {
+    name: "read again but leave the pages as they are",
+    noticedBy: "a symbol is edited, added, renamed and deleted",
+    file: "src/astro/index.ts",
+    from: "refreshContent?.(REFRESH)",
+    to: "void refreshContent",
+    browser: live("a symbol is edited, added, renamed and deleted"),
+  },
+  {
+    name: "wait too long before reading again",
+    noticedBy: "an edit is seen within two seconds",
+    file: "src/astro/live.ts",
+    from: "const DELAY = 60;",
+    to: "const DELAY = 3000;",
+    browser: live("Fugacity: an edit is seen"),
+  },
+  {
+    name: "say only in the terminal that the code is broken",
+    noticedBy: "broken code leaves the page alone, with a notice",
+    file: "src/astro/notice.ts",
+    from: '  import.meta.hot.on("varde:notices", show);\n',
+    to: "",
+    browser: live("broken code leaves the page alone, with a notice"),
+  },
+  {
+    name: "forget the good pages when Astro restarts",
+    noticedBy: "a restart by Astro keeps the good pages",
+    file: "src/astro/live.ts",
+    from: "    this.#run.loaded = loaded;\n",
+    to: "",
+    browser: live("a restart by Astro keeps the good pages"),
   },
   // ------------------------------------------------------------ what only a browser can see
   {

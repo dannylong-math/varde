@@ -1,9 +1,10 @@
 /** Stage 7 of SPEC.md section 6.1: puts the model into Astro's content store. */
 import type { Model } from "../core/model.ts";
 import type { ResolvedOptions } from "../core/options.ts";
-import { loadModel } from "../load/load.ts";
+import { loadProject } from "../load/load.ts";
 import { sourceLinks } from "../load/repository.ts";
-import { isCI, logProblems } from "./run.ts";
+import { REFRESH } from "./live.ts";
+import { isCI, logProblems, showModel } from "./run.ts";
 import type { LoadContext, Run } from "./run.ts";
 
 /** Id of the only entry in the collection. The pages need each other for links, so they are loaded together. */
@@ -16,15 +17,17 @@ export interface Loaded {
 }
 
 /** Reads everything from disk. A missing link to the source is one more problem in the model. */
-export function readAll(options: ResolvedOptions, root: string): Loaded {
-  const model = loadModel(options, root);
+export function readProject(options: ResolvedOptions, root: string): { loaded: Loaded; inputs: string[] } {
+  const { model, inputs } = loadProject(options, root);
   const files = new Set(Object.values(model.symbols).map(({ location }) => location.file));
   const { urls, problem } = sourceLinks([...files], root, options);
   if (problem !== null) {
     model.problems.push({ rule: "missing-source", severity: "warning", message: problem, suggestion: null, file: null, line: 0, column: 0 });
   }
-  return { model, sources: urls };
+  return { loaded: { model, sources: urls }, inputs };
 }
+
+export const readAll = (options: ResolvedOptions, root: string): Loaded => readProject(options, root).loaded;
 
 /**
  * Changes the store only after everything has been read, so that a failure halfway changes nothing.
@@ -32,25 +35,27 @@ export function readAll(options: ResolvedOptions, root: string): Loaded {
  * Astro keeps the store between builds. A failure must therefore stop a build: it would show old pages. In the
  * development server they stay, with an error in the log.
  */
-export function loadPages(context: LoadContext, run: Run, read: typeof readAll = readAll): void {
-  const started = performance.now();
-  let loaded: Loaded;
-  try {
-    loaded = read(run.options, run.root);
-  } catch (error) {
-    if (run.command !== "dev" || !context.store.has(ENTRY)) throw error;
-    context.logger.error(`The C++ pages are still the old ones, because the headers can't be read: ${error instanceof Error ? error.message : String(error)}`);
-    return;
+export async function loadPages(context: LoadContext, run: Run, read: typeof readAll = readAll): Promise<void> {
+  if (!run.live) {
+    const started = performance.now();
+    showModel(run, read(run.options, run.root));
+    const { pages, files } = (run.loaded as unknown as Loaded).model;
+    // A build lists them at the end, with those that turn up later.
+    if (run.command !== "build") logProblems(run.problems.all(), run.options.strict, isCI(process.env), context.logger);
+    context.logger.info(`Read ${Object.keys(pages).length} pages from ${Object.keys(files).length} headers in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+  } else if (context.refreshContextData?.["varde"] !== REFRESH.context.varde) {
+    try {
+      await run.live.update();
+    } catch (error) {
+      // It has been reported.
+      if (!run.loaded && !context.store.has(ENTRY)) throw error;
+    }
   }
+  // Also when it is the old one: Astro empties the store when the configuration has changed.
+  if (!run.loaded) return;
   // Without what only this process needs: the names of hidden symbols, which would get into the files of a server.
-  const stored: Loaded = { ...loaded, model: { ...loaded.model, suppressed: [], problems: [] } };
+  const stored: Loaded = { ...run.loaded, model: { ...run.loaded.model, suppressed: [], problems: [] } };
   // As text: Astro looks for images in every value of an entry, each time that a page asks for it.
   const json = JSON.stringify(stored);
   context.store.set({ id: ENTRY, data: { json }, digest: context.generateDigest(json) });
-  run.loaded = loaded;
-  const { pages, problems } = loaded.model;
-  run.problems.set("model", problems);
-  // A build lists them at the end, with those that turn up later.
-  if (run.command !== "build") logProblems(run.problems.all(), run.options.strict, isCI(process.env), context.logger);
-  context.logger.info(`Read ${Object.keys(pages).length} pages from ${Object.keys(loaded.model.files).length} headers in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 }

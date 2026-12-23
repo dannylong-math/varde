@@ -30,6 +30,17 @@ export interface UnitResult {
   skipped: Map<string, Span[]>;
   /** Paths of the headers that were read more than once, because they have no include guard. */
   repeated: Set<string>;
+  /** What the code includes, apart from the system's own headers. */
+  includes: Inclusion[];
+}
+
+export interface Inclusion {
+  /** The file with the directive. Null for `-include` among the arguments. */
+  from: string | null;
+  /** As it is written, without quotes. */
+  name: string;
+  /** Null when Clang did not find it. */
+  path: string | null;
 }
 
 /** A declaration that libclang listed. */
@@ -126,6 +137,9 @@ class UnitReader {
       unhandled: this.#unhandled,
       skipped,
       repeated: this.#repeated,
+      includes: top.filter((cursor) => unit.kind(cursor) === "inclusion directive" && !unit.isInSystemHeader(cursor)).map((cursor) => (
+        { from: unit.location(cursor).file, name: unit.spelling(cursor), path: unit.includedFile(cursor) }
+      )),
     };
   }
 

@@ -5,7 +5,7 @@ varde reads C++ headers and their documentation comments with Clang, and turns t
 one theme. Comments keep Doxygen's syntax, but Doxygen itself is not needed.
 
 **Status: early development.** The API pages work, with and without Starlight, including the sidebar and search,
-and so do links from hand-written pages to the API. Live preview and the linter are still to come. [SPEC.md](SPEC.md) has the plan; section 13 lists the
+and so do links from hand-written pages to the API, and live preview. The linter is still to come. [SPEC.md](SPEC.md) has the plan; section 13 lists the
 checkpoints. varde is not on npm.
 
 ## Setup
@@ -72,6 +72,25 @@ example of everything.
 - A name, file or part that doesn't exist is reported with its line in the guide, and so are links between guides that lead nowhere. For a name in backticks that is right all the same, write `<code>orchard::Gone</code>`.
 - `math: { guides: false }` leaves formulas in guides to the site.
 - varde adds its Markdown plugin itself. To choose its place among others, put `cppLinks()` from `varde/starlight` or `varde/astro` into `mdastPlugins` of `satteri()`. With another Markdown processor only `cpp:` links work.
+
+## Live preview
+
+While `astro dev` runs, saving a header updates the pages that are open, sidebar and index included, and they stay
+where they were scrolled to. With Fugacity's 18 headers that takes 1.3 to 1.7 seconds, most of it for Clang.
+
+- **What counts as a change:** the files that `headers` and `docs` match, also new, renamed and deleted ones, the
+  headers that they include, example files for `@snippet` and `<CppSnippet>`, and `compile_commands.json`. Other files
+  beside the headers, such as those in a build folder, are not followed.
+- **Saving again and again** without a pause postpones an update, but for three seconds and the time for reading at
+  most.
+- **Broken code** gives an incomplete picture, so it does not replace the pages. A notice in the corner of each page
+  and the terminal show the errors, and both the notice and the old pages go with the next good save.
+- **Errors that were there at the start** don't matter: the pages are shown as well as they can be, and only an error
+  that is new holds changes back. To see the pages in spite of one, start the server again.
+- **Other options** in `varde.config.mjs` need a restart of `astro dev`, and the notice says so. Astro restarts by
+  itself for `astro.config.mjs`.
+
+The headers are read in a process of their own, so that the server keeps answering, and survives if libclang crashes.
 
 ## Options
 

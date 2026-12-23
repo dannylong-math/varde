@@ -2,6 +2,7 @@
 import type { MiddlewareHandler } from "astro";
 import type { Problem } from "../../core/model.ts";
 import { loadSite, reportGuide } from "../data.ts";
+import { currentRun } from "../run.ts";
 import { fillGuide, isMarked } from "./fill.ts";
 
 /** Whether this is a page as text. Compressed, or in another encoding, it can't come from Markdown. */
@@ -71,10 +72,14 @@ export function fillStream(page: string): TransformStream<Uint8Array, Uint8Array
 }
 
 export const onRequest: MiddlewareHandler = async (context, next) => {
+  // Before the page is made: what changes meanwhile may be missing in it.
+  const reloads = currentRun()?.live?.reloads;
   const response = await next();
   if (!response.body || !isPage(response)) return response;
   const { status, statusText } = response;
   const headers = new Headers(response.headers);
+  // For `notice.ts`.
+  if (reloads !== undefined) headers.append("server-timing", `varde;dur=${reloads}`);
   const page = context.url.pathname;
   if (!context.isPrerendered) {
     headers.delete("content-length");

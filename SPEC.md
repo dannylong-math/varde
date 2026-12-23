@@ -197,6 +197,7 @@ export const collections = {
 - An error always stops a build: the result can't be trusted. A warning does so in strict mode: in CI by default, always or never. Using declarations, low contrast and missing links to the source are only listed. A broken rule of section 11.4 is an error, and a mistake in this tool.
 - In Starlight's sidebar, the API comes last, or where the site's own sidebar has a link to `route`. Topics come first, then the rest by namespace.
 - All options are validated at startup, and an unknown option is an error.
+- While `astro dev` runs, a changed header updates the pages. Code with new Clang errors never replaces good pages: they stay, with a notice, until the next good save. Errors that were there at the start don't hold anything back. Changes of `varde.config.mjs` need a restart, and a notice says so.
 - **`compile` is new compared with Doxygen.** Clang needs the same include paths and defines as your compiler. Instead of listing them, you can point to CMake's `compile_commands.json`.
 - Only the listed namespaces are documented, so standard library, Enzyme and third-party names stay out. `"::"` stands for the global namespace, and so for everything. Macros are in no namespace: one is shown when a documentation comment is about it.
 - libclang is found automatically from your Clang installation. The `libclang` option or an environment variable overrides that.
@@ -274,6 +275,7 @@ TypeScript, because the tool runs inside Astro's own process. It calls libclang'
 | Math | KaTeX at build time, fonts served locally, invalid TeX is an error |
 | Code colours | Shiki for examples; signatures use our own tokens so that links survive |
 | Search | Pagefind, through Starlight |
+| Following files in the live preview | `chokidar`, which Astro installs anyway |
 
 **Bun and Node.** Bun installs packages and runs scripts while we develop the tool. Node runs the tool, the tests and the site builds, because that is what most Astro users have, Fugacity's CI included.
 
