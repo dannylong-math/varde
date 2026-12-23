@@ -30,7 +30,8 @@ export function pictures({ comments: { images } }: Pick<ResolvedOptions, "commen
     const path = firstFile(candidates);
     if (path === null) return outsideExample({ examples: images }, root, file);
     const type = extname(path).toLowerCase();
-    const name = basename(path, extname(path));
+    // Astro does not find a file again whose name has `%` or `#`.
+    const name = basename(path, extname(path)).replace(/[^\w.-]+/g, "-");
     let asset = name + type;
     // Some file systems take `A.png` and `a.png` for the same.
     const isTaken = Object.entries(files).some(([name, other]) => name.toLowerCase() === asset.toLowerCase() && other !== path);

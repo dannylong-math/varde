@@ -35,6 +35,14 @@ it("finds files in the folders, and gives each a name of its own", () => {
   expect(looked).toContain(join(root, "b.svg"));
 });
 
+it("makes names that need no other form in an address", () => {
+  const { find, files } = start(["one"]);
+  for (const name of ["ä b%20#1.svg", "ö b%20#1.svg"]) writeFileSync(join(root, "one", name), "<svg/>");
+  expect(find("ä b%20#1.svg")).toEqual({ asset: "-b-20-1.svg", size: null });
+  expect((find("ö b%20#1.svg") as { asset: string }).asset).toMatch(/^-b-20-1-[\da-f]{8}\.svg$/);
+  expect(Object.keys(files)).toHaveLength(2);
+});
+
 it("says why there is none", () => {
   const { find, files } = start(["one"]);
   expect(find("none.png")).toBeNull();
