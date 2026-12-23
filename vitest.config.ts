@@ -29,7 +29,7 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
-      reporter: ["text", "html"],
+      reporter: ["text", "html", "lcov"],
       thresholds: {
         "src/core/**": { lines: 100, branches: 100, functions: 100, statements: 100 },
         "src/clang/**": { lines: 100, branches: 100, functions: 100, statements: 100 },

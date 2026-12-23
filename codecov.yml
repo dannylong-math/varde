@@ -1,0 +1,10 @@
+# The tests themselves require full coverage where it matters, so Codecov only informs.
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+comment: false
