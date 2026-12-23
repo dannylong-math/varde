@@ -21,7 +21,10 @@ export function readBibliography(text: string): Map<string, Entry> {
     if (match) pos = pattern.lastIndex;
     return match?.[1] ?? null;
   };
-  /** A text in braces or quotes, a number or the name of a `@string`. Several can be joined with `#`. */
+  /**
+   * A text in braces or quotes, a number or the name of a `@string`. Several can be joined with `#`. Null for one without
+   * an end, of which nothing is read, so that it does not hide the entries after it.
+   */
   const readValue = (): string | null => {
     let value = "";
     do {
@@ -34,7 +37,10 @@ export function readBibliography(text: string): Map<string, Entry> {
       const start = pos;
       for (let depth = 0; ; pos++) {
         const char = text[pos];
-        if (char === undefined) return null;
+        if (char === undefined) {
+          pos = start;
+          return null;
+        }
         if (char === "\\") pos++;
         else if (depth === 0 && char === (mark === "{" ? "}" : mark)) break;
         else if (char === "{") depth++;
@@ -71,16 +77,20 @@ export function readBibliography(text: string): Map<string, Entry> {
 const ACCENTS: Record<string, string> = {
   "`": "\u0300", "'": "\u0301", "^": "\u0302", "~": "\u0303", "=": "\u0304", u: "\u0306", ".": "\u0307", '"': "\u0308", r: "\u030a", H: "\u030b", v: "\u030c", c: "\u0327", k: "\u0328",
 };
-const LETTERS: Record<string, string> = {
+/** Commands for other fonts, which count from there on. */
+const FONTS = "em|it|bf|rm|sc|sf|sl|tt|bfseries|itshape|mdseries|normalfont|rmfamily|scshape|sffamily|slshape|ttfamily|upshape";
+const LETTERS = new Map(Object.entries({
   ss: "ß", o: "ø", O: "Ø", l: "ł", L: "Ł", ae: "æ", AE: "Æ", oe: "œ", OE: "Œ", aa: "å", AA: "Å", i: "ı", j: "ȷ", textendash: "–", textemdash: "—",
-};
+}));
 
 /** Text of LaTeX as plain text. */
 function plain(tex: string): string {
   return tex
     .replace(/\\([`'^~=."]|[uvHckr](?![a-zA-Z]))\s*(?:\{\s*(\\[ij]|\p{L})\s*\}|(\\[ij](?![a-zA-Z])|\p{L}))/gu, (_, accent: string, braced: string | undefined, bare: string) =>
       ((braced ?? bare).replace("\\", "") + (ACCENTS[accent] as string)).normalize("NFC"))
-    .replace(/\\([a-zA-Z]+)(?:\s*\{\}|(\s*\{)|\s*)/g, (_, name: string, open: string | undefined) => (open === undefined ? (LETTERS[name] ?? name) : "{"))
+    .replace(new RegExp(`\\\\(?:${FONTS})(?![a-zA-Z])\\s*`, "g"), "")
+    .replace(/\\([a-zA-Z]+)(?:\s*\{\}|(\s*\{)|(\s*))/g, (_, name: string, open: string | undefined, space = "") => (open === undefined ? (LETTERS.get(name) ?? `${name}${space as string}`) : "{"))
+    .replace(/\\[,;:]/g, " ").replace(/\\[-/]/g, "")
     .replace(/(?<!\\)~/g, " ").replaceAll("---", "—").replaceAll("--", "–").replaceAll("``", "“").replaceAll("''", "”")
     .replace(/\\([^a-zA-Z])|[{}]/g, (_, char: string | undefined) => char ?? "")
     .replace(/\s+/g, " ");

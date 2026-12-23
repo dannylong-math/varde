@@ -34,6 +34,11 @@ describe("readBibliography", () => {
     expect(fieldsOf('@misc{a, title = {x \\} y}, note = "a\\"b"}')).toEqual([["a", "misc", { title: "x \\} y", note: 'a\\"b' }]]);
   });
 
+  it("goes on with the next entry after a text without an end", () => {
+    expect(fieldsOf('@misc{a, title = "never ends, year = 1}\n@misc{b, year = 2}')).toEqual([["a", "misc", {}], ["b", "misc", { year: "2" }]]);
+    expect(fieldsOf("@misc{a, title = {never {ends, year = 1}\n@misc{b, year = 2}")).toEqual([["a", "misc", {}], ["b", "misc", { year: "2" }]]);
+  });
+
   it("takes the first of two with the same key", () => {
     expect(fieldsOf("@misc{a, year = 1} @misc{a, year = 2}")).toEqual([["a", "misc", { year: "1" }]]);
   });
@@ -57,6 +62,9 @@ describe("describeEntry", () => {
     ["formulas", "title={The $hp$ {FEM} at \\$5}", "*The $hp$ FEM at $5*."],
     ["a formula at the end", "title={The $hp$}", "*The $hp$*."],
     ["accents", 'author={B{\\"u}rg, \\\'{E}va}, title={\\v{S}\\"{\\i} \\c c \\ss{} {\\O}re \\aa ngstr\\"om \\H{o}~x---y \\textbf{b} ``q\'\' \\LaTeX}', "Éva Bürg. *Šï ç ß Øre ångström ő x—y b “q” LaTeX*."],
+    ["other fonts", "title={{\\it A b} {\\em c} {\\bf d} \\emph{e} \\sc f}", "*A b c d e f*."],
+    ["spaces and places to break", "title={5\\,\\% a\\-b\\/ c\\ d}", "*5 % ab c d*."],
+    ["commands that nobody knows", "title={\\foo x \\constructor}", "*foo x constructor*."],
   ])("describes %s", (_, fields, expected) => {
     expect(said(fields)).toBe(expected);
   });

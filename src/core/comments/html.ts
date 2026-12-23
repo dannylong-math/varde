@@ -47,6 +47,12 @@ const OPEN_ENDED: ReadonlySet<Meaning> = new Set(["item", "term", "description",
 /** Blank lines don't end the text of a command inside these. */
 const CONTAINERS: ReadonlySet<Meaning> = new Set(["division", "list", "definitions", "table", "quote"]);
 
+/** What the parts of lists and tables have to be in. */
+const AROUND: Partial<Record<Meaning, { meaning: Meaning; name: string }>> = {
+  item: { meaning: "list", name: "ul" }, term: { meaning: "definitions", name: "dl" }, description: { meaning: "definitions", name: "dl" },
+  part: { meaning: "table", name: "table" }, row: { meaning: "table", name: "table" }, cell: { meaning: "table", name: "table" },
+};
+
 export const isStyle = ({ meaning }: Tag): boolean => STYLES.has(meaning) || meaning === "break" || meaning === "image";
 
 const SPACE = "(?:[ \\t]|\\n(?![ \\t]*\\n))";
@@ -55,14 +61,14 @@ const VALUE = `"(?:[^"\\n]|\\n(?![ \\t]*\\n))*"|'(?:[^'\\n]|\\n(?![ \\t]*\\n))*'
 export const TAG = `<(?<end>/?)(?<tag>[a-zA-Z][a-zA-Z\\d_-]*)(?<attributes>(?:${SPACE}+[a-zA-Z_:][\\w.:-]*(?:${SPACE}*=${SPACE}*(?:${VALUE}))?)*)${SPACE}*/?>`;
 const ATTRIBUTE = new RegExp(`([a-zA-Z_:][\\w.:-]*)(?:\\s*=\\s*(${VALUE}))?`, "g");
 
-const ENTITIES: Record<string, string> = {
+const ENTITIES = new Map(Object.entries({
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", ndash: "–", mdash: "—", hellip: "…", middot: "·", times: "×", minus: "−", le: "≤", ge: "≥", ne: "≠", copy: "©",
-};
+}));
 
 /** For text that Markdown does not read. */
 export const decodeEntities = (text: string): string =>
   text.replace(/&(?:#[xX]([\da-fA-F]{1,6})|#(\d{1,7})|([a-z]+));/g, (all, hex: string | undefined, decimal: string | undefined, name: string) => {
-    if (hex === undefined && decimal === undefined) return ENTITIES[name] ?? all;
+    if (hex === undefined && decimal === undefined) return ENTITIES.get(name) ?? all;
     const code = hex === undefined ? Number(decimal) : parseInt(hex, 16);
     // As in CommonMark, what is no character is the sign for that.
     return code === 0 || code > 0x10ffff || (code >= 0xd800 && code < 0xe000) ? "\ufffd" : String.fromCodePoint(code);
@@ -93,7 +99,8 @@ const isTagToken = (token: Token): token is TagToken => token.type === "item" &&
 
 /**
  * Finds the end of each tag. One without its counterpart becomes text and is reported, because nobody knows how far it
- * was meant to go. Right after a word, as in `Point<b>`, it is probably no tag at all.
+ * was meant to go. So does a part of a list or table that is in none, except for `<li>`, which needs no list. Right after
+ * a word, as in `Point<b>` or `Step<dt>`, it is probably no tag at all.
  *
  * Returns where the elements are that a blank line doesn't end, without those inside others.
  */
@@ -123,13 +130,36 @@ export function pairTags(text: string, tokens: Token[], mistakes: Mistake[]): { 
     while ((elements.at(-1)?.start ?? -1) > start.start) elements.pop();
     if ((elements.at(-1)?.end ?? 0) <= start.start) elements.push({ start: start.start, end: token.end });
   }
-  for (const token of [...lonely, ...[...open.values()].flat()]) {
-    const { name, isEnd } = token.item.value;
+  const isAttached = ({ start }: TagToken): boolean => /[\p{L}\p{N}_]$/u.test(text.slice(Math.max(0, start - 2), start));
+  /** Makes text of a tag. Without a message, it is not reported. */
+  const reject = (token: TagToken, message: (written: string) => string | null): void => {
     const written = text.slice(token.start, token.end);
+    const said = isAttached(token) ? null : message(written);
     Object.assign(token, { item: { display: "inline", value: { type: "text", text: written } } });
-    if (/[\p{L}\p{N}_]$/u.test(text.slice(Math.max(0, token.start - 2), token.start))) continue;
-    const message = isEnd ? `${written} has no <${name}> before it` : `${written} needs a </${name}>`;
-    mistakes.push({ rule: "malformed-command", message, suggestion: "Add it, or put the text in backticks if it is no HTML", at: token.start });
+    if (said !== null) mistakes.push({ rule: "malformed-command", message: said, suggestion: "Add it, or put the text in backticks if it is no HTML", at: token.start });
+  };
+  /** Of lists and tables: those that have no end. The parts of these need no report of their own. */
+  const broken = new Set<Meaning>();
+  for (const token of [...lonely, ...[...open.values()].flat()]) {
+    const { name, isEnd, meaning } = token.item.value;
+    if (!isEnd) broken.add(meaning);
+    reject(token, (written) => (isEnd ? `${written} has no <${name}> before it` : `${written} needs a </${name}>`));
+  }
+  const inside = new Map<Meaning, number>();
+  /** Names of tags that have been rejected here. Their ends need no report either. */
+  const rejected = new Set<string>();
+  for (const token of tokens) {
+    if (!isTagToken(token)) continue;
+    const { name, meaning, isEnd } = token.item.value;
+    const around = AROUND[meaning];
+    if (!around) {
+      if (CONTAINERS.has(meaning)) inside.set(meaning, (inside.get(meaning) ?? 0) + (isEnd ? -1 : 1));
+      continue;
+    }
+    if ((inside.get(around.meaning) ?? 0) > 0 || (meaning === "item" && (isEnd || !isAttached(token)))) continue;
+    const isKnown = broken.has(around.meaning) || (isEnd && rejected.has(name));
+    rejected.add(name);
+    reject(token, (written) => (isKnown ? null : `${written} needs a <${around.name}> around it`));
   }
   return elements;
 }
@@ -254,7 +284,7 @@ export class TreeBuilder {
         this.endParagraph();
         break;
       case "rule":
-        this.block({ type: "rule" });
+        if (!isEnd) this.block({ type: "rule" });
         return;
       default:
         this.endParagraph();

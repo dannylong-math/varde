@@ -61,6 +61,7 @@ describe("links and pictures", () => {
     ["a link", '<a href="https://x.org/?a=1&amp;b=2" title="T" onclick="z">a</a>', [p({ type: "link", url: "https://x.org/?a=1&b=2", title: "T", children: [t("a")] })]],
     ["quotes and none", "<a href='u'>a</a> <a href=v>b</a>", [p({ type: "link", url: "u", title: null, children: [t("a")] }, " ", { type: "link", url: "v", title: null, children: [t("b")] })]],
     ["places", '<a name="A"></a>a <b id="B">b</b> <a>c</a>', [p({ type: "anchor", id: "A" }, "a ", { type: "anchor", id: "B" }, styled("strong", "b"), " c")]],
+    ["a place that ends itself", '<a name="A"/>a <a id=B />b<a/>', [p({ type: "anchor", id: "A" }, "a ", { type: "anchor", id: "B" }, "b")]],
     ["no place with a space in its name", '<a name="A b"></a>a', [p("a")]],
     ["a picture", '<img src="u" alt="A" title="T" width="50%" height=3 onerror="x">', [p({ type: "image", url: "u", alt: "A", title: "T", width: "50%" })]],
     ["a picture without an address", '<img alt="A">', [p("A")]],
@@ -89,6 +90,9 @@ describe("code", () => {
     ["a word in it, up to the end of the tag", ["<b>@c x</b>@p y<br>"], [p(styled("strong", c("x")), c("y", null), br)]],
     ["protected signs", ["<code>a@@b `c`</code>"], [p(c("a@b `c`", null))]],
     ["nothing", ["a<code></code>"], [p("a")]],
+    ["templates", ["<code>vector<b></code> <tt>Foo<li></tt>"], [p(c("vector<b>"), " ", c("Foo<li>"))]],
+    ["templates in a block", ["<pre>", "Foo<b> x;<br>map<dt> <i>y</i>;", "</pre>"], [{ type: "verbatim", text: "Foo<b> x;\nmap<dt> y;" }]],
+    ["a line break", ["<code>a<br>b</code>"], [p(c("a b", null))]],
     ["a block", ["<pre>", "  a &lt; b", "   *c* \\f$x\\f$ <b>d</b>", "</pre>"], [{ type: "verbatim", text: "a < b\n *c* \\f$x\\f$ d" }]],
   ])("%s", (_, source, expected) => {
     expect(read(...source)).toEqual(expected);
@@ -99,7 +103,7 @@ describe("blocks", () => {
   it.each<[string, string[], Block[]]>([
     ["paragraphs", ["a <p>b</p>c", "", '<p id="A">d'], [p("a"), p("b"), p("c"), p({ type: "anchor", id: "A" }, "d")]],
     ["headings", ["<h3>A <i>b</i></h3>", "c", "<h2></h2>"], [{ type: "heading", level: 3, children: [t("A "), styled("emphasis", "b")] }, p("c")]],
-    ["a rule", ["a", "<hr>", "b"], [p("a"), { type: "rule" }, p("b")]],
+    ["a rule", ["a", "<hr></hr>", "b"], [p("a"), { type: "rule" }, p("b")]],
     ["divisions", ["<div class='x'>", "<center>a</center>", "b", "</div>"], [p("a"), p("b")]],
     ["quotes", ["<blockquote>a</blockquote>", "<blockquote></blockquote>"], [{ type: "quote", children: [p("a")] }]],
     ["a list", ["<ul>", "<li>a</li>", "<li>b", "", "c", "<li>d", "</ul>"], [list([p("a")], [p("b"), p("c")], [p("d")])]],
@@ -113,8 +117,13 @@ describe("blocks", () => {
     ["in a numbered one", ["1. a", "   <p>b", "", "c"], [{ type: "list", ordered: true, start: 1, items: [[p("a"), p("b")]] }, p("c")]],
     ["after a list in a list", ["- a", "  - b", "", "<p>c"], [list([p("a"), list([p("b")])]), p("c")]],
     ["terms", ["<dl><dt>A<dd>a<dd>b<dt></dt><dd>c</dl>"], [list([p(styled("strong", "A")), p("a"), p("b")], [p("c")])]],
-    ["descriptions without terms", ["<dl>x<dd>a</dl>", "<dd>b"], [list([p("x"), p("a")]), list([p("b")])]],
+    ["descriptions without terms", ["<dl>x<dd>a</dl>"], [list([p("x"), p("a")])]],
+    ["terms after a command in the list", ["<dl><dt>A", "@note a", "<dt>B</dt></dl>"], [
+      list([p(styled("strong", "A"))]), { type: "note", kind: "note", title: null, children: [p("a"), list([p(styled("strong", "B"))])] },
+    ]],
+    ["a row after a command in the table", ["<table><tr><td>A", "@note a", "<tr><td>B</table>"], [table([], [[["A"]]]), { type: "note", kind: "note", title: null, children: [p("a"), p("B")] }]],
     ["indented as no code", ["    <div>", "    a", "    </div>"], [p("a")]],
+    ["in the middle of indented code", ["    int a;", "    <ul>", "    int b;"], [{ type: "code", lang: "", text: "int a;\n<ul>\nint b;" }]],
     ["code of Markdown", ["<div>", "```", "<b>", "```", "</div>"], [{ type: "code", lang: "", text: "<b>" }]],
     ["blank lines in the text of a command", ["@note a", "<ul>", "", "<li>b", "", "</ul>", "c", "", "d"], [
       { type: "note", kind: "note", title: null, children: [p("a"), list([p("b")]), p("c")] }, p("d"),
@@ -141,7 +150,6 @@ describe("tables", () => {
     ]],
     ["with spans, but no header", ["<table><tr><td colspan=2>a</table>"], [table([], [[["a"]]], { spans: [{ row: 1, cell: 0, columns: 2, rows: 1 }] })]],
     ["with cells in no row, and text in no cell", ["<table><td>a<td>b</table>", "<table>x<tr>y</table>"], [table([], [[["a"], ["b"]]]), table([], [[["x"]], [["y"]]])]],
-    ["cells in no table are text", ["a", "<td>b"], [p("a"), p("b")]],
   ])("%s", (_, source, expected) => {
     expect(read(...source)).toEqual(expected);
   });
@@ -169,6 +177,7 @@ describe("what is no HTML", () => {
     ["a template", "std::vector<double> and Point<dim, T>", "std::vector<double> and Point<dim, T>"],
     ["at the start of a line", "<dim> is a number", "<dim> is a number"],
     ["with the name of a tag, right after a word", "Point<b> and Box<p>", "Point<b> and Box<p>"],
+    ["with the name of a part of a list or table", "Step<dt>, Box<li> and Map<td, tr>", "Step<dt>, Box<li> and Map<td, tr>"],
     ["escaped", "\\<b\\> &lt;b&gt;", "<b> <b>"],
     ["a comparison", "a < b and b > c", "a < b and b > c"],
   ])("%s", (_, source, expected) => {
@@ -188,6 +197,16 @@ describe("mistakes", () => {
     expect(complaints("a <code>b", "", "c</code>", "<pre>")).toEqual([
       "4:6 malformed-command: <code> needs a </code>", "6:5 malformed-command: </code> has no <code> before it", "7:4 malformed-command: <pre> needs a </pre>",
     ]);
+  });
+
+  it("reports parts of a list or table that is not there, and shows them", () => {
+    expect(bodyOf(parse("The step <dt> is", "small. <td>b </td>"))).toEqual([p("The step <dt> is small. <td>b </td>")]);
+    expect(complaints("The step <dt> is", "small. <td>b </td>", "x </tr>")).toEqual([
+      "4:13 malformed-command: <dt> needs a <dl> around it", "5:11 malformed-command: <td> needs a <table> around it", "6:6 malformed-command: </tr> needs a <table> around it",
+    ]);
+    // Once is enough.
+    expect(bodyOf(parse("<table>", "<tr><td>a"))).toEqual([p("<table> <tr><td>a")]);
+    expect(complaints("<table>", "<tr><td>a")).toEqual(["4:4 malformed-command: <table> needs a </table>"]);
   });
 
   it("leaves out scripts and styles, and says so", () => {
@@ -219,5 +238,6 @@ it("leaves out tags that are too deep in each other, but nothing in them", () =>
 });
 
 it("reads entities", () => {
+  expect(decodeEntities("&constructor;")).toBe("&constructor;");
   expect(decodeEntities("&amp;&lt;&#65;&#x42;&nope;&#0;&#xD800;&#x110000;&")).toBe("&<AB&nope;\ufffd\ufffd\ufffd&");
 });

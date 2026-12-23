@@ -209,7 +209,8 @@ export class Live {
       return;
     }
     const isExample = this.#examples.has(path);
-    if (isExample) this.#reload();
+    // The model only has the names and sizes of pictures.
+    if (isExample || Object.values(this.#run.loaded?.images ?? {}).includes(path)) this.#reload();
     // Also a whole folder of the patterns.
     if (!isExample || this.#inputs.has(path) || this.#patterns.matches(path)) {
       this.#latest.changed();

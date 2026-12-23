@@ -40,6 +40,9 @@ describe("aliases", () => {
     ["in each other", "@nested{a}", [p("(a and ", c("x"), ")")]],
     ["in an argument", "@flags{@two{a,b}}", [note("note", null, p("Needs a and ", c("b"), "."))]],
     ["in an argument with other commands", "@flags{@c x @two{a,b}}", [note("note", null, p("Needs ", c("x"), " a and ", c("b"), "."))]],
+    ["with commas in an argument", "@two{@again{a,b},c}", [p("a,ba,b and ", c("c"))]],
+    ["with commas that belong to one in an argument", "@flags{@two{a\\, b,c}}", [note("note", null, p("Needs a, b and ", c("c"), "."))]],
+    ["not in indented code", "a\n\n    @one\n\n@one", [p("a"), { type: "code", lang: "", text: "@one" }, p("a ", { type: "strong", children: [t("b")] }, " ", c("f"))]],
     ["twice the same", "@again{a} @again{b}", [p("aa bb")]],
     ["for nothing", "a @gone b", [p("a  b")]],
     ["with nothing in the braces", "a @again{} b", [p("a  b")]],
@@ -67,6 +70,24 @@ describe("aliases", () => {
     expect(complaints("a @loop", { aliases })).toEqual(["1:7 malformed-command: @loop needs a text in which it is not itself"]);
     expect(complaints("a @ping", { aliases })).toEqual(["1:7 malformed-command: @ping needs a text in which it is not itself"]);
   });
+
+  it("reports one in the braces of another only if that is right", () => {
+    expect(complaints("@two{@again{x}} @again", { aliases })).toEqual([
+      "1:5 malformed-command: @two needs 2 texts, with commas between them, in braces", "1:21 malformed-command: @again needs 1 text in braces",
+    ]);
+  });
+
+  it("can't be in each other too often", () => {
+    const parsed = parse(`${"@again{".repeat(3000)}x${"}".repeat(3000)}`, { aliases: { again: "\\1" } });
+    expect(parsed.problems.map(({ message }) => message)).toEqual(["@again needs a text in which it is not itself"]);
+  });
+
+  it("don't take long when they are wrong at every depth", () => {
+    const names = Array.from({ length: 40 }, (_, index) => "i".repeat(index + 1));
+    const wrong = Object.fromEntries(names.flatMap((name) => [[`a${name}`, "\\1"], [`b${name}`, `@b${name}{\\1}`]]));
+    const parsed = parse(`${names.map((name) => `@a${name}{@b${name}{`).join("")}x${"}}".repeat(40)}`, { aliases: wrong });
+    expect(parsed.problems.length).toBeGreaterThan(0);
+  }, 5000);
 
   it("don't grow without an end", () => {
     const many = Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`a${"i".repeat(index)}`, index === 19 ? "word" : `@a${"i".repeat(index + 1)} `.repeat(10)]));

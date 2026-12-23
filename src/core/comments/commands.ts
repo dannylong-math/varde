@@ -5,7 +5,7 @@
 import type { Block, DocParam, Inline, NoteKind, RuleName, SymbolRef } from "../model.ts";
 import { type Aliases, argumentsOf, findBraces, splitArguments } from "./aliases.ts";
 import { adviseUnsupported, LEFT_OUT, UNSUPPORTED } from "./doxygen.ts";
-import { CODE_TAGS, decodeEntities, HIDDEN_TAGS, lengthOf, readTag, TAG, type Tag } from "./html.ts";
+import { CODE_TAGS, decodeEntities, HIDDEN_TAGS, lengthOf, pairTags, readTag, TAG, type Tag } from "./html.ts";
 import { countWhere, startsOfLines } from "./scan.ts";
 
 /** A stretch of the comment's text. */
@@ -193,6 +193,8 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
   const START_HERE = dollars ? START_WITH_DOLLARS : START;
   /** Made when an alias needs it. */
   let braces: Map<number, number> | null = null;
+  /** Where the braces of an alias end that can't be replaced. Those in them are not what is wrong. */
+  let wrongUntil = 0;
   const tokens: Token[] = [];
   const mistakes: Mistake[] = [];
   const lineStarts = startsOfLines(text);
@@ -435,8 +437,14 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
       const argument = end === undefined ? null : text.slice(pos + 1, end);
       if (argument !== null) pos += argument.length + 2;
       if (findAliases) return { type: "alias", name, argument };
-      if (argument === null ? count > 0 : splitArguments(argument, count).length !== count) return malformed(`${count} ${count === 1 ? "text" : "texts, with commas between them,"} in braces`);
-      return malformed("a text in which it is not itself", "Correct `comments.aliases` in the configuration");
+      if (start < wrongUntil) {
+        pos = start + match[0].length;
+        return inline({ type: "unknown-command", text: match[0] });
+      }
+      if (end !== undefined) wrongUntil = end;
+      const parts = argument === null ? 0 : splitArguments(argument, count, findCommands(argument, [], { dollars, aliases, findAliases: true }).tokens).length;
+      if (parts !== count) return malformed(`${count} ${count === 1 ? "text" : "texts, with commas between them,"} in braces`);
+      return malformed("a text in which it is not itself", "Correct `comments.aliases` in the configuration, or use fewer in each other");
     };
 
     /**
@@ -453,12 +461,19 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
       };
       const plain = (written: string): string => decodeEntities(written.replace(/\\([!-/:-@[-`|~])/g, "$1"));
       let last = 0;
-      for (const token of findCommands(inner, [], { dollars, aliases }).tokens) {
+      const { tokens } = findCommands(inner, [], { dollars, aliases });
+      // What belongs to no other tag is a template, such as `vector<b>`.
+      pairTags(inner, tokens, []);
+      for (const token of tokens) {
         const written = inner.slice(token.start, token.end);
         code += plain(inner.slice(last, token.start));
         last = token.end;
         const item = token.type === "item" ? token.item : null;
-        if (item?.display === "tag") continue;
+        if (item?.display === "tag") {
+          if (item.value.meaning === "break") code += "\n";
+          else if (item.value.pair === null) code += written;
+          continue;
+        }
         const value = item?.display === "inline" ? item.value : null;
         if (!isPre && (value?.type === "math" || value?.type === "symbol")) {
           finish(from + token.start);
@@ -507,6 +522,11 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
       }
       const isAttached = lower === "p" && !isEnd && /[\p{L}\p{N}_]$/u.test(text.slice(Math.max(0, start - 2), start));
       const known = isAttached ? null : readTag(name, isEnd, attributes as string);
+      if (known?.meaning === "link" && !isEnd && match[0].endsWith("/>") && !known.attributes.has("href")) {
+        // As in Doxygen, `<a name="x"/>` needs no end.
+        const id = known.attributes.get("id") ?? known.attributes.get("name") ?? "";
+        return inline(/^\S+$/.test(id) ? { type: "anchor", id } : { type: "text", text: "" });
+      }
       if (known) return { type: "item", item: { display: "tag", value: known } };
       // At the start of a line, Markdown would take all that follows for HTML. Else it sees that this is only text.
       return isAttached || /(?:^|\n)[ \t>*+-]*$/.test(text.slice(Math.max(0, start - 100), start)) ? inline({ type: "text", text: match[0] }) : null;

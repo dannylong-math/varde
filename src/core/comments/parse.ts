@@ -118,11 +118,12 @@ interface Preparation {
 
 export function parseComment(written: DocComment, options: ParseOptions): ParsedComment {
   const { aliases = {}, dollars = false } = options.comments ?? {};
-  const comment = expandAliases(written, aliases, (source) => findCommands(source, [], { aliases, dollars, findAliases: true }).tokens);
-  const { text } = comment;
   // Commands decide what is code, as in `@code`, and code decides what is a command. So first look for code that
   // is only indented, with everything that has an end of its own out of the way.
-  const code = findCode(mask(text, findCommands(text, [], { aliases, dollars })));
+  const codeOf = (source: string): Span[] => findCode(mask(source, findCommands(source, [], { aliases, dollars })));
+  const comment = expandAliases(written, aliases, (source, isWhole = false) => findCommands(source, isWhole ? codeOf(source) : [], { aliases, dollars, findAliases: true }).tokens);
+  const { text } = comment;
+  const code = codeOf(text);
   const reader = new MarkdownReader(text);
   const { tokens, mistakes } = findCommands(text, code, { aliases, dollars });
   const preparation = { tokens, elements: pairTags(text, tokens, mistakes), mistakes, code, reader };
@@ -495,8 +496,8 @@ function mask(text: string, { tokens, mistakes }: { tokens: Token[]; mistakes: M
     const { type, start, end } = token;
     if (type !== "item") continue;
     const before = text.slice(from, start);
-    // An indented tag starts no code.
-    parts.push(token.item.display === "tag" ? before.replace(/(?<=^|\n)[ \t]+$/, (space) => "x".repeat(space.length)) : before, text.slice(start, end).replace(wrong.has(start) ? /[^\n]/g : /[^]/g, "x"));
+    // An indented tag starts no code, but it can be in the middle of some.
+    parts.push(token.item.display === "tag" && !/(?:^|\n)(?: {4}| {0,3}\t)[ \t]*\S[^\n]*\n[ \t]+$/.test(before) ? before.replace(/(?<=^|\n)[ \t]+$/, (space) => "x".repeat(space.length)) : before, text.slice(start, end).replace(wrong.has(start) ? /[^\n]/g : /[^]/g, "x"));
     from = end;
   }
   return parts.join("") + text.slice(from);
