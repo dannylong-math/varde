@@ -6,16 +6,22 @@ import type { VardeOptions } from "../core/options.ts";
 import { resolveTheme } from "../core/theme.ts";
 import { codeThemes } from "./code-theme.ts";
 
+export { cppLinks } from "../astro/index.ts";
+
 /** The Starlight plugin: adds the `varde` integration to the site, and gives Starlight the same theme. */
 export function cppDocs(options: VardeOptions): StarlightPlugin {
   // Outside the hook, so that mistakes in the options are reported even before Starlight starts.
-  const integration = varde(options, { layout: fileURLToPath(new URL("./Layout.astro", import.meta.url)) });
   const theme = resolveTheme(parseOptions(options).theme);
   return {
     name: "varde",
     hooks: {
       "config:setup": ({ config, addIntegration, addRouteMiddleware, updateConfig }) => {
-        addIntegration(integration);
+        const { root: _root, ...locales } = config.locales ?? {};
+        const guides = {
+          collection: "docs", locales: Object.keys(locales),
+          ...(config.defaultLocale !== undefined && config.defaultLocale !== "root" && { defaultLocale: config.defaultLocale }),
+        };
+        addIntegration(varde(options, { layout: fileURLToPath(new URL("./Layout.astro", import.meta.url)), guides }));
         // Compiled, it is JavaScript, like this file.
         const extension = import.meta.url.endsWith(".ts") ? "ts" : "js";
         addRouteMiddleware({ entrypoint: fileURLToPath(new URL(`./route-data.${extension}`, import.meta.url)) });

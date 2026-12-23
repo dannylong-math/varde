@@ -1,0 +1,16 @@
+---
+/**
+ * For guides in MDX: shows an example file, or the part of it between two lines `//! [tag]`.
+ *
+ * `<CppSnippet file="examples/tutorial.cpp" tag="state" />`
+ */
+import { loadExample, loadSite } from "../data.ts";
+import type { SnippetProps } from "../guides/embed.ts";
+import { PLACE, readPlace } from "../guides/marks.ts";
+import SnippetEmbed from "./SnippetEmbed.astro";
+
+type Props = SnippetProps;
+const { [PLACE]: at, ...of } = Astro.props as Props & { [PLACE]?: string };
+---
+
+<SnippetEmbed site={await loadSite()} of={of} example={await loadExample(of.file)} position={readPlace(at)} />

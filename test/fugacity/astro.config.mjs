@@ -22,12 +22,16 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "Fugacity",
-      sidebar: [{ label: "Guide", items: [{ label: "Introduction", slug: "index" }] }],
+      sidebar: [
+        { label: "Getting started", items: ["guides/introduction", "guides/getting-started", "guides/tutorial"] },
+        { label: "Extending Fugacity", items: ["guides/implementing-a-new-eos", "guides/concepts"] },
+      ],
       plugins: [
         cppDocs({
           headers: [`${headers}/include/**/*.hpp`],
           docs: [`${headers}/docs/api-groups.dox`],
           namespaces: ["fugacity"],
+          examples: ["examples"],
           compile: { std: "c++23", includes: [`${headers}/include`], defines: ["FUGACITY_DOCUMENTATION"] },
           repo: "https://github.com/dannylong-math/fugacity",
           include: { undocumented: false, private: false },

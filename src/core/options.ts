@@ -79,6 +79,11 @@ const units = z.strictObject({
 const math = z.strictObject({
   /** KaTeX macros, such as `{ "\\R": "\\mathbb{R}" }`. Default: none. */
   macros: z.record(z.string(), z.string()).default({}),
+  /**
+   * Also show formulas on hand-written pages: `$x$` in a line and `$$` around a block. Default: true, unless
+   * `features.math` of Astro's Markdown processor says something.
+   */
+  guides: z.boolean().default(true),
 });
 
 const lint = z.strictObject({

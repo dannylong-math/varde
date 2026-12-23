@@ -214,10 +214,11 @@ function pick(found: readonly Entity[], args: string): Entity[] {
 function matching(found: readonly Entity[], params: string[] | null, qualifiers: readonly string[]): Entity[] {
   if (!params) return [...found];
   const callable = found.filter(({ main }) => isCallable(main.kind));
-  // `size()` is how people write the name of a function, whatever its parameters are.
+  // `size()` is how people write the name of a function, whatever its parameters are. `size(void)` has none.
+  const wanted = params.length === 1 && params[0] === "void" ? [] : params;
   const same = params.length === 0 ? callable : callable.filter(({ main }) => {
     const types = main.params.map(({ type }) => normaliseType(textOf(type)));
-    return types.length === params.length && types.every((type, i) => type === params[i]);
+    return types.length === wanted.length && types.every((type, i) => type === wanted[i]);
   });
   if (qualifiers.length === 0) return same;
   return same.filter(({ main }) => main.qualifiers.length === qualifiers.length && qualifiers.every((word) => main.qualifiers.includes(word)));

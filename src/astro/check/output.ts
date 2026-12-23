@@ -1,12 +1,13 @@
 /** Reads a finished build from disk, for the check. */
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { Fragment, Output } from "./check.ts";
 
 /** Only this much of a site is read: its HTML, the names of its files, and Pagefind's index. */
 export function readOutput(folder: string): Pick<Output, "html" | "files" | "fragments"> {
-  const files = globSync("**/*", { cwd: folder, withFileTypes: true })
+  // Not with a pattern: those leave out `.well-known`.
+  const files = readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name).slice(join(folder, "x").length - 1).replaceAll(sep, "/"));
   const html = files.filter((path) => path.endsWith(".html"));

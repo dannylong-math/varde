@@ -6,6 +6,8 @@ export type { Site, SiteOptions } from "../site.ts";
 export { default as ApiIndex } from "./ApiIndex.astro";
 export { default as ApiPage } from "./ApiPage.astro";
 export { default as Blocks } from "./Blocks.astro";
+export { default as CppSnippet } from "./CppSnippet.astro";
+export { default as CppSymbol } from "./CppSymbol.astro";
 export { default as Code } from "./Code.astro";
 export { default as Documentation } from "./Documentation.astro";
 export { default as Inlines } from "./Inlines.astro";

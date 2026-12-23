@@ -97,8 +97,8 @@ const relations = [
   ))}
   {backlinks.length > 0 && (
     <Fragment>
-      <h2 id={partId("backlinks")} class="varde-group-heading">Mentioned in</h2>
-      <ul class="varde-backlinks">{backlinks.map(({ title, url }) => <li><a href={site.written(url)}>{title}</a></li>)}</ul>
+      <h2 id={partId("backlinks")} class="varde-group-heading" data-pagefind-ignore>Mentioned in</h2>
+      <ul class="varde-backlinks" data-pagefind-ignore>{backlinks.map(({ title, url }) => <li><a href={site.written(url)}>{title}</a></li>)}</ul>
     </Fragment>
   )}
 </div>

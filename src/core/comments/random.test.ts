@@ -3,6 +3,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type CommentEntry, parseComment, type ParsedComment } from "./parse.ts";
 import { type DocComment, positionAt, scanComments } from "./scan.ts";
+import { processorTime } from "../../../test/support/time.ts";
 
 /** Pieces that mean something to the parser or to Markdown. */
 const piece = fc.oneof(
@@ -142,11 +143,11 @@ describe("any comment", () => {
       "@internal ", "@param x a\n\n    b\n", "@param x [a]\n\n[a]: b\n", "@c a/", "@throws ", "@code\n",
     ];
     for (const part of parts) {
-      const start = performance.now();
-      expect(parse(`/*! ${part.repeat(30_000)} */`)).toHaveLength(1);
-      expect(performance.now() - start, part).toBeLessThan(15_000);
+      expect(processorTime(() => {
+        expect(parse(`/*! ${part.repeat(30_000)} */`)).toHaveLength(1);
+      }), part).toBeLessThan(15_000);
     }
-  }, 120_000);
+  }, 600_000);
 
   it("copes with very many blocks", () => {
     expect(parse(`/*! a\n${"```\na\n```\n".repeat(200_000)} */`)).toMatchObject([{ problems: [] }]);

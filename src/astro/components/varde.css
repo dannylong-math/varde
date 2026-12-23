@@ -304,35 +304,6 @@
     border-block-start: 1px solid var(--varde-color-line);
   }
 
-  .varde-scroll {
-    overflow: auto hidden;
-    scrollbar-width: thin;
-    scrollbar-color: var(--varde-color-boundary) transparent;
-  }
-
-  /* There is more to the right. The script takes the mark away at the end. */
-  .varde-scroll[data-more] {
-    mask-image: linear-gradient(to left, transparent, currentColor 3rem);
-  }
-
-  .varde-scroll[data-more]:focus-visible {
-    mask-image: none;
-  }
-
-  /* KaTeX puts its own margin around formulas, and a scroll bar would cut off tall ones. */
-  .varde-equation {
-    padding-block: 0.35rem;
-    text-align: center;
-  }
-
-  .varde-equation .katex-display {
-    margin: 0;
-  }
-
-  .varde .katex {
-    font-size: 1.05em;
-  }
-
   /* A formula and the punctuation after it. The formula itself may go on on a new line: it has `<wbr>` for that. */
   .varde-formula {
     white-space: nowrap;
@@ -655,5 +626,39 @@
   .varde-requirements > li > code {
     font-size: 0.8125rem;
     overflow-wrap: anywhere;
+  }
+  /* ------------------------------------------------------------ in guides */
+
+  .varde-embed {
+    margin-block: 1.5rem;
+    border: 1px solid var(--varde-color-boundary);
+    background: var(--varde-color-background);
+    padding: var(--varde-pad);
+  }
+
+  .varde-embed__name {
+    margin: calc(-1 * var(--varde-pad)) calc(-1 * var(--varde-pad)) 0;
+    border-block-end: 1px solid var(--varde-color-boundary);
+    background: var(--varde-color-surface);
+    padding: 0.55rem var(--varde-pad);
+    font-family: var(--varde-font-code);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    font-variant-ligatures: none;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .varde-snippet {
+    margin: 1rem 0 1.5rem;
+  }
+
+  /* As the code around it, which Starlight shows. */
+  .varde-snippet > .varde-code {
+    border: 1px solid var(--varde-color-line);
+  }
+
+  .varde-snippet > .varde-source {
+    margin-block-start: 0.4rem;
   }
 }

@@ -1,0 +1,31 @@
+---
+/** A piece of an example file, with a link to where it is. */
+import "virtual:varde/theme";
+import "./varde.css";
+import { embedSnippet } from "../guides/embed.ts";
+import type { SnippetProps } from "../guides/embed.ts";
+import type { Example } from "../guides/files.ts";
+import type { Position } from "../guides/marks.ts";
+import type { Site } from "../site.ts";
+import Code from "./Code.astro";
+import Invalid from "./Invalid.astro";
+
+interface Props {
+  site: Site;
+  of: SnippetProps;
+  example: Example | null;
+  position: Position;
+}
+const { site, of, example, position } = Astro.props;
+const { shown, problem } = embedSnippet(of, example, position);
+const place = shown && `${of.file.split("/").at(-1) ?? ""}, line ${shown.line}`;
+---
+
+<figure class="varde varde-snippet not-content">
+  {problem && <p><Invalid problem={problem} /></p>}
+  {shown && <Code site={site} text={shown.text} lang={shown.lang} />}
+  {shown && <figcaption class="varde-source">{shown.url === null ? place : <a href={shown.url}>{place}</a>}</figcaption>}
+</figure>
+<script>
+  import "../client.ts";
+</script>
