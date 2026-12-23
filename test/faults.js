@@ -849,10 +849,10 @@ export const FAULTS = [
   },
   {
     name: "set functions as close together as their own parts",
-    noticedBy: "fugacity/P",
+    noticedBy: "fugacity/",
     file: "src/astro/components/varde.css",
-    from: "    margin-block-start: var(--varde-gap-outside);\n    border: 1px",
-    to: "    margin-block-start: 2px;\n    border: 1px",
+    from: "  .varde > * + .varde-group-heading {\n    margin-block-start: var(--varde-gap-outside);",
+    to: "  .varde > * + .varde-group-heading {\n    margin-block-start: 2px;",
     browser: DEMO,
   },
   {
