@@ -240,6 +240,62 @@ test("the page stays where it was scrolled to", async ({ page, orchard }) => {
   await see.poll(position).toBe(before);
 });
 
+test("sections stay as the reader has set them, also if the address leads to one", async ({ page, orchard }) => {
+  await page.goto(`${orchard.url}/api/orchard/Tree/#part--member-functions`);
+  const sections = page.locator(".varde-section");
+  const button = page.locator(".varde-collapse-all");
+  await see(button).toHaveText("Collapse all");
+  await page.locator(".varde-section:has(#part--member-functions) > summary").click();
+  const states = () => sections.evaluateAll((list) => list.map((section) => [section.querySelector("h2")?.id, section.hasAttribute("open")]));
+  const before = await states();
+  expect(new Set(before.map(([, isOpen]) => isOpen))).toEqual(new Set([true, false]));
+  await page.evaluate(() => scrollTo(0, 150));
+  await mark(page);
+  orchard.edit(TREE, "A fruit tree.", "A tree with apples.");
+  await see(content(page)).toContainText("A tree with apples.");
+  expect(await isMarked(page)).toBe(false);
+  await see(button).toHaveText("Collapse all");
+  expect(await states()).toEqual(before);
+  await see.poll(() => page.evaluate(() => Math.round(scrollY))).toBe(150);
+  // Coming to the page again is another matter.
+  await page.goto(`${orchard.url}/api/`);
+  await page.goto(`${orchard.url}/api/orchard/Tree/#part--member-functions`);
+  await see(page.locator(".varde-section:has(#part--member-functions)")).toHaveAttribute("open", "");
+});
+
+/** Two classes with the same parts, and enough in them to scroll. */
+const TWINS = `#pragma once
+namespace orchard {
+${["Apple", "Pear"].map((name) => `/// A fruit.
+class ${name} {
+public:
+${Array.from({ length: 12 }, (_, i) => `  /// Slice ${i}.\n  void slice_${i}();`).join("\n")}
+  /// The colour.
+  int colour;
+private:
+${Array.from({ length: 12 }, (_, i) => `  /// Seed ${i}.\n  void seed_${i}();`).join("\n")}
+};`).join("\n")}
+}
+`;
+
+test("sections of one page say nothing about those of another", async ({ page }) => {
+  await withSite(PLAYGROUND, {}, async ({ url }) => {
+    await page.goto(`${url}/api/orchard/Apple/`);
+    await see(page.locator(".varde-collapse-all")).toHaveText("Collapse all");
+    await page.locator(".varde-section:has(#part--member-functions) > summary").click();
+    // A page of the server about an error has no script that could keep anything.
+    const other = `${url}/api/orchard/Pear/`;
+    await page.route(other, (route) => route.fulfill({ status: 500, contentType: "text/html", body: "<p>Error</p>" }));
+    await page.goto(`${other}#seed_3`);
+    await see(page.getByText("Error")).toBeVisible();
+    await page.unroute(other);
+    await page.reload();
+    await see(page.locator(".varde-collapse-all")).toHaveText("Collapse all");
+    await see(page.locator(".varde-section:not([open])")).toHaveCount(0);
+    await see(page.locator("#seed_3")).toBeVisible();
+  }, { "include/twins.hpp": TWINS });
+});
+
 test("a page that is still being loaded during a change is not left behind", async ({ page, orchard, context }) => {
   // Vite keeps a message for later only while nobody is connected at all.
   const other = await context.newPage();
@@ -392,9 +448,50 @@ test("notices also appear where Astro's client router changes the pages", async 
     await page.locator("a.up").click();
     await see(page.getByRole("heading", { level: 1 })).toHaveText("API reference");
     expect(await isMarked(page)).toBe(true);
+    // The sections of the new page work too, and so do links into them.
+    const button = page.locator(".varde-collapse-all");
+    await button.click();
+    await see(button).toHaveText("Expand all");
+    await see(page.locator(".varde-section[open]")).toHaveCount(0);
+    await page.evaluate(() => {
+      const link = document.createElement("a");
+      link.href = "#part--index-classes";
+      link.textContent = "Go";
+      document.body.prepend(link);
+    });
+    await page.getByRole("link", { name: "Go", exact: true }).click();
+    await see(page.locator(".varde-section[open]")).toHaveCount(1);
+    expect(await isMarked(page)).toBe(true);
     site.edit(TREE, "class Tree {", "class Tree { int =");
     await see(notice(page)).toContainText("The C++ code has errors.");
   }, { "src/Mine.astro": layout, "src/pages/index.astro": "<p>Start</p>" }, '{ integrations: [varde(options, { layout: "src/Mine.astro" })] }');
+});
+
+test("with Astro's client router, a link opens the section on the next page, and Back leads to where the reader was", async ({ page }) => {
+  const layout = `---\nimport { ClientRouter } from "astro:transitions";\nconst { title } = Astro.props;\n---
+<html lang="en"><head><title>{title}</title><ClientRouter /></head><body><nav style="position: fixed; z-index: 9"><a href="/api/orchard/Pear/#part--private-members">Pear</a></nav><main><h1>{title}</h1><slot /></main></body></html>`;
+  await withSite(PLAYGROUND, {}, async ({ url }) => {
+    const heading = page.locator("#part--private-members");
+    const position = () => page.evaluate(() => Math.round(scrollY));
+    for (const place of ["#slice_2", "#seed_9"]) {
+      // Otherwise the second time would only be a jump on the same page.
+      await page.goto("about:blank");
+      await page.goto(`${url}/api/orchard/Apple/#part--private-members`);
+      await see(heading).toBeInViewport();
+      await page.locator(place).evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await mark(page);
+      const before = await position();
+      await page.getByRole("link", { name: "Pear", exact: true }).click();
+      await see(page.getByRole("heading", { level: 1 })).toContainText("Pear");
+      await see(heading).toBeInViewport();
+      await see(page.locator(".varde-section:not([open])")).toHaveCount(0);
+      await page.goBack();
+      await see(page.getByRole("heading", { level: 1 })).toContainText("Apple");
+      await see(page.locator(".varde-section:not([open])")).toHaveCount(0);
+      await see.poll(position, place).toBe(before);
+      expect(await isMarked(page)).toBe(true);
+    }
+  }, { "include/twins.hpp": TWINS, "src/Mine.astro": layout, "src/pages/index.astro": "<p>Start</p>" }, '{ integrations: [varde(options, { layout: "src/Mine.astro" })] }');
 });
 
 const PENG = "lib/include/fugacity/residual_models/peng_robinson.hpp";
@@ -445,7 +542,8 @@ test("Fugacity: a symbol is added, renamed and deleted, and broken code is survi
   fugacitySite.save(PENG, added("made_down"));
   await see(entry(page, "made_down")).toHaveCount(1);
   await expect(entry(page, "made_up")).toHaveCount(0);
-  fugacitySite.save(PENG, added("made_wrong").replace("return a;", "return b +;"));
+  // Not in its body: varde shows nothing of that, so a mistake there does not make the pages wrong.
+  fugacitySite.save(PENG, added("made_wrong").replace("(int a)", "(int a = b +)"));
   await see(notice(page)).toContainText("errors");
   await expect(entry(page, "made_down")).toHaveCount(1);
   fugacitySite.save(PENG, good);

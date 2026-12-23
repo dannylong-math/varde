@@ -40,8 +40,17 @@ export const decode = (text: string): string =>
         hex ? String.fromCodePoint(parseInt(hex, 16)) : decimal ? String.fromCodePoint(Number(decimal)) : (ENTITIES[name ?? ""] ?? all))
     : text;
 
+/** By the name of the attribute. Compiling them for each tag takes longer than using them. */
+const patterns = new Map<string, RegExp>();
+
 export const attribute = (attributes: string, name: string): string | null => {
-  const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(attributes);
+  if (attributes === "") return null;
+  let pattern = patterns.get(name);
+  if (!pattern) {
+    pattern = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i");
+    patterns.set(name, pattern);
+  }
+  const match = pattern.exec(attributes);
   return match ? decode(match[1] ?? match[2] ?? match[3] ?? "") : null;
 };
 

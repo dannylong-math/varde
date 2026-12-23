@@ -25,6 +25,11 @@ export interface MacroUse {
   isTemplate: () => boolean;
   /** Whether a new declaration starts after it. */
   isBoundary: () => boolean;
+  /** Whether it opens a block that is closed after it. */
+  isOpening: () => boolean;
+  isBody: () => boolean;
+  /** See `bodiesIn`. */
+  bodies: (depth: number) => "all" | "last" | "none";
   /** Whether it is `RawFile.noise`: on its own, or with its arguments. */
   isNothing: () => boolean;
   isPragma: () => boolean;
@@ -61,6 +66,7 @@ export class HeaderFacts {
       isKnown: (i: number) => this.references.has(start(i)),
       isMacro: (i: number) => this.macros.has(start(i)),
       isSpecifierMacro: (i: number) => this.macros.get(start(i))?.isSpecifier() ?? false,
+      isBodyMacro: (i: number) => this.macros.get(start(i))?.isBody() ?? false,
       isTemplateMacro: (i: number) => this.macros.get(start(i))?.isTemplate() ?? false,
       isParameterName: (i: number) => this.parameters.get(start(i))?.name === this.tokens.text(i),
       isDeclarator: (i: number) => this.declarators.has(start(i)),

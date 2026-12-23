@@ -1,5 +1,5 @@
 ---
-/** A part of a page: a table of small members, then a box for each function. */
+/** What is in a part of a page: a table of small members, then a box for each function. */
 import { commonScope, subjectsOf } from "../outline.ts";
 import type { PageGroup } from "../outline.ts";
 import type { Site } from "../site.ts";
@@ -23,7 +23,6 @@ const members = group.rows.flatMap((section) => subjectsOf(model, section));
 const anchors = Object.fromEntries(group.rows.map((section) => [subjectsOf(model, section)[0]?.id, section.anchor]));
 ---
 
-{group.title !== null && group.access === "public" && <h2 id={group.id} class="varde-group-heading">{group.title}</h2>}
 {group.named?.docs && <Documentation site={site} docs={group.named.docs} level={2} />}
 {group.pages.length > 0 && <SymbolList site={site} items={group.pages} label={group.title ?? ""} scope={commonScope(model, group.pages)} />}
 {members.length > 0 && <MemberTable site={site} symbols={members} anchors={anchors} label={group.title ?? "Members"} level={level - 1} access={group.access} />}

@@ -4,8 +4,10 @@ import "virtual:varde/theme";
 import "./varde.css";
 import { commonScope, documentedFiles, FILES_PART, fullIndex } from "../outline.ts";
 import type { Site } from "../site.ts";
+import CollapseAll from "./CollapseAll.astro";
 import Documentation from "./Documentation.astro";
 import Inlines from "./Inlines.astro";
+import Section from "./Section.astro";
 import SymbolList from "./SymbolList.astro";
 
 interface Props {
@@ -17,28 +19,28 @@ const scope = commonScope(site.model, parts.flatMap(({ items }) => items));
 const files = documentedFiles(site.model);
 // The text of `@mainpage`.
 const docs = site.model.mainPage?.docs ?? null;
+const isCollapsible = parts.length + Number(files.length > 0) > 1;
 ---
 
 <div class="varde not-content" data-kind="index">
   {docs && docs.brief.length > 0 && <p class="varde-lead"><Inlines site={site.at(docs.range)} inlines={docs.brief} /></p>}
   {docs && <Documentation site={site} docs={{ ...docs, brief: [] }} level={1} />}
   {parts.length === 0 && <p>The headers contain nothing to show.</p>}
+  {isCollapsible && <CollapseAll />}
   {parts.map(({ id, title, items }) => (
-    <Fragment>
-      <h2 id={id} class="varde-group-heading">{title}</h2>
+    <Section id={id} title={title} isCollapsible={isCollapsible}>
       <SymbolList site={site} items={items} label={title} scope={scope} />
-    </Fragment>
+    </Section>
   ))}
   {files.length > 0 && (
-    <Fragment>
-      <h2 id={FILES_PART.id} class="varde-group-heading">{FILES_PART.title}</h2>
+    <Section {...FILES_PART} isCollapsible={isCollapsible}>
       {files.map(({ name, docs }) => (
         <div class="varde-file">
           <h3><code>{name}</code></h3>
           <Documentation site={site} docs={docs} level={3} />
         </div>
       ))}
-    </Fragment>
+    </Section>
   )}
 </div>
 <script>

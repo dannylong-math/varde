@@ -48,6 +48,11 @@ interface Relations {
   specializations: Map<string, Symbol[]>;
   derived: Map<string, Symbol[]>;
   operatorsAndFriends: Map<string, Symbol[]>;
+  /** Pages of what is in a `@name` block, by the page that describes the block, if that is another one. */
+  elsewhere: Map<Page, { block: NamedSection; own: Page }[]>;
+  global: Page | undefined;
+  /** What `outline` has found. */
+  outlines: Map<Page, PageGroup[]>;
 }
 
 /** The development server makes a new model for each change, and never changes one. */
@@ -58,6 +63,14 @@ function relationsOf(model: Model): Relations {
   if (!relations) {
     relations = relate(model);
     known.set(model, relations);
+    // This looks up the pages of blocks, for which it needs the others.
+    for (const symbol of Object.values(model.symbols)) {
+      const block = blockOf(model, symbol);
+      const own = model.pages[model.placements[symbol.id]?.page ?? ""];
+      const page = block && !block.isFamily && own ? blockPageOf(model, symbol) : undefined;
+      if (!block || !own || !page || page === own) continue;
+      relations.elsewhere.set(page, [...(relations.elsewhere.get(page) ?? []), { block, own }]);
+    }
   }
   return relations;
 }
@@ -67,6 +80,9 @@ function relate(model: Model): Relations {
   const pages = Object.values(model.pages);
   return {
     placed,
+    elsewhere: new Map(),
+    global: pages.find(isGlobal),
+    outlines: new Map(),
     members: groupBy(placed, ({ parent }) => (parent === null ? [] : [parent])),
     pages: groupBy(pages, ({ symbol }) => (symbol !== null && model.symbols[symbol] ? [model.symbols[symbol].parent] : [])),
     topics: groupBy(pages.filter(isTree), ({ children }) => children),
@@ -148,6 +164,13 @@ const ACCESS = [
 
 /** The groups of a page, without empty ones. */
 export function outline(model: Model, page: Page): PageGroup[] {
+  const { outlines } = relationsOf(model);
+  const found = outlines.get(page) ?? findOutline(model, page);
+  outlines.set(page, found);
+  return found;
+}
+
+function findOutline(model: Model, page: Page): PageGroup[] {
   const shown = new Set(page.sections.flatMap((section) => section.symbols));
   const sections = page.sections.filter((section) => {
     const subjects = subjectsOf(model, section);
@@ -187,11 +210,7 @@ export function outline(model: Model, page: Page): PageGroup[] {
   if (page.kind !== "class") {
     if (page.kind !== "topic" && page.kind !== "namespace") return filled([group("defined-here", null, sections)]);
     // A block of only variables, for example, is not a family. Of those with classes, only the description is missing.
-    const elsewhere = Object.values(model.symbols).flatMap((symbol) => {
-      const block = blockOf(model, symbol);
-      const own = model.pages[model.placements[symbol.id]?.page ?? ""];
-      return block && !block.isFamily && own && own !== page && blockPageOf(model, symbol) === page ? [{ block, own }] : [];
-    });
+    const elsewhere = relationsOf(model).elsewhere.get(page) ?? [];
     const blocks = [...new Set([...sections.flatMap(blocksOf), ...elsewhere.map(({ block }) => block)])];
     const pagesIn = (block: NamedSection) => [...new Set(elsewhere.filter((one) => one.block === block).map(({ own }) => own))];
     return filled([
@@ -258,7 +277,7 @@ export function blockPageOf(model: Model, symbol: Symbol): Page | undefined {
   const page = model.pages[model.placements[symbol.id]?.page ?? ""];
   if (!page || (page.symbol !== symbol.id && page.kind !== "function" && page.kind !== "family")) return page;
   const outer = model.placements[symbol.parent ?? ""];
-  return outer ? model.pages[outer.page] : Object.values(model.pages).find(isGlobal);
+  return outer ? model.pages[outer.page] : relationsOf(model).global;
 }
 
 /** The pages of the classes inside a class. */

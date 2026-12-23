@@ -408,6 +408,15 @@ A trial version of this grammar accepted all 25 different units in Fugacity's co
 
 **Where everything else goes:** each symbol has one place. Members of a class are on its page, and nested classes have pages of their own. A variable, type alias, enum or macro is a section on the page of its family, or else of its first topic, or else of its namespace. Macros without a topic, and whatever else is in no documented namespace, are on a page called "Global scope". Enumerators are in the section of their enum.
 
+**Closing parts of a page:** when a page has several parts with a heading, such as "Classes" and "Functions" on a topic, a reader can close each of them. The boxes of functions and single members can't be closed.
+
+- All parts are open at first, but for protected and private members.
+- "Collapse all" at the top leaves only the headings, which on a phone makes a short list of a long page. The button then says "Expand all".
+- A link to a heading or to anything below it opens the part that it leads to: from the contents list, the search, another page, the address or with Back.
+- The headings stay headings for screen readers, the contents list and the search. A print shows everything.
+- Without JavaScript there is no button, but each part can still be closed.
+- In the live preview, parts stay open or closed when a save loads the page again. Elsewhere, a page starts anew each time.
+
 ### 7.6 Comment syntax
 
 Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands may start with `@` or `\`.
@@ -524,7 +533,7 @@ theme: {
 | `malformed-command` | A command without what it needs, such as `@param` without a name |
 | `unhandled-declaration` | A declaration that this tool doesn't know, which is an error. `exclude` can leave its header out |
 | `invariant` | A broken rule of section 11.4, which is a mistake in this tool |
-| `clang-error` | Any error Clang finds in your headers, because types may then be wrong. Also Clang's warnings about them, as warnings |
+| `clang-error` | Any error Clang finds in your headers, because types may then be wrong. Also Clang's warnings about them, as warnings. Not what is wrong inside the body of a function, which varde doesn't show, unless the function is `constexpr` or returns `auto`, or the end of the body can't be found. Also not that something is unused, because its use may be in a body |
 
 A build also reports `low-contrast`, for colours of the theme that are hard to read, and `missing-source`, for headers without a link to the source although `repo` is set. Both never fail.
 
@@ -603,6 +612,7 @@ Playwright runs the demo site and a Fugacity build at phone, laptop and wide siz
 - No sideways scrolling, no console errors, no failed requests.
 - Searching `calc_pressure`, `PengRobinson` and `calc_pressure_dT` puts the right page first.
 - Accessibility checks with axe, plus keyboard navigation.
+- Parts of a page can be closed and opened, with a finger, the keyboard and without JavaScript, and links into closed parts open them.
 - Screenshots compared with approved ones.
 - Editing a header updates the open page within 2 seconds. A computer that needs more than one second to read Fugacity gets twice that time.
 
@@ -762,6 +772,7 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 5 | Clang errors that are there when `astro dev` starts don't hold pages back; only new ones do |
 | 5 | A change of `varde.config.mjs` needs a restart of `astro dev` |
 | 6.4 | `chokidar` is one more dependency |
+| 6 | All headers are read together, in two passes. If one without an include guard causes errors that way, it is left to the header that includes it. If that loses a declaration or an error, or causes a new error, each header is read by itself instead, which is slow for a big library |
 | 7.1 | The rules of name lookup in comments: the innermost scope decides, a hidden name gives no link, and using directives are not followed |
 | 7.1 | Inline namespaces are left out of names and addresses. Both forms can be written |
 | 7.1, 8 | A documented macro in backticks becomes a link, although it has no `::` |
@@ -771,9 +782,9 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 7.4 | Who gets the plain address when two names clash, and topics below `/api/topics/` |
 | 7.5 | One place for each variable, alias, enum and macro; the page "Global scope"; "Operators and friends"; include lines on function pages |
 | 7.5 | **Not everything is always listed.** Above 300 entries, the sidebar leaves out functions, constants and macros, and then everything but pages from comments, topics and namespaces. Above 500, the first page lists only those |
-| 6 | All headers are read together, in two passes. If one without an include guard causes errors that way, it is left to the header that includes it. If that loses a declaration or an error, or causes a new error, each header is read by itself instead, which is slow for a big library |
 | 7.4, 7.5, 7.6 | Pages from comments, with sections. The text and title of `@mainpage` are on the first page |
 | 7.5 | Using declarations in classes are listed as "Inherited members". They are no pages or symbols of their own, so the search finds them only on the page of the class |
+| 7.5 | At your wish, the parts of a page can be closed, one by one or all at once. A closed part leaves less room below it, also where only private members are closed |
 | 7.6 | An opening comment is about the file also without `@file` |
 | 7.6 | All comments of a symbol that is declared more than once count; `@internal` can hide a symbol; `$…$` is not a formula in a comment |
 | 7.6 | Macros that say nothing to a reader are left out of signatures, and a default value that only another declaration has is shown |
@@ -783,6 +794,7 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 8 | `<CppSnippet>` shows only files of the project and of `examples`, and works only while a site is built. Examples are never read through links out of these folders, nor from hidden files |
 | 10.1 | New rules: `skipped-code`, `missing-snippet`, `malformed-command`, `unhandled-declaration`, `invariant`, `low-contrast` and `missing-source` |
 | 10.1 | `varde lint <file>` counts the errors in other files, and still succeeds |
+| 10.1 | **Weaker:** Clang skips the bodies of functions, which takes a quarter off the time for reading. Errors in them are no longer reported, and neither are links to names that stand only in them, nor Clang's warnings that something is unused. Where the end of a body can't be found without Clang, as when a bracket is missing or comes out of a macro, all headers are read again with the bodies. So the live preview shows the new pages in spite of a mistake inside a body, because nothing on them depends on it |
 | 11.4 | **Weaker:** the build no longer proves that every word of every visible comment is in the HTML, only every word that varde has *read* from it. That reading loses none is tested with random comments, but not checked for your headers |
 | 11.4 | **Weaker:** signatures may differ from the source in what 7.6 leaves out or adds. In return, their ends are checked, and the complete signatures in the HTML |
 | 11.4 | New checks that can stop a build: links in guides, backlinks, the search index, and styles for formulas |

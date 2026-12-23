@@ -36,7 +36,7 @@ export class Problems {
    */
   add(source: ProblemSource, problem: Problem): boolean {
     const isSame = (other: Problem): boolean => other.rule === problem.rule && other.file === problem.file && other.message === problem.message;
-    if (this.all().some(isSame)) return false;
+    for (const known of this.#lists.values()) for (const other of known.values()) if (isSame(other)) return false;
     const list = this.#lists.get(source) ?? new Map<string, Problem>();
     this.#lists.set(source, list.set(keyOf(problem), problem));
     return true;

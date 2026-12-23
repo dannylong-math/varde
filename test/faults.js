@@ -14,6 +14,7 @@
 
 const DEMO = { site: "demo-article", tests: "article, (phone|laptop), light" };
 const SIDEBAR = { site: "fugacity-article", tests: "Fugacity article, laptop the menu" };
+const SECTIONS = { site: "demo-article", tests: "a link into a closed section opens it: in the (contents|address)" };
 const SEARCH = { site: "fugacity-article", tests: "the search article: (Nasa7::SpeciesInput|calc_pressure)$" };
 /** @param {string} test */
 const live = (test) => ({ site: null, tests: `live\\.browser.* ${test}` });
@@ -260,6 +261,27 @@ export const FAULTS = [
     file: "src/astro/outline.ts",
     from: "  list.push(...textHeadings(page.docs));\n",
     to: "",
+  },
+  {
+    name: "trust Clang's memory without comparing it",
+    noticedBy: "gives the same tokens when Clang's memory is laid out differently",
+    file: "src/clang/ffi.ts",
+    from: ".every(isSame) ? read : null;",
+    to: ".some(() => true) || isSame(0) ? read : null;",
+  },
+  {
+    name: "say nothing when a skipped body hides the rest of the headers",
+    noticedBy: "reports a missing bracket in a body, although Clang skips those",
+    file: "src/clang/unit.ts",
+    from: "if (!this.#request.hasBodies && unit.spelling(",
+    to: "if (!LAST && unit.spelling(",
+  },
+  {
+    name: "give the body after a macro to all functions out of it",
+    noticedBy: "gives a body to the function that it belongs to, and to no other out of the same macro",
+    file: "src/clang/unit.ts",
+    from: "FUNCTIONS.has(symbol) && !entry.isFollowed);",
+    to: "FUNCTIONS.has(symbol));",
   },
   {
     name: "leave empty macros out of the arguments of others",
@@ -842,6 +864,14 @@ export const FAULTS = [
     to: "",
     browser: live("a restart by Astro keeps the good pages"),
   },
+  {
+    name: "open all sections again at each save",
+    noticedBy: "sections stay as the reader has set them",
+    file: "src/astro/client.ts",
+    from: "if (!import.meta.hot || !keepSections()) reveal(location.hash);",
+    to: "reveal(location.hash);",
+    browser: live("sections stay as the reader has set them"),
+  },
   // ------------------------------------------------------------ what only a browser can see
   {
     name: "remove a function's border",
@@ -861,10 +891,10 @@ export const FAULTS = [
   },
   {
     name: "set functions as close together as their own parts",
-    noticedBy: "fugacity/P",
+    noticedBy: "fugacity/",
     file: "src/astro/components/varde.css",
-    from: "    margin-block-start: var(--varde-gap-outside);\n    border: 1px",
-    to: "    margin-block-start: 2px;\n    border: 1px",
+    from: "  .varde > * + .varde-group-heading {\n    margin-block-start: var(--varde-gap-outside);",
+    to: "  .varde > * + .varde-group-heading {\n    margin-block-start: 2px;",
     browser: DEMO,
   },
   {
@@ -874,6 +904,22 @@ export const FAULTS = [
     from: "isCurrent: one.anchor === undefined && plain(urlOf(one.path)) === here",
     to: "isCurrent: here === null",
     browser: SIDEBAR,
+  },
+  {
+    name: "leave a section closed when a link leads to its heading",
+    noticedBy: "in the address, and with Back",
+    file: "src/astro/client.ts",
+    from: 'addEventListener("hashchange", () => reveal(location.hash));\n',
+    to: "",
+    browser: SECTIONS,
+  },
+  {
+    name: "do nothing when a link is used for the second time",
+    noticedBy: "in the contents list",
+    file: "src/astro/client.ts",
+    from: "reveal(link.hash);",
+    to: "label();",
+    browser: SECTIONS,
   },
   {
     name: "find a nested class only by its full name",
