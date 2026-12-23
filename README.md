@@ -249,6 +249,7 @@ paragraph is the summary.
 | Describing | `brief`, `details`, `param`, `tparam`, `return`, `retval`, `throws` |
 | Conditions | `pre`, `post`, `invariant` |
 | Notes | `note`, `warning`, `attention`, `remark`, `deprecated`, `since`, `todo`, `see`, `par` |
+| Pages | `mainpage`, `page`, `subpage`, `section`, `subsection`, `subsubsection`, `paragraph`, `subparagraph`, `subsubparagraph`, `tableofcontents` |
 | Order | `defgroup`, `addtogroup`, `ingroup`, `name`, `{`, `}`, `file`, `namespace`, `anchor`, `ref`, `internal` |
 | Code and formulas | `code`, `snippet`, `verbatim`, `c`, `p`, `f$`, `f[`, `f{` |
 | Reuse | `copydoc`, `copybrief`, `copydetails` |
