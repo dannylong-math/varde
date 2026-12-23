@@ -14,6 +14,7 @@
  * `snippets` is for the loader, which can read files.
  */
 import type { Documentation, Group, Inline, Model, NamedSection, Problem, SourceFile, Symbol, Using } from "../model.ts";
+import { REFERENCES } from "./files.ts";
 import { MODEL_VERSION } from "../model.ts";
 import type { ResolvedOptions } from "../options.ts";
 import type { RawDecl, RawProgram, RawUsing, Requirement, Token } from "../raw.ts";
@@ -79,7 +80,7 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   const texts = new Map(attached.texts);
   const mainPage = attached.texts.get(MAIN_PAGE);
   texts.delete(MAIN_PAGE);
-  const plan = planPages({ visible, entities, groupsOf, partsOf, groups: attached.groups, texts, sections, families });
+  const plan = planPages({ visible, entities, groupsOf, partsOf, groups: attached.groups, texts, sections, families, reserved: options.comments.bibliography.length > 0 ? [REFERENCES] : [] });
 
   const onOverview = [...(mainPage?.parts ?? []), ...[...attached.files.values()].flat()];
   for (const [anchor, part] of repeatedAnchors(onOverview)) plan.repeated.set(anchor, part);
@@ -104,6 +105,7 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   documents.skip([...attached.usings].flatMap(([using, { parts }]) => (all.has(using) ? [] : parts)));
   // Also for hidden symbols: others may copy from them, and mistakes in units count.
   for (const entity of entities.values()) documents.ofSymbol(entity);
+  for (const entity of visible) entity.friendOf.push(...documents.classesOf(entity));
   const symbols = Object.fromEntries([...entities.values()].flatMap((entity) => {
     const requirements = entity.main.requirements.map((requirement) => ({ tokens: clean(requirement.tokens), docs: requirementDocs(entity, requirement) }));
     const own = readUsings(entity, usings.get(entity.id) ?? [], attached.usings, usingContext);
@@ -185,7 +187,7 @@ interface SymbolParts extends Pick<Symbol, "docs" | "requirements" | "groups" | 
 function toSymbol({ id, main, location, scope, friendOf }: Entity, { docs, requirements, groups, include, section, usings, clean, plan, entities }: SymbolParts): Symbol {
   const maybe = (tokens: Token[] | null): Token[] | null => tokens && clean(tokens);
   const visibleOrNull = (target: string | null): string | null => (target !== null && plan.placements.has(target) ? target : null);
-  const friends = isCallable(main.kind) ? friendOf.filter((one) => plan.placements.has(one)) : [];
+  const friends = isCallable(main.kind) ? [...new Set(friendOf)].filter((one) => plan.placements.has(one)) : [];
   const { kind, name, specializationArgs, qualifiedName, access, attributes, qualifiers, isFriend, isAnonymous, value } = main;
   return {
     id, library: "main", kind, name, specializationArgs, qualifiedName, ...scopeIds(main, scope, entities), access,
@@ -289,7 +291,7 @@ function checkAnchors(repeated: PagePlan["repeated"], sources: ReadonlyMap<strin
   return [...repeated].map(([anchor, part]) => {
     const { id } = anchor;
     const { range } = part.entry;
-    const find = (start: number): Position => (sources.get(range.file) as SourceText).find({ ...range, start }, id, /[@\\](?:anchor|\w*(?:section|paragraph))[ \t]+$/);
+    const find = (start: number): Position => (sources.get(range.file) as SourceText).find({ ...range, start }, id, /[@\\](?:anchor|\w*(?:section|paragraph))[ \t]+$|(?:id|name)\s*=\s*["']?$/i);
     // The same comment can have the others too.
     const own = anchorsIn([part]).filter((one) => one.id === id);
     const { line, column } = own.slice(0, own.indexOf(anchor)).reduce(({ offset }) => find(offset + id.length), find(range.start));

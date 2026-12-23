@@ -3,6 +3,8 @@ import type { Block, Documentation, Inline, NoteKind, Problem, RuleName, SymbolR
 import type { ResolvedOptions } from "../options.ts";
 import type { SourceRange } from "../raw.ts";
 import { type CopyKind, findCommands, isSymbolName, type Mistake, pending, type Section, type Span, type Structure, type Token } from "./commands.ts";
+import { expandAliases } from "./aliases.ts";
+import { isStyle, pairTags } from "./html.ts";
 import { findCode, MarkdownReader } from "./markdown.ts";
 import { countWhere, type DocComment, type Position, positionAt, startsOfLines } from "./scan.ts";
 import { plainText } from "./text.ts";
@@ -42,6 +44,8 @@ export interface DocsEntry {
   unitProblem: Problem | null;
   /** From `@ingroup`. */
   groups: ({ id: string } & Position)[];
+  /** From `@relates`: the classes that this function belongs to. */
+  relates: ({ name: string } & Position)[];
   /** From `@subpage`. Missing if there is none. */
   subpages?: ({ id: string } & Position)[];
   /** Whether it follows `@{` in the same comment. Doxygen adds such text to the group: SPEC.md section 4.4. Here it does so only if no declaration follows. */
@@ -62,7 +66,7 @@ export interface ParsedComment {
   problems: Problem[];
 }
 
-export type ParseOptions = Pick<ResolvedOptions, "units">;
+export type ParseOptions = Pick<ResolvedOptions, "units"> & { comments?: Partial<Pick<ResolvedOptions["comments"], "aliases" | "dollars">> };
 
 /** One `Documentation` while it is being read. */
 class DocsBuilder {
@@ -102,6 +106,7 @@ interface EntryDraft {
   docs: DocsBuilder;
   internal: DocsBuilder | null;
   groups: DocsEntry["groups"];
+  relates: DocsEntry["relates"];
   subpages: NonNullable<DocsEntry["subpages"]>;
   joinedToGroup: boolean;
 }
@@ -112,16 +117,22 @@ interface Preparation {
   mistakes: Mistake[];
   /** Where Markdown sees code, in order. */
   code: Span[];
+  /** Where HTML elements such as lists are, which blank lines don't end. */
+  elements: Span[];
   reader: MarkdownReader;
 }
 
-export function parseComment(comment: DocComment, options: ParseOptions): ParsedComment {
-  const { text } = comment;
+export function parseComment(written: DocComment, options: ParseOptions): ParsedComment {
+  const { aliases = {}, dollars = false } = options.comments ?? {};
   // Commands decide what is code, as in `@code`, and code decides what is a command. So first look for code that
   // is only indented, with everything that has an end of its own out of the way.
-  const code = findCode(mask(text, findCommands(text)));
+  const codeOf = (source: string): Span[] => findCode(mask(source, findCommands(source, [], { aliases, dollars })));
+  const comment = expandAliases(written, aliases, (source, isWhole = false) => findCommands(source, isWhole ? codeOf(source) : [], { aliases, dollars, findAliases: true }).tokens);
+  const { text } = comment;
+  const code = codeOf(text);
   const reader = new MarkdownReader(text);
-  const preparation = { ...findCommands(text, code), code, reader };
+  const { tokens, mistakes } = findCommands(text, code, { aliases, dollars });
+  const preparation = { tokens, elements: pairTags(text, tokens, mistakes), mistakes, code, reader };
   const first = readComment(comment, options, preparation);
   if (!reader.hasDefinitions) return first;
   reader.restart();
@@ -130,7 +141,7 @@ export function parseComment(comment: DocComment, options: ParseOptions): Parsed
   return readComment(comment, options, preparation);
 }
 
-function readComment(comment: DocComment, options: ParseOptions, { tokens, mistakes, code, reader }: Preparation): ParsedComment {
+function readComment(comment: DocComment, options: ParseOptions, { tokens, mistakes, code, elements, reader }: Preparation): ParsedComment {
   const { text } = comment;
   const { enabled, extraSymbols } = options.units;
   const lineStarts = startsOfLines(text);
@@ -161,16 +172,16 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
   // -------------------------------------------------------------- entries
 
   function newEntry(start: number, joinedToGroup: boolean): EntryDraft {
-    return { target: { kind: "declaration" }, start, docs: new DocsBuilder(), internal: null, groups: [], subpages: [], joinedToGroup };
+    return { target: { kind: "declaration" }, start, docs: new DocsBuilder(), internal: null, groups: [], relates: [], subpages: [], joinedToGroup };
   }
 
   function finishEntry(end: number): void {
-    const { target, internal, groups, subpages } = entry;
+    const { target, internal, groups, relates, subpages } = entry;
     const joinedToGroup = entry.joinedToGroup && target.kind === "declaration";
     const { copies } = entry.docs;
     const documentation = entry.docs.finish(comment.range);
     const start = entry.start + text.slice(entry.start, end).search(/\S|$/);
-    if (target.kind === "declaration" && !documentation && !internal && groups.length + copies.length === 0) return;
+    if (target.kind === "declaration" && !documentation && !internal && groups.length + relates.length + copies.length === 0) return;
 
     const from = positionAt(comment, start);
     const to = positionAt(comment, start + text.slice(start, end).trimEnd().length);
@@ -184,6 +195,7 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
       measured: unit && { brief: rest, unit },
       unitProblem: suspect === null ? null : unitProblem(suspect, documentation?.brief, entry.docs.briefStart),
       groups,
+      relates,
       ...(subpages.length > 0 ? { subpages } : {}),
       joinedToGroup,
       range: { file: comment.range.file, start: from.offset, end: to.offset, line: from.line, column: from.column, endLine: to.line },
@@ -202,6 +214,9 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
         break;
       case "ingroup":
         entry.groups.push(...structure.ids.map((id) => ({ id, ...position })));
+        break;
+      case "relates":
+        entry.relates.push({ name: structure.name, ...position });
         break;
       case "copy":
         docs().copies.push({ kind: structure.kind, ref: structure.ref, at: docs().body.length, ...position });
@@ -223,7 +238,9 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
 
   /** Goes past a label such as `// end of group` after `@}`, which would else document the next declaration. */
   function skipLabel(start: number): number {
-    const next = tokens[countWhere(tokens, (token) => token.start < start)];
+    let index = countWhere(tokens, (token) => token.start < start);
+    while (tokens[index]?.type === "item" && (tokens[index] as Extract<Token, { type: "item" }>).isEscape) index++;
+    const next = tokens[index];
     const end = endOfLine(start, next?.start ?? text.length);
     const label = text.slice(start, end).trim();
     if (label === "" || (next && next.type !== "section" && next.type !== "structure" && end === next.start)) return start;
@@ -270,7 +287,8 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
     }
     let from = token.end;
     let title: Inline[] | null = null;
-    if (section.type === "note" && section.kind === "par") {
+    if (section.type === "note" && section.title !== undefined) title = [{ type: "text", text: section.title }];
+    else if (section.type === "note" && section.kind === "par") {
       from = endOfLine(from, limit);
       title = reader.readTitle(markdown(token.end, from));
     }
@@ -321,7 +339,11 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
   function readText(from: number, end: number, prepare = (source: string): string => source): Block[] {
     const indentation = text.slice(lineStarts[countWhere(lineStarts, (at) => at <= from) - 1], from);
     const source = markdown(from, end);
-    if (indentation.trim() !== "") return reader.readRest(prepare(dedent(source)));
+    if (indentation.trim() !== "") {
+      const next = tokens[countWhere(tokens, (token) => token.start < from)];
+      const isList = next?.type === "bullet" && next.start === from;
+      return isList ? reader.read(prepare(dedent(source))) : reader.readRest(prepare(dedent(source)));
+    }
     // Markdown would take more than three spaces for code.
     if (/^ {0,3}$/.test(indentation)) return reader.read(indentation + prepare(source));
     return reader.read(prepare(source.replace(new RegExp(`\\n[ \\t]{1,${indentation.length}}`, "g"), "\n")));
@@ -331,13 +353,32 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
   function markdown(start: number, end: number): string {
     let result = "";
     let from = start;
+    const lists = new Lists();
     for (let index = countWhere(tokens, (token) => token.start < start); index < tokens.length; index++) {
       const token = tokens[index] as Token;
       if (token.start >= end) break;
-      if (token.type !== "item") continue;
-      if (token.subpage !== undefined) entry.subpages.push({ id: token.subpage, ...positionAt(comment, token.start) });
-      result += text.slice(from, token.start) + reader.hold(token.item, text.slice(token.start, token.end));
+      if (token.type !== "item" && token.type !== "bullet") continue;
+      if (token.type === "item" && token.subpage !== undefined) entry.subpages.push({ id: token.subpage, ...positionAt(comment, token.start) });
+      // Whether something starts on a new line is in here. The whole result would get longer each time.
+      const before = text.slice(from, token.start);
       from = token.end;
+      lists.read(before);
+      if (token.type === "bullet") {
+        const isFirst = /\n[ \t]*$/.test(before) || (result === "" && before.trim() === "");
+        // More spaces would make it a part of the paragraph above.
+        result += lists.indentation === 0 ? before.replace(/(?<=\n) {4,}$|(?<=\n) *\t[ \t]*$/, "") : before;
+        // The space after the command counts, so that what is indented as much as its text belongs to the item.
+        const mark = `${isFirst ? "" : "\n"}-${/[ \t]/.test(text.charAt(token.end)) ? "" : " "}`;
+        lists.read(mark);
+        result += mark;
+        continue;
+      }
+      const { item } = token;
+      if (item.display === "tag" && !isStyle(item.value)) {
+        // Else the text of a list of Markdown right before it would go on. What the author has indented is no code.
+        result += before.replace(/\n[ \t]*$/, () => `\n\n${" ".repeat(lists.indentation)}`);
+      } else result += before;
+      result += reader.hold(item, text.slice(token.start, token.end));
     }
     result += text.slice(from, end);
     if (!enabled) return result;
@@ -371,10 +412,13 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
    */
   function endOfParagraph(start: number, limit: number): number {
     let list: number | null = null;
+    // Only elements that the text itself starts. One around the command, such as a <dl>, has more than this text.
+    const own = elements.filter((element) => element.start >= start && element.start < limit);
     for (let end = endOfLine(start, limit); end < limit; end = endOfLine(end + 1, limit)) {
       const rest = text.slice(end + 1, limit);
       const indentation = rest.search(/[^ \t]|$/);
-      if (/^#{1,6}[ \t]/.test(rest)) return end;
+      if (own.some((element) => element.start < end && end < element.end)) continue;
+      if (/^(?:#{1,6}[ \t]|[ \t]*<h[1-6][ \t>])/i.test(rest)) return end;
       if (LIST_ITEM.test(rest)) list ??= indentation;
       else if (/^[ \t]*(?:\n|$)/.test(rest)) {
         const next = rest.replace(/^(?:[ \t]*\n)+/, "");
@@ -428,7 +472,38 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
   }
 }
 
-const LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]/;
+const LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)]|[@\\](?:li|arg))[ \t]/;
+
+/** Follows the lists of Markdown in a text, to know where the text of their items starts. */
+class Lists {
+  /** The start of the line that is being read. */
+  #line = "";
+  readonly #open: number[] = [];
+
+  /** Reads the next piece of the text. */
+  read(text: string): void {
+    const lines = text.split("\n");
+    lines.forEach((line, index) => {
+      this.#line += line;
+      if (index === lines.length - 1) return;
+      this.#end();
+      this.#line = "";
+    });
+  }
+
+  #end(): void {
+    const [, space = "", mark] = /^([ \t]*)((?:[-*+]|\d{1,9}[.)])[ \t]+)?(?=\S)/.exec(this.#line) ?? [];
+    if (mark === undefined) return;
+    while ((this.#open.at(-1) ?? 0) > space.length) this.#open.pop();
+    this.#open.push(space.length + mark.length);
+  }
+
+  /** How far to indent what begins on this line, of which only the space at its start has been read. */
+  get indentation(): number {
+    while ((this.#open.at(-1) ?? 0) > this.#line.length) this.#open.pop();
+    return this.#open.at(-1) ?? 0;
+  }
+}
 
 /**
  * Replaces items by letters, so that Markdown sees words of the same length in their place. Items with a mistake keep
@@ -438,9 +513,12 @@ function mask(text: string, { tokens, mistakes }: { tokens: Token[]; mistakes: M
   const wrong = new Set(mistakes.map(({ at }) => at));
   const parts: string[] = [];
   let from = 0;
-  for (const { type, start, end } of tokens) {
+  for (const token of tokens) {
+    const { type, start, end } = token;
     if (type !== "item") continue;
-    parts.push(text.slice(from, start), text.slice(start, end).replace(wrong.has(start) ? /[^\n]/g : /[^]/g, "x"));
+    const before = text.slice(from, start);
+    // An indented tag starts no code, but it can be in the middle of some.
+    parts.push(token.item.display === "tag" && !/(?:^|\n)(?: {4}| {0,3}\t)[ \t]*\S[^\n]*\n[ \t]+$/.test(before) ? before.replace(/(?<=^|\n)[ \t]+$/, (space) => "x".repeat(space.length)) : before, text.slice(start, end).replace(wrong.has(start) ? /[^\n]/g : /[^]/g, "x"));
     from = end;
   }
   return parts.join("") + text.slice(from);

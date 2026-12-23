@@ -2,8 +2,10 @@
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import ApiIndex from "../../src/astro/components/ApiIndex.astro";
 import ApiPage from "../../src/astro/components/ApiPage.astro";
+import References from "../../src/astro/components/References.astro";
 import { createSite } from "../../src/astro/site.ts";
 import type { Ending } from "../../src/astro/urls.ts";
+import { REFERENCES } from "../../src/core/build/files.ts";
 import type { Model } from "../../src/core/model.ts";
 
 /** Stands for the layout: a title and a link in the menu. */
@@ -19,5 +21,6 @@ export async function renderAll(model: Model, base = "/", ending: Ending = "/"):
   for (const page of Object.values(model.pages)) {
     result.set(file(page.path), frame(page.title.replaceAll("<", "&lt;"), await container.renderToString(ApiPage, { props: { site, page } })));
   }
+  if (model.references) result.set(file(REFERENCES), frame("References", await container.renderToString(References, { props: { site } })));
   return result;
 }

@@ -106,4 +106,9 @@ describe("themeCss", () => {
     expect(css).toMatch(/:root\[data-theme="dark"\] \{ --varde-color-background: #1c1916;/);
     expect(css).toMatch(/^@layer starlight, varde;/);
   });
+
+  it("puts pictures on the light background in both modes, for lines on a transparent one", () => {
+    const css = themeCss(theme({ colors: { light: { background: "#fafafa" } } }), families);
+    expect(css.match(/--varde-picture-background: [^;]*;/g)).toEqual(["--varde-picture-background: #fafafa;"]);
+  });
 });

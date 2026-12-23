@@ -215,3 +215,66 @@ it("says what to do when the site has no collection for the pages", () => {
   expect(status).not.toBe(0);
   expect(output).toContain("cpp: defineCollection({ loader: cppLoader() })");
 });
+
+const RICH = `#pragma once
+/// All about trees.
+namespace lib {
+/// A tree, as in @cite oak.
+///
+/// @image html oak.svg "An oak"
+/// <table><caption>Kinds</caption><tr><td colspan="2">$x_1$<tr><td>a<td><b>b</b></table>
+///
+/// @license{MIT}
+struct Tree {};
+/// Cuts.
+/// @relates Tree
+void cut();
+}
+`;
+const RICH_FILES = {
+  "include/a.hpp": RICH, "pictures/oak.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"/>',
+  "refs.bib": "@book{oak, author={Tree, Ann}, title={Oaks}, publisher={Wood}, year=2001, url={https://example.org/oaks}}\n@book{elm, title={Elms}}",
+};
+const RICH_OPTIONS = `${OPTIONS}, comments: { dollars: true, images: ["pictures"], bibliography: "refs.bib", aliases: { license: "@note Under \\\\1." } }`;
+
+it.each([
+  ["with Starlight", `{ base: "/docs", integrations: [starlight({ title: "Lib", plugins: [cppDocs({ ${RICH_OPTIONS} })] })] }`],
+  ["without it, and with files that end in .html", `{ base: "/docs", build: { format: "file" }, integrations: [varde({ ${RICH_OPTIONS} })] }`],
+])("puts pictures and references into a site %s", (name, config) => {
+  const { build } = start(config, { ...RICH_FILES, "src/content/docs/index.md": "---\ntitle: Start\n---\nHello." });
+  const { status, output, read } = build({ CI: "true" });
+  expect(status, output).toBe(0);
+  const isFile = name.includes(".html");
+  const page = read(isFile ? "api/lib/Tree.html" : "api/lib/Tree/index.html") ?? "";
+  expect(page).toContain('<img src="/docs/api/_images/oak.svg" alt="An oak" width="30" height="20" loading="lazy">');
+  expect(page).toContain(`<a href="/docs/api/references${isFile ? ".html" : "/"}#cite-oak" class="varde-citation">[1]</a>`);
+  expect(page).toContain("Under MIT.");
+  expect(page).toContain("Operators and friends");
+  expect(read("api/_images/oak.svg")).toBe(RICH_FILES["pictures/oak.svg"]);
+  const references = read(isFile ? "api/references.html" : "api/references/index.html") ?? "";
+  expect(references).toMatch(/<li id="cite-oak" value="1">\s*Ann Tree\. <em>Oaks<\/em>\. Wood, 2001\. <a href="https:\/\/example\.org\/oaks">/);
+  expect(references).not.toContain("Elms");
+});
+
+it("shows pictures in the development server, also a new one", async () => {
+  const { dev, write } = start(`{ trailingSlash: "always", integrations: [varde({ ${RICH_OPTIONS} })] }`, RICH_FILES);
+  const server = await dev();
+  try {
+    expect(await (await fetch(`${server.url}/api/lib/Tree/`)).text()).toContain('src="/api/_images/oak.svg"');
+    const picture = await fetch(`${server.url}/api/_images/oak.svg`);
+    expect([picture.status, picture.headers.get("content-type"), await picture.text()]).toEqual([200, "image/svg+xml", RICH_FILES["pictures/oak.svg"]]);
+    expect((await fetch(`${server.url}/api/_images/none.svg`)).status).toBe(404);
+    write({ "pictures/elm.svg": '<svg width="1" height="2"/>', "include/a.hpp": RICH.replace("oak.svg", "elm.svg") });
+    await expect.poll(async () => (await fetch(`${server.url}/api/_images/elm.svg`)).status, { timeout: 30_000, interval: 300 }).toBe(200);
+    expect(await (await fetch(`${server.url}/api/lib/Tree/`)).text()).toContain('<img src="/api/_images/elm.svg" alt="An oak" width="1" height="2"');
+  } finally {
+    await server.stop();
+  }
+}, 60_000);
+
+it("stops when the bibliography is missing", () => {
+  const { "refs.bib": _, ...files } = RICH_FILES;
+  const { status, output } = start(`{ integrations: [varde({ ${RICH_OPTIONS} })] }`, files).build();
+  expect(status).not.toBe(0);
+  expect(output).toMatch(/Cannot read the bibliography .*refs\.bib/);
+});

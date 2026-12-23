@@ -1,6 +1,7 @@
 /** The API's part of the sidebar. It is the same on every page, because Starlight remembers by it what is open. */
 import type { Model, Page, Symbol } from "../core/model.ts";
-import { INDEX_TITLE, childrenOf, commonScope, firstTopics, isGlobal, smallKinds, smallSymbols } from "../astro/outline.ts";
+import { REFERENCES } from "../core/build/files.ts";
+import { INDEX_TITLE, REFERENCES_TITLE, childrenOf, commonScope, firstTopics, hasReferences, isGlobal, smallKinds, smallSymbols } from "../astro/outline.ts";
 
 export type SidebarItem = { label: string; path: string; anchor?: string } | { label: string; items: SidebarItem[]; collapsed: boolean };
 
@@ -103,5 +104,6 @@ function build(model: Model, groups: Group[]): SidebarItem[] {
     ...first.filter(({ kind }) => kind === "topic").map((page) => topic(page, [])),
     ...namespaces.map((page) =>
       group(page, lists(childrenOf(model, page).filter((child) => child.kind !== "namespace" && !covered.has(child) && !nestedClasses.has(child.key)), page))),
+    ...(hasReferences(model) ? [{ label: REFERENCES_TITLE, path: REFERENCES }] : []),
   ];
 }

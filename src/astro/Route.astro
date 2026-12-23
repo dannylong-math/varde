@@ -4,18 +4,24 @@ import type { GetStaticPaths } from "astro";
 import Layout from "virtual:varde/layout";
 import ApiIndex from "./components/ApiIndex.astro";
 import ApiPage from "./components/ApiPage.astro";
+import References from "./components/References.astro";
+import { REFERENCES } from "../core/build/files.ts";
 import { loadBacklinks, loadSite, reportRendered } from "./data.ts";
-import { headings, indexHeadings, indexTitle, isNamed, partId } from "./outline.ts";
+import { REFERENCES_TITLE, hasReferences, headings, indexHeadings, indexTitle, isNamed, partId } from "./outline.ts";
 
 // eslint-disable-next-line astro/no-prerender-export-outside-pages -- the integration injects this route
 export const prerender = true;
 export const getStaticPaths = (async () => {
   const { model } = await loadSite();
-  const pages = Object.values(model.pages).map(({ key, path }) => ({ params: { path }, props: { key } }));
-  return [{ params: { path: undefined }, props: { key: null } }, ...pages];
+  const pages = Object.values(model.pages).map(({ key, path }) => ({ params: { path }, props: { key, isReferences: false } }));
+  return [
+    { params: { path: undefined }, props: { key: null, isReferences: false } },
+    ...pages,
+    ...(hasReferences(model) ? [{ params: { path: REFERENCES }, props: { key: null, isReferences: true } }] : []),
+  ];
 }) satisfies GetStaticPaths;
 
-const { key } = Astro.props as { key: string | null };
+const { key, isReferences } = Astro.props as { key: string | null; isReferences: boolean };
 reportRendered();
 const site = await loadSite();
 const page = key === null ? null : (site.model.pages[key] ?? null);
@@ -25,10 +31,10 @@ const guides = backlinks.length > 0 ? [{ depth: 2, slug: partId("backlinks"), te
 ---
 
 <Layout
-  title={page?.title ?? indexTitle(site.model)}
+  title={page?.title ?? (isReferences ? REFERENCES_TITLE : indexTitle(site.model))}
   isName={page !== null && isNamed(page)}
-  headings={page ? [...headings(site.model, page), ...guides] : indexHeadings(site.model)}
+  headings={page ? [...headings(site.model, page), ...guides] : isReferences ? [] : indexHeadings(site.model)}
   indexUrl={site.urls.page("")}
 >
-  {page ? <ApiPage site={site} page={page} backlinks={backlinks} /> : <ApiIndex site={site} />}
+  {page ? <ApiPage site={site} page={page} backlinks={backlinks} /> : isReferences ? <References site={site} /> : <ApiIndex site={site} />}
 </Layout>

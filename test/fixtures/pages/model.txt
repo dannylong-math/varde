@@ -31,11 +31,7 @@ page text pages/guide "How to use it"
   | @page
   > pages/glossary
 page text pages/glossary "glossary"
-  | (anchor GlossBox)
-  html <dl>
-<dt class="glossary"> <b>Box</b></dt>
-<dd>Something with a lid.</dd>
-</dl>
+  - **(anchor GlossBox) **Box**** / Something with a lid.
 main "The library"
   : See {How to use it -> pages/guide} and {f::Box -> f/Box}.
   # (anchor start)Start here

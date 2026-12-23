@@ -83,6 +83,8 @@ export class Live {
     this.#patterns = patternPlaces([...run.options.headers, ...run.options.docs], run.root, run.options.exclude);
     const { compileCommands } = run.options.compile;
     if (compileCommands !== undefined) this.#inputs.add(resolve(run.root, compileCommands));
+    // Without one that is missing, no reading succeeds that would name it.
+    for (const file of [run.options.comments.bibliography].flat()) this.#inputs.add(resolve(run.root, file));
     const path = join(run.root, CONFIG_FILE);
     this.#config = { path, text: textOf(path) };
   }
@@ -209,7 +211,8 @@ export class Live {
       return;
     }
     const isExample = this.#examples.has(path);
-    if (isExample) this.#reload();
+    // The model only has the names and sizes of pictures.
+    if (isExample || Object.values(this.#run.loaded?.images ?? {}).includes(path)) this.#reload();
     // Also a whole folder of the patterns.
     if (!isExample || this.#inputs.has(path) || this.#patterns.matches(path)) {
       this.#latest.changed();

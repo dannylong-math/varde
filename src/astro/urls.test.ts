@@ -16,6 +16,11 @@ describe.each([
     expect(urls.page("a/b#c", "x y")).toBe(`${start}/api/a/b%23c/#x%20y`);
   });
 
+  it("links to pictures", () => {
+    expect(urls.image("a b.png")).toBe(`${start}/api/_images/a%20b.png`);
+    expect(createUrls(base, "/").image("a.png")).toBe(`${start}/_images/a.png`);
+  });
+
   it("adds the base to addresses that people wrote", () => {
     expect(urls.written("/guides/start/")).toBe(`${start}/guides/start/`);
     for (const url of ["https://example.org/a", "mailto:a@example.org", "#top", "../b/", "//example.org/a"]) {

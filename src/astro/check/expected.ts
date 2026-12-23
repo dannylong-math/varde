@@ -27,10 +27,12 @@ export function said(docs: Documentation): Said {
         case "text": case "code": case "unknown-command": say(node.text); break;
         case "html": say(node.html); break;
         case "math": formula(node.tex); break;
+        case "citation": say(`[${node.number ?? node.key}]`); break;
         case "break": say(" "); break;
         case "anchor": result.anchors.push(node.id); break;
         case "image":
-          result.urls.push(node.url);
+          if (!node.isFile) result.urls.push(node.url);
+          else if (node.asset === undefined) say(` ${node.url} `);
           say(` ${node.alt} `);
           break;
         case "link":
@@ -47,8 +49,12 @@ export function said(docs: Documentation): Said {
       switch (block.type) {
         case "paragraph": case "heading": inlines(block.children); break;
         case "list": block.items.forEach(blocks); break;
+        case "figure":
+          inlines(block.children);
+          say(` ${block.caption ?? ""} `);
+          break;
         case "table":
-          for (const cell of [block.header, ...block.rows].flat()) {
+          for (const cell of [block.caption ?? [], ...block.header, ...block.rows.flat()]) {
             inlines(cell);
             say(" ");
           }
@@ -89,6 +95,12 @@ export function said(docs: Documentation): Said {
   }
   return result;
 }
+
+/** What the page with the references says, as a comment. */
+export const referenceDocs = ({ references = [] }: Model): Documentation => ({
+  brief: references.flatMap(({ text }): Inline[] => [...text, { type: "text", text: " " }]), unit: null, body: [], params: [], tparams: [], returns: null, retvals: [], throws: [],
+  range: { file: "references", start: 0, end: 0, line: 0, column: 0, endLine: 0 },
+});
 
 /** The comments that belong on each page, by the key of the page. That of the page that lists everything is empty. */
 export function docsByPage(model: Model): Map<string, Documentation[]> {

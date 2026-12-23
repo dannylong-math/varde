@@ -22,24 +22,53 @@ export interface SymbolRef {
 }
 
 export type Inline =
-  | { type: "text"; text: string }
+  /** `isPlain` for a name that must not become a link: `%Box`. */
+  | { type: "text"; text: string; isPlain?: true }
   | { type: "emphasis"; children: Inline[] }
   | { type: "strong"; children: Inline[] }
   | { type: "strikethrough"; children: Inline[] }
+  | { type: "subscript" | "superscript"; children: Inline[] }
   /** Inline code. `ref` is set when it names a symbol that should become a link. */
   | { type: "code"; text: string; ref: SymbolRef | null }
   | { type: "math"; tex: string }
   | { type: "link"; url: string; title: string | null; children: Inline[] }
   /** `@ref`, `@see` and plain names that resolved. */
   | { type: "symbol"; ref: SymbolRef; children: Inline[] }
-  | { type: "image"; url: string; alt: string; title: string | null }
+  | Image
+  /** `@cite`. `number` is that of the entry in `Model.references`; null if there is none. */
+  | { type: "citation"; key: string; number: number | null }
   /** `title` is that of the heading in which it stands first, as plain text. */
   | { type: "anchor"; id: string; title?: string }
   | { type: "break" }
-  /** Raw HTML, shown as text unless it is allowed explicitly. */
+  /** HTML that is not understood, such as its comments, shown as text. */
   | { type: "html"; html: string }
   /** An unsupported command, shown as written. */
   | { type: "unknown-command"; text: string };
+
+/**
+ * A picture. For one of `@image`, `url` is the name of the file as it is written, until the loader has found it: then
+ * `asset` is what it is called on the site, below the API pages.
+ */
+export interface Image {
+  type: "image";
+  url: string;
+  alt: string;
+  title: string | null;
+  isFile?: true;
+  asset?: string;
+  /** The real width and height in pixels, as far as they are known. */
+  size?: [number, number];
+  /** How wide to show it: `300px` or `50%`. */
+  width?: string;
+}
+
+/** A cell of a table over several columns or rows. Row 0 is the header. */
+export interface CellSpan {
+  row: number;
+  cell: number;
+  columns: number;
+  rows: number;
+}
 
 export type NoteKind =
   | "note" | "warning" | "attention" | "remark" | "deprecated" | "since" | "todo" | "see" | "par"
@@ -49,7 +78,10 @@ export type Block =
   | { type: "paragraph"; children: Inline[] }
   | { type: "heading"; level: number; children: Inline[] }
   | { type: "list"; ordered: boolean; start: number; items: Block[][] }
-  | { type: "table"; align: ("left" | "right" | "center" | null)[]; header: Inline[][]; rows: Inline[][][] }
+  /** One that was written in HTML may have no header. */
+  | { type: "table"; align: ("left" | "right" | "center" | null)[]; header: Inline[][]; rows: Inline[][][]; caption?: Inline[]; spans?: CellSpan[] }
+  /** `@image`. `children` is only the picture. */
+  | { type: "figure"; children: Inline[]; caption: string | null }
   | { type: "math"; tex: string }
   | { type: "code"; lang: string; text: string }
   /** `@snippet`; the loader fills `text`, because core does not read files. */
@@ -249,7 +281,7 @@ export type RuleName =
   | "unresolved-link" | "param-mismatch" | "param-missing" | "family-first-member" | "group-unbalanced"
   | "family-conflict" | "unit-suspect" | "math-invalid" | "unknown-command" | "malformed-command"
   | "orphan-comment" | "undocumented" | "clang-error" | "skipped-code" | "unhandled-declaration" | "missing-snippet"
-  | "missing-source" | "low-contrast" | "invariant";
+  | "left-out" | "missing-image" | "missing-source" | "low-contrast" | "invariant";
 
 export interface Problem {
   rule: RuleName;
@@ -271,6 +303,14 @@ export interface SourceFile {
   docs: Documentation | null;
 }
 
+/** An entry of the bibliography that a visible comment cites. */
+export interface Reference {
+  key: string;
+  number: number;
+  /** Authors, title and so on. */
+  text: Inline[];
+}
+
 export interface Model {
   version: typeof MODEL_VERSION;
   /** By path. All that were read. */
@@ -288,5 +328,7 @@ export interface Model {
    * there. Missing if there are none.
    */
   inlineNamespaces?: Pick<Suppressed, "id" | "qualifiedName">[];
+  /** In the order of their numbers. Missing if there are none. */
+  references?: Reference[];
   problems: Problem[];
 }

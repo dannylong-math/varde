@@ -13,9 +13,14 @@ export interface Urls {
    * written for, when it is shown on another one: relative addresses start there.
    */
   written(url: string, page?: string | null): string | null;
+  /** Address of a picture from the comments. `name` is `Image.asset`. */
+  image(name: string): string;
   /** Address of a hand-written page from the root of the site, as `written` takes it. `path` is such as `guides/start`. */
   guide(path: string): string;
 }
+
+/** The folder of the pictures, below the API pages. No page starts with this. */
+export const IMAGES = "_images";
 
 const encode = (path: string) => path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
 
@@ -31,6 +36,7 @@ export function createUrls(base: string, route: string, ending: Ending = "/"): U
       const folders = [encode(route), encode(path)].filter(Boolean).join("/");
       return `${start}/${folders}${folders ? ending : ""}${anchor === null ? "" : `#${encodeURIComponent(anchor)}`}`;
     },
+    image: (name) => [start, encode(route), IMAGES, encodeURIComponent(name)].filter((part, index) => index === 0 || part !== "").join("/"),
     written(url, page = null) {
       if (!isAllowedAddress(url)) return null;
       // Also when it is no valid address, such as `http://localhost:PORT/`.

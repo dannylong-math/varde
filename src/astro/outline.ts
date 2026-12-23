@@ -1,5 +1,5 @@
 /** Decides what is on a page and in which order. The contents list uses the same data, so that both agree. */
-import type { Block, Documentation, Model, NamedSection, Page, PageSection, Placement, Symbol, Using } from "../core/model.ts";
+import type { Block, Documentation, Image, Model, NamedSection, Page, PageSection, Placement, Symbol, Using } from "../core/model.ts";
 import type { Access, SymbolKind, Token } from "../core/raw.ts";
 
 export interface Heading {
@@ -431,8 +431,44 @@ export const documentedFiles = ({ files }: Model) =>
 
 export const FILES_PART = { id: partId("index-files"), title: "Headers" };
 
+export const REFERENCES_TITLE = "References";
+export const REFERENCES_PART = { id: partId("index-references"), title: REFERENCES_TITLE };
+
+/** How large a picture is shown. The real height for that width keeps the text below it in its place while it loads. */
+export function measuresOf({ size, width }: Image): { width?: number; height?: number; style?: string } {
+  const [wide, high] = size ?? [];
+  const pixels = width?.endsWith("px") ? parseFloat(width) : wide;
+  return {
+    ...(pixels === undefined ? {} : { width: Math.round(pixels) }),
+    ...(pixels === undefined || wide === undefined || high === undefined ? {} : { height: Math.round((pixels * high) / wide) }),
+    ...(width?.endsWith("%") ? { style: `width: ${width}` } : {}),
+  };
+}
+
+/** What a picture without a description of its own is: what is written below it, or else what its file is called.
+ * One that was not found is not shown, so it needs none. */
+export const describePicture = (picture: Image, caption: string | null): Image =>
+  picture.alt !== "" || (picture.isFile && picture.asset === undefined) ? picture : { ...picture, alt: caption ?? (picture.url.split("/").at(-1) as string).replace(/\.\w+$/, "").replace(/[-_]+/g, " ") };
+
+/** Rows of a table with what each cell spans, and where its text stands: `align` is by column. */
+export const rowsOf = ({ rows, header, align, spans = [] }: Extract<Block, { type: "table" }>) =>
+  [header, ...rows].map((row, at) => {
+    let column = 0;
+    return row.map((content, cell) => {
+      const { columns, rows: down } = spans.find((one) => one.row === at && one.cell === cell) ?? { columns: 1, rows: 1 };
+      const place = align[column];
+      column += columns;
+      return { content, align: place, columns: columns > 1 ? columns : undefined, rows: down > 1 ? down : undefined };
+    });
+  });
+
+/** Where an entry is on the page with the references. */
+export const citationId = (key: string) => `cite-${key}`;
+
+export const hasReferences = ({ references = [] }: Model) => references.length > 0;
+
 export function indexHeadings(model: Model): Heading[] {
-  const parts = [...fullIndex(model), ...(documentedFiles(model).length > 0 ? [FILES_PART] : [])];
+  const parts = [...fullIndex(model), ...(documentedFiles(model).length > 0 ? [FILES_PART] : []), ...(hasReferences(model) ? [REFERENCES_PART] : [])];
   return [...textHeadings(model.mainPage?.docs ?? null), ...parts.map(({ id, title }) => ({ depth: 2, slug: id, text: title }))];
 }
 

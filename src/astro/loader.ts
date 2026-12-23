@@ -14,19 +14,21 @@ export interface Loaded {
   model: Model;
   /** Address of each header in the repository, with `{line}` in it. */
   sources: Record<string, string>;
+  /** Absolute paths of the pictures in the comments, by `Image.asset`. Not in the store. */
+  images?: Record<string, string>;
   /** Set in the store, which doesn't say what has been left out, when something has been. */
   hasHidden?: boolean;
 }
 
 /** Reads everything from disk. A missing link to the source is one more problem in the model. */
 export function readProject(options: ResolvedOptions, root: string): { loaded: Loaded; inputs: string[] } {
-  const { model, inputs } = loadProject(options, root);
+  const { model, inputs, images } = loadProject(options, root);
   const files = new Set(Object.values(model.symbols).map(({ location }) => location.file));
   const { urls, problem } = sourceLinks([...files], root, options);
   if (problem !== null) {
     model.problems.push({ rule: "missing-source", severity: "warning", message: problem, suggestion: null, file: null, line: 0, column: 0 });
   }
-  return { loaded: { model, sources: urls }, inputs };
+  return { loaded: { model, sources: urls, images }, inputs };
 }
 
 export const readAll = (options: ResolvedOptions, root: string): Loaded => readProject(options, root).loaded;
@@ -55,8 +57,9 @@ export async function loadPages(context: LoadContext, run: Run, read: typeof rea
   }
   // Also when it is the old one: Astro empties the store when the configuration has changed.
   if (!run.loaded) return;
-  // Without what only this process needs: the names of hidden symbols, which would get into the files of a server.
-  const stored: Loaded = { ...run.loaded, model: { ...run.loaded.model, suppressed: [], problems: [] }, hasHidden: run.loaded.model.suppressed.length > 0 };
+  // Without what only this process needs: the names of hidden symbols and the paths on this computer, which would get into the files of a server.
+  const { images: _images, ...loaded } = run.loaded;
+  const stored: Loaded = { ...loaded, model: { ...run.loaded.model, suppressed: [], problems: [] }, hasHidden: run.loaded.model.suppressed.length > 0 };
   // As text: Astro looks for images in every value of an entry, each time that a page asks for it.
   const json = JSON.stringify(stored);
   context.store.set({ id: ENTRY, data: { json }, digest: context.generateDigest(json) });

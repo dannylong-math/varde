@@ -92,7 +92,7 @@ so put them at `@return`. Quantities with a unit that the caller chooses have no
 Write `\f$ ... \f$` in a sentence, and `\f[ ... \f]` on lines of their own; for an environment, `\f{align*}{ ... \f}`, which is
 `align` without numbers for the equations. Here, always use the backslash. KaTeX renders
 them, so use only commands that KaTeX knows. Give a formula only when the code computes it, or when it follows from what the code
-computes and readers need it to understand the parameters. Check such a derivation, and mention it in the answer. Use the symbols of the code or say which is which. `$ ... $` is not a formula.
+computes and readers need it to understand the parameters. Check such a derivation, and mention it in the answer. Use the symbols of the code or say which is which. `$ ... $` is a formula only when `comments.dollars` is set in `varde.config.mjs`.
 
 ## Functions that belong together
 

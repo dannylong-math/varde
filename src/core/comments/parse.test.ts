@@ -276,8 +276,29 @@ describe("notes and conditions", () => {
   });
 
   it("keeps anchors in HTML, and does not take a C++ name for an address", () => {
-    expect(body("<dl>", "<dt>@anchor a @c b</dt>", "</dl>")).toEqual([{ type: "paragraph", children: [{ type: "anchor", id: "a" }] }, { type: "html", html: "<dl>\n<dt> @c b</dt>\n</dl>" }]);
+    const term: Inline = { type: "strong", children: [{ type: "anchor", id: "a" }, t(" "), c("b", "b")] };
+    expect(body("<dl>", "<dt>@anchor a @c b</dt>", "</dl>")).toEqual([{ type: "list", ordered: false, start: 1, items: [[p(term)]] }]);
+    expect(body("<foo>", "@anchor a @c b", "</foo>")).toEqual([p("<foo> ", { type: "anchor", id: "a" }, " ", c("b", "b"), " </foo>")]);
     expect(body("vector<std::string> and <https://example.org>")).toEqual([p("vector<std::string> and ", { type: "link", url: "https://example.org", title: null, children: [t("https://example.org")] })]);
+  });
+
+  it.each(["<b>@anchor a</b>", "@anchor a<br>b", "<ul><li>@anchor a</li></ul>"])("takes the name before a tag: %s", (source) => {
+    expect(JSON.stringify(read(lines(source)).docs)).toContain('{"type":"anchor","id":"a"}');
+  });
+
+  it("ends at a blank line inside a list of HTML that is around it", () => {
+    const see: Block = { type: "note", kind: "see", title: null, children: [p({ type: "symbol", ref: { ...ref("calc"), isPlain: true }, children: [t("calc")] })] };
+    const terms = (...items: Block[][]): Block => ({ type: "list", ordered: false, start: 1, items });
+    const term = (name: string) => p({ type: "strong", children: [t(name)] });
+    expect(body("<dl>", "<dt>T</dt>", "<dd>one", "", "@see calc", "", "</dd>", "<dt>U</dt>", "<dd>steel, wood, stone</dd>", "</dl>"))
+      .toEqual([terms([term("T"), p("one")]), see, terms([term("U"), p("steel, wood, stone")])]);
+  });
+
+  it("goes on after a blank line in a list of HTML of its own, also inside another", () => {
+    const list = (...items: Block[][]): Block => ({ type: "list", ordered: false, start: 1, items });
+    const note = (...children: Block[]): Block => ({ type: "note", kind: "note", title: null, children });
+    expect(body("<ul><li>a", "@note b <ul><li>c", "", "d</li></ul>", "", "</li><li>e</li></ul>"))
+      .toEqual([list([p("a")]), note(p("b"), list([p("c"), p("d")])), list([p("e")])]);
   });
 
   it("finds symbols in @see", () => {
@@ -315,7 +336,7 @@ describe("formulas", () => {
   });
 
   it("reads environments", () => {
-    expect(body("\\f{eqnarray*}{", "a &= b", "\\f}")).toEqual([{ type: "math", tex: "\\begin{eqnarray*}\na &= b\n\\end{eqnarray*}" }]);
+    expect(body("\\f{eqnarray*}{", "a &= b", "\\f}")).toEqual([{ type: "math", tex: "\\begin{darray}{rcl}\na &= b\n\\end{darray}" }]);
     expect(body("@f{align} a @f}")).toEqual([{ type: "math", tex: "\\begin{align}\na\n\\end{align}" }]);
   });
 
@@ -561,9 +582,7 @@ describe("Markdown", () => {
     ["a definition without a reference", ["[a]: b"], [p("[a]: b")]],
     ["line breaks", ["a  ", "b\\", "c"], [p("a", { type: "break" }, "b", { type: "break" }, "c")]],
     ["HTML", ["a <b>c</b> <!-- @note --> std::vector<double>", "", "<div>", "d", "</div>"], [
-      p("a ", { type: "html", html: "<b>" }, "c", { type: "html", html: "</b>" }, " ", { type: "html", html: "<!-- @note -->" }, " std::vector",
-        { type: "html", html: "<double>" }),
-      { type: "html", html: "<div>\nd\n</div>" },
+      p("a ", { type: "strong", children: [t("c")] }, " ", { type: "html", html: "<!-- @note -->" }, " std::vector<double>"), p("d"),
     ]],
     ["lists", ["3. a", "4. b", "", "---", "", "- [x] c", "- [ ]  d", "- [x]", "  - e"], [
       { type: "list", ordered: true, start: 3, items: [[p("a")], [p("b")]] },
@@ -636,14 +655,14 @@ describe("mistakes", () => {
   const PLAIN = "Correct the name, or put it in backticks if it is only text";
 
   it("shows unknown commands as written, and reports them", () => {
-    const { entries, problems } = parse(lines("A \\alpha{x} *b @foo*", "@returns c"));
+    const { entries, problems } = parse(lines("A \\alpha{x} *b @foo*", "@retrun c"));
     expect(entries).toMatchObject([
-      { docs: { brief: [t("A "), unknown("\\alpha"), t("{x} "), { type: "emphasis", children: [t("b "), unknown("@foo")] }, t(" "), unknown("@returns"), t(" c")] } },
+      { docs: { brief: [t("A "), unknown("\\alpha"), t("{x} "), { type: "emphasis", children: [t("b "), unknown("@foo")] }, t(" "), unknown("@retrun"), t(" c")] } },
     ]);
     expect(problems).toEqual([
       { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 1, column: 7, message: "Unknown command \\alpha", suggestion: PLAIN },
       { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 1, column: 20, message: "Unknown command @foo", suggestion: PLAIN },
-      { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 2, column: 5, message: "Unknown command @returns", suggestion: "Write @return" },
+      { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 2, column: 5, message: "Unknown command @retrun", suggestion: "Write @return" },
     ]);
   });
 
@@ -652,7 +671,7 @@ describe("mistakes", () => {
       const { entries, problems } = parse(lines(text));
       return [entries.map((entry) => (entry.type === "docs" ? entry.docs?.brief : entry.type)), problems.map(({ rule, line, column, suggestion }) => [rule, line, column, suggestion])];
     };
-    const [inline, block] = ["Write \\f$ ... \\f$", "Write \\f[ ... \\f]"];
+    const [inline, block] = ["\\f$ ... \\f$", "\\f[ ... \\f]"].map((form) => `Write ${form}, or set \`comments.dollars\` to true in the configuration`);
 
     it.each([
       ["The set $\\{a\\}$ here.", [t("The set "), unknown("$\\{a\\}$"), t(" here.")], 13, inline],
@@ -695,25 +714,22 @@ describe("mistakes", () => {
   });
 
   it("says of Doxygen's other commands that they are not supported, and what to write instead", () => {
-    const { problems } = parse(lines("The \\cite one, \\relates two, @fn three, @b four and @return five.", "", "@image html a.png"));
+    const { problems } = parse(lines("The \\link one, \\weakgroup two, @fn three and @return five."));
     expect(problems.map(({ rule, message, suggestion }) => [rule, message, suggestion])).toEqual([
-      ["unknown-command", "varde does not support \\cite", "Say it in another way, or put the command in backticks if it is only text"],
-      ["unknown-command", "varde does not support \\relates", "Say it in another way, or put the command in backticks if it is only text"],
+      ["unknown-command", "varde does not support \\link", "Write @ref, or put the command in backticks if it is only text"],
+      ["unknown-command", "varde does not support \\weakgroup", "Write @addtogroup, or put the command in backticks if it is only text"],
       ["unknown-command", "varde does not support @fn", "Say it in another way, or put the command in backticks if it is only text"],
-      ["unknown-command", "varde does not support @b", "Write **word**, or put the command in backticks if it is only text"],
-      ["unknown-command", "varde does not support @image", "Write ![what it shows](/address), or put the command in backticks if it is only text"],
     ]);
   });
 
-  it("reports \\n, which Doxygen reads as a line break, also after a word", () => {
-    expect(complaints("One.\\n Two\\n", "C:\\n \\n")).toEqual([
-      "1:9 unknown-command: varde does not support \\n", "1:15 unknown-command: varde does not support \\n", "2:10 unknown-command: varde does not support \\n",
-    ]);
+  // Doxygen: the same.
+  it("reads \\n as a line break, also after a word", () => {
+    expect(text("One.\\n Two\\n", "C:\\n \\n")).toEqual([[t("One."), { type: "break" }, t(" Two"), { type: "break" }, t(" C:\\n "), { type: "break" }], []]);
   });
 
   it.each([
     ["@parm", "Write @param"], ["@paramm", "Write @param"], ["@pbram", "Write @param"], ["@raram", "Write @param"], ["@barm", PLAIN],
-    ["@bireft", PLAIN], ["@breif", "Write @brief"], ["@tpram", "Write @tparam"], ["@d", PLAIN], ["@sa", "Write @see"], ["@Note", "Write @note"],
+    ["@bireft", PLAIN], ["@breif", "Write @brief"], ["@tpram", "Write @tparam"], ["@d", PLAIN], ["@Note", "Write @note"],
     ["@constructor", PLAIN],
   ])("suggests a command for %s", (command, suggestion) => {
     expect(parse(lines(command)).problems).toMatchObject([{ rule: "unknown-command", suggestion }]);
@@ -790,8 +806,7 @@ describe("mistakes", () => {
     const inList = parse(lines("- ~~~", "  @c a", "", "b", "@param x c"));
     expect(inList.entries).toMatchObject([{ docs: { body: [list([code("@c a", "")]), p("b")], params: [{ names: ["x"] }] } }]);
     expect(inList.problems).toMatchObject([{ line: 1, column: 7, message: "~~~ needs a ~~~ at its end" }]);
-    // In HTML, Markdown sees no code.
-    expect(complaints("<div>", "```", "@c a")).toEqual(["2:5 malformed-command: ``` needs a ``` at its end"]);
+    expect(complaints("<div>", "```", "@c a")).toEqual(["2:5 malformed-command: ``` needs a ``` at its end", "1:5 malformed-command: <div> needs a </div>"]);
   });
 
   it("reports an end that probably belongs to another command", () => {

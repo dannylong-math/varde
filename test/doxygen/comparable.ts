@@ -290,6 +290,8 @@ function inlinePieces(nodes: Inline[]): Piece[] {
       case "emphasis":
       case "strong":
       case "strikethrough":
+      case "subscript":
+      case "superscript":
       case "link":
       case "symbol":
         return inlinePieces(node.children);
@@ -297,6 +299,8 @@ function inlinePieces(nodes: Inline[]): Piece[] {
         return [{ type: "formula", tex: node.tex, display: false }];
       case "image":
         return [{ type: "text", text: node.alt }];
+      case "citation":
+        return [{ type: "text", text: `[${node.key}]` }];
       case "anchor":
         return [];
       case "break":
@@ -319,8 +323,10 @@ function blockPieces(blocks: Block[], notes: ComparableNote[]): Piece[] {
         return [gap, ...inlinePieces(block.children), gap];
       case "list":
         return block.items.flatMap((item) => [gap, ...blockPieces(item, notes), gap]);
+      case "figure":
+        return [gap, ...(block.caption === null ? [] : [{ type: "text" as const, text: block.caption }]), gap];
       case "table":
-        return [block.header, ...block.rows].flat().flatMap((cell) => [gap, ...inlinePieces(cell), gap]);
+        return [block.caption ?? [], ...block.header, ...block.rows.flat()].flatMap((cell) => [gap, ...inlinePieces(cell), gap]);
       case "math":
         return [{ type: "formula", tex: block.tex, display: true }];
       case "code":

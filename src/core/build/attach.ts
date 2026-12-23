@@ -516,12 +516,12 @@ const add = <K>(map: Map<K, Part[]>, key: K, part: Part): void => push(map, key,
 const sortBy = <T>(items: readonly T[], rank: (item: T) => number): T[] => items.toSorted((a, b) => rank(a) - rank(b));
 
 /** Only `@ingroup`. With `@{` after it, it is about the block. */
-const isOnlyGroups = ({ target, docs, copies, internal, groups }: DocsEntry): boolean =>
-  target.kind === "declaration" && !docs && !internal && copies.length === 0 && groups.length > 0;
+const isOnlyGroups = ({ target, docs, copies, internal, groups, relates }: DocsEntry): boolean =>
+  target.kind === "declaration" && !docs && !internal && copies.length + relates.length === 0 && groups.length > 0;
 
 /** Whether a comment has something that only a declaration can have, such as parameters. */
-const isAboutDeclaration = ({ docs, copies, groups }: DocsEntry): boolean =>
-  copies.length > 0 || groups.length > 0 || (docs !== null && docs.params.length + docs.tparams.length + docs.retvals.length + docs.throws.length + Number(docs.returns !== null) > 0);
+const isAboutDeclaration = ({ docs, copies, groups, relates }: DocsEntry): boolean =>
+  copies.length + groups.length + relates.length > 0 || (docs !== null && docs.params.length + docs.tparams.length + docs.retvals.length + docs.throws.length + Number(docs.returns !== null) > 0);
 
 /** What goes on with the comment before it, such as `@return` without a description of its own, or only marks a block. */
 const isAddition = (entry: ParsedComment["entries"][number]): boolean =>

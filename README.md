@@ -211,6 +211,10 @@ reported when Astro starts.
 | `families.groups` | `"auto"` | Which Doxygen groups get one page for all their functions: by the rules in [SPEC.md, section 7.2](SPEC.md), `"off"`, or a list of ids |
 | `units.enabled` | `true` | Read `[m/s]` at the end of a description as a unit |
 | `units.extraSymbols` | `[]` | More unit symbols |
+| `comments.aliases` | `{}` | Commands of your own, as with Doxygen's `ALIASES`: `{ license: "@note See the license of \\1." }` is used as `@license{MIT}`. `\\1` to `\\9` are the texts in the braces, between commas |
+| `comments.dollars` | `false` | Also read `$x$` in comments as a formula, and `$$x$$` as one on a line of its own |
+| `comments.images` | `[]` | Folders outside the project's own in which `@image html` finds pictures |
+| `comments.bibliography` | `[]` | The BibTeX file, or a list of them, for `@cite`. What is cited gets a page with references |
 | `math.macros` | `{}` | KaTeX macros, such as `{ "\\R": "\\mathbb{R}" }` |
 | `math.guides` | `true` | Show `$x$` and `$$` in guides as formulas. With `false` they stay text, unless the site has a plugin of its own, which must also load the styles of KaTeX |
 | `comments.externalRefs` | `{}` | Where `@ref` leads for ids that another site has, by regular expressions for the whole id: `{ "step_(\\w+)": "https://example.org/step_\\1.html" }`. Ids that the project has come first |
@@ -227,7 +231,7 @@ reported when Astro starts.
 Errors, such as code that Clang can't read, always stop a build. Warnings, such as an unknown command or a link that leads nowhere,
 stop it only where the environment variable `CI` is set. **With existing headers, expect the first build in CI to fail for that
 reason.** `CI=true npx --no -- varde lint` shows beforehand what fails. Fix that, or set `strict: "never"` until you have.
-Using declarations, low contrast and missing links to the source never stop anything.
+Using declarations, what is left out on purpose (`left-out`), low contrast and missing links to the source never stop anything.
 
 ## What a site shows
 

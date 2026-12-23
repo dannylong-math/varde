@@ -17,6 +17,8 @@ export interface Position {
 /** From index `at` of `DocComment.text` up to the next segment, the text stands on one line from `offset` on. */
 export interface Segment extends Position {
   at: number;
+  /** All of it is at that one place, because it stands in for something there. */
+  isFixed?: true;
 }
 
 interface CommentPlace {
@@ -73,7 +75,7 @@ export function positionIn(text: string, offset: number): Position {
 export function positionAt(comment: DocComment, at: number): Position {
   const { segments } = comment;
   const segment = segments[countWhere(segments, (candidate) => candidate.at <= at) - 1] as Segment;
-  const delta = at - segment.at;
+  const delta = segment.isFixed ? 0 : at - segment.at;
   return { offset: segment.offset + delta, line: segment.line, column: segment.column + delta };
 }
 

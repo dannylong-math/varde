@@ -27,6 +27,8 @@ export interface PageInput {
   families: Families;
   /** All comments about something, also those in the body of a concept. */
   partsOf: (entity: Entity) => Part[];
+  /** Paths that no page may have. */
+  reserved: readonly string[];
 }
 
 export interface PagePlan {
@@ -60,7 +62,7 @@ interface Draft {
 const PRECEDENCE: readonly PageKind[] = ["namespace", "class", "concept", "function", "family", "topic", "text"];
 
 export function planPages(input: PageInput): PagePlan {
-  const { visible, entities, groupsOf, groups, texts, sections, families, partsOf } = input;
+  const { visible, entities, groupsOf, groups, texts, sections, families, partsOf, reserved } = input;
   const shown = new Set(visible);
   /** The class or namespace with a name around a symbol. */
   const containerOf = (entity: Entity): Entity | null => {
@@ -136,6 +138,7 @@ export function planPages(input: PageInput): PagePlan {
 
   const paths = new Map<Draft, string>();
   const allocator = new NameAllocator();
+  for (const path of reserved) allocator.reserve(path);
   const pathOfScope = (scope: Entity | null): string => {
     if (!scope) return "";
     const page = drafts.get(scope.id);
@@ -171,7 +174,7 @@ export function planPages(input: PageInput): PagePlan {
     if (page.symbol) placements.set(page.symbol.id, { page: key, anchor: null, section: null });
     return {
       key, kind: page.kind, path: key, title: page.title, symbol: page.symbol?.id ?? null, group: page.group,
-      namedSection: page.section, docs: null, sections: makeSections(page.members, shown, key, placements, anchorsIn(comments.get(page) as Part[]).map(({ id }) => id)), children: [],
+      namedSection: page.section, docs: null, sections: makeSections(page.members, shown, key, placements, anchorsIn(comments.get(page) as Part[])), children: [],
     };
   });
   const pageOf = new Map([...drafts.values()].map((page, i) => [page, pages[i] as Page]));
@@ -248,10 +251,10 @@ function commonScope(scopes: readonly (Entity | null)[], containerOf: (entity: E
 
 /** Overloads share a section, and an enum has one with its enumerators. */
 function makeSections(
-  members: readonly Entity[], shown: ReadonlySet<Entity>, page: string, placements: Map<string, Placement>, reserved: readonly string[],
+  members: readonly Entity[], shown: ReadonlySet<Entity>, page: string, placements: Map<string, Placement>, reserved: readonly Anchor[],
 ): PageSection[] {
   const allocator = new NameAllocator({ ignoreCase: false });
-  for (const anchor of reserved) allocator.reserve(anchor);
+  for (const { id } of reserved) allocator.reserve(id);
   const sets = new Map<string, Entity[]>();
   for (const entity of members) {
     const { kind, qualifiedName, name } = entity.main;

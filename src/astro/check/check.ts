@@ -4,9 +4,11 @@
  */
 import type { Documentation, Model, Problem } from "../../core/model.ts";
 import type { Backlink, Guide } from "../guides/backlinks.ts";
-import { documentedFiles, INDEX_TITLE, partId } from "../outline.ts";
+import { citationId, documentedFiles, hasReferences, INDEX_TITLE, partId, REFERENCES_TITLE } from "../outline.ts";
+import { IMAGES } from "../urls.ts";
 import type { Urls } from "../urls.ts";
-import { docsByPage, said, symbolsByPage } from "./expected.ts";
+import { REFERENCES } from "../../core/build/files.ts";
+import { docsByPage, referenceDocs, said, symbolsByPage } from "./expected.ts";
 import { attributesOf, scanHtml } from "./html.ts";
 import type { Scan } from "./html.ts";
 
@@ -102,6 +104,7 @@ export function checkOutput({ model, base, urls, html, files, fragments, hasSear
   const expected = [
     { address: index, comments: [...docs.get("") ?? [], ...documentedFiles(model).map((file) => file.docs)], key: null },
     ...Object.values(model.pages).map(({ key, path }) => ({ address: normal(urls.page(path)), comments: docs.get(key) ?? [], key })),
+    ...(hasReferences(model) ? [{ address: normal(urls.page(REFERENCES)), comments: [referenceDocs(model)], key: null }] : []),
   ];
   for (const { address, comments, key } of expected) {
     const scan = byAddress.get(address);
@@ -327,7 +330,7 @@ function checkLinks({ byAddress, known, scans, own, index, start, urls, guides, 
 function checkHidden(model: Model, own: Pages["own"], fragments: Fragment[] | null, start: string, urls: Urls): Problem[] {
   const visible = Object.values(model.symbols);
   const names = new Set([
-    ...identifiersOf(`${INDEX_TITLE} ${model.mainPage?.title ?? ""} Overview`),
+    ...identifiersOf(`${INDEX_TITLE} ${model.mainPage?.title ?? ""} Overview ${hasReferences(model) ? `${REFERENCES_TITLE} ${REFERENCES}` : ""}`),
     ...visible.flatMap(({ qualifiedName, specializationArgs }) => identifiersOf(`${qualifiedName} ${specializationArgs ?? ""}`)),
     ...Object.values(model.pages).flatMap(({ title, path }) => identifiersOf(`${title} ${path}`)),
     ...Object.values(model.namedSections).flatMap(({ title }) => identifiersOf(title)),
@@ -362,14 +365,14 @@ function checkHidden(model: Model, own: Pages["own"], fragments: Fragment[] | nu
   const isPart = (id: string): boolean => id.startsWith(partId(""));
   // Anchors have other words than names: `operator-index`, and hashes. Those of visible symbols are known.
   const written = new Set([...own.values()].flatMap(({ docs }) => docs.flatMap((one) => said(one).anchors)));
-  const anchors = new Set([...visible.flatMap(({ id }) => [model.placements[id]?.anchor, model.placements[id]?.section]), ...written]);
+  const anchors = new Set([...visible.flatMap(({ id }) => [model.placements[id]?.anchor, model.placements[id]?.section]), ...written, ...(model.references ?? []).map(({ key }) => citationId(key))]);
   const isKnown = (id: string): boolean => isPart(id) || anchors.has(id) || id === "_top";
   for (const [address, { scan }] of own) {
     // The contents list, but not links to parts of a page and to headings in comments, which are words. In the sidebar, labels can be those of the site: words.
     const around = scan.links.filter(({ isOwn }) => !isOwn);
     const contents = around.filter(({ url }) => url.startsWith("#") && !isPart(url.slice(1)) && !written.has(normal(url.slice(1))) && url !== "#_top").map(({ text }) => text);
     const menu = around.filter(({ url }) => url.startsWith(`${api}/`) && url !== index).map(({ text }) => isCode(text));
-    const paths = scan.links.filter(({ url }) => url.startsWith(`${api}/`)).flatMap(({ url }) => {
+    const paths = scan.links.filter(({ url }) => url.startsWith(`${api}/`) && !url.startsWith(`${api}/${IMAGES}/`)).flatMap(({ url }) => {
       const [path = "", id = ""] = url.slice(api.length).split("#").map(normal);
       return isKnown(id) ? [path] : [path, id];
     });

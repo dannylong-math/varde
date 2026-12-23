@@ -87,6 +87,17 @@ const isPattern = (source: string): boolean => {
 
 const comments = z.strictObject({
   /**
+   * Commands of your own, as with `ALIASES` of Doxygen: `{ license: "@note See the license of \\1." }` is written
+   * `@license{MIT}`. `\\1` to `\\9` stand for what is in the braces, between commas. Default: none.
+   */
+  aliases: z.record(z.string().regex(/^[A-Za-z]\w*$/, "Expected a name such as license"), z.string()).default({}),
+  /** Read `$ ... $` as a formula, and `$$ ... $$` as one on a line of its own. Default: false, as in Doxygen. */
+  dollars: z.boolean().default(false),
+  /** Folders in which `@image` looks for files. The project's own folder always counts. Default: none. */
+  images: z.array(path).default([]),
+  /** The BibTeX file, or files, that `@cite` refers to. Default: none. */
+  bibliography: z.union([path, z.array(path)]).default([]),
+  /**
    * Addresses for ids in `@ref` that another site has, by regular expressions for the whole id. `\\1` stands for the
    * first group in it, as in `{ "step_(\\w+)": "https://example.org/step_\\1.html" }`. What the project has itself comes
    * first. Default: none.

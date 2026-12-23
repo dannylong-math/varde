@@ -1,8 +1,10 @@
 # Commands
 
 A command starts with `@` or `\`, except formulas, which are best written with `\`. varde knows only the commands below.
-Anything else is shown as written and reported as `unknown-command`, also Doxygen's other names for them: write
-`@return`, `@throws` and `@see`, not `@returns`, `@exception` and `@sa`. `@@` gives a plain `@`.
+Anything else is shown as written and reported as `unknown-command`. Doxygen's other names also work, such as `@returns`,
+`@exception` and `@sa`, but write `@return`, `@throws` and `@see`, unless the project has the others everywhere. `@@` gives a plain `@`, and `@<` a `<`.
+`%Box` is the word `Box`, which Doxygen then does not link.
+A project can also have commands of its own: see `comments.aliases` in `varde.config.mjs`.
 
 Comments are `///`, `//!`, `/** */` or `/*! */` before a declaration, or `///<` and `/**< */` after it. Ordinary comments such as
 `// NOLINT` may stand in between.
@@ -25,6 +27,11 @@ Comments are `///`, `//!`, `/** */` or `/*! */` before a declaration, or `///<` 
 | `@ref name "text"` | A link that must exist: to a page, section or anchor, else a group, else a symbol |
 | `@anchor name` | A place that `@ref` can lead to |
 | `@c word`, `@p word` | Code; backticks do the same for more than one word |
+| `@em word`, `@b word`, `@li text`, `@n` | Emphasis, bold, an item of a list and a line break. Prefer Markdown |
+| `@image html file "caption" width=300` | A picture from the project or a folder in `comments.images`. The caption is also its description for screen readers, so say what it shows |
+| `@cite key` | A work in the BibTeX file of `comments.bibliography`. It must have that entry; never invent one |
+| `@relates Class` | Lists a free function on the page of a class too. Not needed for friends and for operators with a parameter of that class |
+| `@author`, `@date`, `@version` | A paragraph with that title. Git knows this better |
 | `@code`, `@endcode` | A block of code. `@code{.py}` for another language |
 | `@verbatim`, `@endverbatim` | Text without any formatting |
 | `@snippet file tag` | Tested code from an example file: see `site.md` |
@@ -39,7 +46,8 @@ Comments are `///`, `//!`, `/** */` or `/*! */` before a declaration, or `///<` 
 
 A comment before `using Base::x;` in a class is shown there. Without one, the page shows the brief description of the member.
 
-Markdown gives the rest: lists, tables, emphasis, links and fenced code.
+Markdown gives the rest: lists, tables, emphasis, links and fenced code. The usual HTML tags work too, for what Markdown lacks, such as
+`<sub>` or a table with `colspan`; scripts and styles don't. Diagrams such as `@dot`, and `@htmlonly`, are not shown.
 
 ## What ends a command
 
@@ -65,7 +73,7 @@ int round_down(int value, int step);
 **Trap:** the comment at the top of a header is about the file only when it contains `@file`, or when an `#include` or another documentation comment comes before the first declaration. Otherwise it goes to
 that declaration, often the namespace. `@file` is always clear.
 
-**Trap:** `<T>` in text is HTML to Markdown. Put types in backticks: `` `std::vector<T>` ``.
+**Trap:** `<b>` and other names of HTML tags have a meaning in text, also in a type. Put types in backticks: `` `std::vector<T>` ``.
 
 ## Next to parameters
 

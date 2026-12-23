@@ -110,6 +110,28 @@ describe("running text", () => {
     expect(html).not.toMatch(/<(b|i|script|a|img)\b/);
     expect(visible(html)).toBe("<b><script>alert(1)</script>@frob{<i>}clickpicture");
   });
+
+  it("has lower and raised text", async () => {
+    expect(await inline([...text("H"), { type: "subscript", children: text("2") }, ...text("O, x"), { type: "superscript", children: text("3") }])).toBe("H<sub>2</sub>O, x<sup>3</sup>");
+  });
+
+  it("links citations to the page with the references", async () => {
+    const html = await render(Inlines, { site: siteWith({ base: "/docs" }), inlines: [{ type: "citation", key: "a:b", number: 3 }] });
+    expect(html).toBe('<a href="/docs/api/references/#cite-a%3Ab" class="varde-citation">[3]</a>');
+    expect(await render(Inlines, { inlines: [{ type: "citation", key: "a", number: 3 }], linked: true })).toBe("[3]");
+    expect(await inline([{ type: "citation", key: "a", number: null }])).toBe('<span class="varde-invalid">[a]</span>');
+  });
+
+  it("shows pictures of the project with their size, so that the text below them stays in its place", async () => {
+    const picture = { type: "image", url: "img/a b.png", alt: "A", title: null, isFile: true } as const;
+    const show = (more: object, base = "/docs") => render(Inlines, { site: siteWith({ base }), inlines: [{ ...picture, ...more }] });
+    expect(await show({ asset: "a b.png", size: [400, 100] })).toBe('<img src="/docs/api/_images/a%20b.png" alt="A" width="400" height="100" loading="lazy">');
+    expect(await show({ asset: "a.png", size: [400, 100], width: "200px" }, "/")).toBe('<img src="/api/_images/a.png" alt="A" width="200" height="50" loading="lazy">');
+    expect(await show({ asset: "a.png", size: [400, 100], width: "50%" }, "/")).toBe('<img src="/api/_images/a.png" alt="A" width="400" height="100" style="width: 50%" loading="lazy">');
+    expect(await show({ asset: "a.svg", width: "50px" }, "/")).toBe('<img src="/api/_images/a.svg" alt="A" width="50" loading="lazy">');
+    expect(visible(await show({}))).toBe("The picture img/a b.png was not found. A");
+    expect(visible(await show({ alt: "" }))).toBe("The picture img/a b.png was not found.");
+  });
 });
 
 describe("links", () => {
@@ -211,6 +233,31 @@ describe("blocks", () => {
     expect(html).toMatch(/<ol start="3">\s*<li>\s*<p>three<\/p>/);
     expect(count(html, /<tr/g)).toBe(3);
     expect(html).toMatch(/<td data-align="right">1<\/td>/);
+  });
+
+  it("shows tables with a caption and wide cells, and without a header", async () => {
+    const html = await block([{
+      type: "table", align: [null, null], header: [], rows: [[text("1")], [text("2"), text("3")]], caption: text("About `x`"), spans: [{ row: 1, cell: 0, columns: 2, rows: 1 }, { row: 2, cell: 1, columns: 1, rows: 3 }],
+    }]);
+    expect(html).not.toContain("<thead");
+    expect(html).toMatch(/<caption>\s*About <code>x<\/code>\s*<\/caption>/);
+    expect(html).toMatch(/<td colspan="2">1<\/td>[^]*<td>2<\/td>[^]*<td rowspan="3">3<\/td>/);
+  });
+
+  it("aligns cells after wide ones by their column, and keeps a header that goes on in the next row together with it", async () => {
+    const html = await block([{
+      type: "table", align: [null, "left", "right"], header: [text("A"), text("B")], rows: [[text("a"), text("b"), text("c")]],
+      spans: [{ row: 0, cell: 0, columns: 2, rows: 1 }, { row: 0, cell: 1, columns: 1, rows: 2 }],
+    }]);
+    expect(html).not.toContain("<thead");
+    expect(html).toMatch(/<tbody>\s*<tr><th scope="col" colspan="2">A<\/th> *<th scope="col" rowspan="2" data-align="right">B<\/th>/);
+  });
+
+  it("describes pictures by their caption, or else by the name of the file", async () => {
+    const figure = (caption: string | null, alt = ""): Block => ({ type: "figure", caption, children: [{ type: "image", url: "https://x.org/fine-mesh_2.png", alt, title: null }] });
+    expect(await block([figure("The mesh")])).toMatch(/<figure>\s*<img src="https:\/\/x.org\/fine-mesh_2.png" alt="The mesh" loading="lazy">\s*<figcaption>The mesh<\/figcaption>\s*<\/figure>/);
+    expect(await block([figure(null)])).toContain('alt="fine mesh 2"');
+    expect(await block([figure("The mesh", "A grid")])).toContain('alt="A grid"');
   });
 
   it("colours code only with variables, and shows an unknown language as text", async () => {

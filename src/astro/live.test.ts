@@ -213,6 +213,21 @@ describe("a change", () => {
     expect(later.reload).not.toHaveBeenCalled();
   });
 
+  it("to a bibliography is noticed, also when it was missing at the start", () => {
+    const site = start("/site", { comments: { bibliography: ["refs.bib"] } });
+    expect(site.watcher.add.mock.calls[0]?.[0]).toContain("/site/refs.bib");
+  });
+
+  it("to a picture reloads the pages, also when it is as large as before", async () => {
+    const site = start();
+    const { json } = reading("first");
+    site.next.answer = { json: JSON.stringify({ ...JSON.parse(json) as Loaded, images: { "a.png": "/site/a.png" } }), inputs: ["/site/a.png"] };
+    await site.sync();
+    site.change("/site/a.png");
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(site.reload.mock.calls).toEqual([[{ type: "full-reload" }]]);
+  });
+
   it("is shown by the new server after Vite has restarted, and by none at the end", async () => {
     const site = start();
     await site.sync();

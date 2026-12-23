@@ -36,6 +36,12 @@ const everyInline: Inline[] = [
   { type: "html", html: "<kbd onclick=\"alert(1)\">raw HTML</kbd>" },
   ...text(", "),
   { type: "unknown-command", text: "@frobnicate{all}" },
+  ...text(", H"),
+  { type: "subscript", children: text("2") },
+  ...text("O, x"),
+  { type: "superscript", children: text("n") },
+  ...text(", a work that nobody knows "),
+  { type: "citation", key: "Nobody2020", number: null },
   ...text(" and a line break"),
   { type: "break" },
   ...text("before the last line."),
@@ -68,6 +74,15 @@ const everyBlock: Block[] = [
       [text("Liquid"), text("0.75"), text("no"), text("Computed with $k_{ij} = 0$")],
     ],
   },
+  {
+    type: "table",
+    align: ["left", null, null],
+    header: [],
+    caption: text("Without a header, and with a cell over two columns"),
+    rows: [[text("Both phases"), text("in two columns")], [text("Vapour"), text("0.25"), text("yes")], [text("Liquid"), text("0.75"), text("no")]],
+    spans: [{ row: 1, cell: 1, columns: 2, rows: 1 }],
+  },
+  { type: "figure", children: [{ type: "image", url: "missing.png", isFile: true, alt: "A phase diagram", title: null, width: "300px" }], caption: "A phase diagram whose file is missing" },
   equation(String.raw`
 \Psi^\mathrm{res}(\boldsymbol\rho, T) = \sum_{i=1}^{N}\sum_{j=1}^{N}\sum_{k=1}^{N}\rho_i\rho_j\rho_k\,C_{ijk}(T)
 + \int_0^{1}\frac{\partial\Psi}{\partial\lambda}\,\mathrm{d}\lambda + \sum_{i=1}^{N}\rho_i\ln\frac{\rho_i}{\rho_0}

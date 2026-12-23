@@ -1,0 +1,21 @@
+page namespace f "f"
+  = namespace f @2-30
+  > f/Vector
+  > f/go
+page class f/Vector "f::Vector"
+  = struct f::Vector @20
+    : A **vector** of `double`, as in std::vector<double>.
+    | First *part*: / H_{2}O and x^{2}.
+    - One.
+    - Two, see [this](https://example.org/).
+    ## Heading
+    table A | B
+    table 1 | `x`
+    | Last & least.
+page function f/go "f::go"
+  #go go
+    = function f::go() @28
+      : *Small* **commands**, *like* *these*.
+      - One.
+      - Two.
+      see: {Vector -> f/Vector}

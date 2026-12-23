@@ -90,7 +90,7 @@ export const FAULTS = [
     name: "drop a formula",
     noticedBy: "shows every formula of the comments",
     file: "src/core/comments/commands.ts",
-    from: 'return inline({ type: "math", tex: tex.trim() });',
+    from: 'return inline({ type: "math", tex: adaptFormula(tex.trim(), false) });',
     to: 'return inline({ type: "text", text: "" });',
   },
   {
@@ -513,8 +513,8 @@ export const FAULTS = [
     name: "let a build in CI pass with a broken link",
     noticedBy: "finds links of other pages to the API that lack the base",
     file: "src/core/severity.ts",
-    from: 'new Set(["low-contrast",',
-    to: 'new Set(["unresolved-link", "low-contrast",',
+    from: 'new Set(["left-out",',
+    to: 'new Set(["unresolved-link", "left-out",',
   },
   {
     name: "list the problems but never stop",
@@ -864,6 +864,57 @@ export const FAULTS = [
     to: "",
     browser: live("a restart by Astro keeps the good pages"),
   },
+  // ------------------------------------------------------------ commands of Doxygen, and HTML
+  {
+    name: "say nothing about what is left out",
+    noticedBy: "what is left out",
+    file: "src/core/comments/commands.ts",
+    from: 'mistakes.push({ rule: "left-out", message, suggestion, at: start });',
+    to: "void [message, suggestion];",
+  },
+  {
+    name: "leave template arguments out of code in HTML",
+    noticedBy: "code templates",
+    file: "src/core/comments/commands.ts",
+    from: "      pairTags(inner, tokens, []);\n",
+    to: "",
+  },
+  {
+    name: "show two places with the same name on a page",
+    noticedBy: "keeps the first of several on a page, and reports the others",
+    file: "src/core/build/pages.ts",
+    from: "if (ids.has(anchor.id)) repeated.set(anchor, part);",
+    to: "",
+  },
+  {
+    name: "leave a function out of the class that @relates names",
+    noticedBy: "lists functions with the classes that they name",
+    file: "src/core/build/build.ts",
+    from: "entity.friendOf.push(...documents.classesOf(entity));",
+    to: "documents.classesOf(entity);",
+  },
+  {
+    name: "point citations at the wrong entry",
+    noticedBy: "numbers citations by the order of the list",
+    file: "src/core/build/files.ts",
+    from: "number: index + 1,",
+    to: "number: entries.length - index,",
+  },
+  {
+    name: "show a picture without its size",
+    noticedBy: "puts pictures and references into a site",
+    file: "src/load/pictures.ts",
+    from: "size: imageSize(readFileSync(path))",
+    to: "size: null",
+  },
+  {
+    name: "show pictures from outside the project",
+    noticedBy: "never shows what is hidden or outside",
+    file: "src/load/pictures.ts",
+    from: "const candidates = examplePaths({ examples: images }, root, file);",
+    to: 'const candidates = [".", ...images].map((folder) => `${root}/${folder}/${file}`);',
+  },
+
   {
     name: "open all sections again at each save",
     noticedBy: "sections stay as the reader has set them",

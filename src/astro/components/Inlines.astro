@@ -1,6 +1,8 @@
 ---
 /** Running text. Everything is on one line where white space would otherwise change the text. */
 import type { Inline } from "../../core/model.ts";
+import { REFERENCES } from "../../core/build/files.ts";
+import { citationId, measuresOf } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Math from "./Math.astro";
 
@@ -29,6 +31,10 @@ const tailOf = (at: number): string => {
       return <em><Astro.self site={site} inlines={node.children} linked={linked} page={page} /></em>;
     case "strong":
       return <strong><Astro.self site={site} inlines={node.children} linked={linked} page={page} /></strong>;
+    case "subscript":
+      return <sub><Astro.self site={site} inlines={node.children} linked={linked} page={page} /></sub>;
+    case "superscript":
+      return <sup><Astro.self site={site} inlines={node.children} linked={linked} page={page} /></sup>;
     case "strikethrough":
       return <del><Astro.self site={site} inlines={node.children} linked={linked} page={page} /></del>;
     case "code": {
@@ -50,8 +56,15 @@ const tailOf = (at: number): string => {
         : <a href={url}><Astro.self site={site} inlines={node.children} linked page={page} /></a>;
     }
     case "image": {
-      const url = site.written(node.url, page);
-      return url === null ? node.alt : <img src={url} alt={node.alt} title={node.title} loading="lazy" />;
+      if (node.isFile && node.asset === undefined) return <span class="varde-invalid">The picture <code>{node.url}</code> was not found.{node.alt && ` ${node.alt}`}</span>;
+      const url = node.asset === undefined ? site.written(node.url, page) : site.urls.image(node.asset);
+      const { width, height, style } = measuresOf(node);
+      return url === null ? node.alt : <img src={url} alt={node.alt} title={node.title} width={width} height={height} style={style} loading="lazy" />;
+    }
+    case "citation": {
+      if (node.number === null) return <span class="varde-invalid">[{node.key}]</span>;
+      const text = `[${node.number}]`;
+      return linked ? text : <a href={site.urls.page(REFERENCES, citationId(node.key))} class="varde-citation">{text}</a>;
     }
     case "anchor":
       return page === null && <span id={node.id} class="varde-anchor"></span>;

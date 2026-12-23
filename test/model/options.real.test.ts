@@ -52,3 +52,9 @@ it("documents what is in a namespace that only another header opens", () => {
   expect(model.problems).toEqual([]);
   expect(modelOf(source, { namespaces: ["h"] }).problems.map(({ message }) => message)).toEqual(["There is no namespace h in the headers"]);
 });
+
+it("keeps the place of the page with the references free", () => {
+  const pathsOf = (options: Partial<VardeOptions>): string[] => Object.keys(modelOf("namespace references { int x; }", { namespaces: ["references"], ...options }).pages);
+  expect(pathsOf({})).toContain("references");
+  expect(pathsOf({ comments: { bibliography: "a.bib" } })).toContain("references-namespace");
+});

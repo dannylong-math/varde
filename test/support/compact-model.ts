@@ -133,8 +133,14 @@ function writeBlocks(blocks: Block[]): string[] {
         return [`${"#".repeat(block.level)} ${writeInlines(block.children)}`];
       case "list":
         return block.items.map((item) => `- ${writeBlocks(item).map((line) => line.replace(/^\| /, "")).join(" / ")}`);
+      case "figure":
+        return [`figure ${writeInlines(block.children)}${block.caption === null ? "" : ` ${block.caption}`}`];
       case "table":
-        return [block.header, ...block.rows].map((row) => `table ${row.map(writeInlines).join(" | ")}`);
+        return [
+          ...(block.caption ? [`caption ${writeInlines(block.caption)}`] : []),
+          ...[block.header, ...block.rows].map((row) => `table ${row.map(writeInlines).join(" | ")}`),
+          ...(block.spans ?? []).map(({ row, cell, columns, rows }) => `span ${row},${cell}: ${columns}x${rows}`),
+        ];
       case "math":
         return [`$$${block.tex}$$`];
       case "code":
@@ -178,7 +184,13 @@ function writeInlines(nodes: Inline[]): string {
       case "link":
         return `[${writeInlines(node.children)}](${node.url})`;
       case "image":
-        return `![${node.alt}](${node.url})`;
+        return `![${node.alt}](${node.asset ?? node.url}${node.size ? ` ${node.size.join("x")}` : ""}${node.width ? ` at ${node.width}` : ""})`;
+      case "subscript":
+        return `_{${writeInlines(node.children)}}`;
+      case "superscript":
+        return `^{${writeInlines(node.children)}}`;
+      case "citation":
+        return `[${node.number ?? "?"}: ${node.key}]`;
       case "anchor":
         return `(anchor ${node.id})`;
       case "break":

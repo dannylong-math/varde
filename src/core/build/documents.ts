@@ -18,7 +18,7 @@ import type { Position } from "../comments/scan.ts";
 import { isAllowedAddress } from "../addresses.ts";
 import type { SourceRange } from "../raw.ts";
 import type { Part } from "./attach.ts";
-import { type Entity, isCallable, isMeasured, type Names, squeeze, textOf } from "./entities.ts";
+import { type Entity, isCallable, isClass, isMeasured, type Names, squeeze, textOf } from "./entities.ts";
 import type { Lookup, Place } from "./lookup.ts";
 import { byName, describeMiss, suggestName } from "./misses.ts";
 import { isLineOf, type SourceText } from "./source.ts";
@@ -106,6 +106,19 @@ export class Documents {
       const around = scope && (entities.get(scope.id) as Entity);
       return { entity: null, place: { scopes: lookup.scopesOf(around), fallback: around ? [] : namespaces, params: new Set() } };
     });
+  }
+
+  /** Ids of the classes that `@relates` names. */
+  classesOf(entity: Entity): string[] {
+    return entity.parts.flatMap(({ entry: { relates, range: { file } } }) => relates.flatMap(({ name, ...position }) => {
+      const found = this.#context.lookup.find(name, this.#placeOf(entity));
+      const target = found.kind === "symbols" ? found.entities.find(({ main }) => isClass(main.kind)) : undefined;
+      if (!target) this.#problem("unresolved-link", `There is no class ${name} that this can belong to`, "Write the full name of a class in the documented headers", file, position);
+      else if (entity.main.kind !== "function" && target !== entity.scope) {
+        this.#problem("malformed-command", `@relates does nothing here, because ${entity.main.qualifiedName} is no function outside of classes`, "Remove it", file, position);
+      } else return [target.id];
+      return [];
+    }));
   }
 
   #placeOf(entity: Entity): Place {
@@ -247,7 +260,7 @@ export class Documents {
         case "symbol":
           return [this.#explicit(node.ref, node.children, range, subject)];
         case "image":
-          this.#checkAddress(node.url, range, subject);
+          if (!node.isFile) this.#checkAddress(node.url, range, subject);
           return [node];
         case "link": {
           // The parser has done those without a title.
@@ -259,7 +272,7 @@ export class Documents {
         case "anchor":
           return this.#context.repeated.has(node) ? [] : [node];
         case "text":
-          return inLink ? [node] : linkText(node.text, guess);
+          return inLink || node.isPlain ? [node] : linkText(node.text, guess);
         default:
           return [node];
       }

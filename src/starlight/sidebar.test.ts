@@ -43,6 +43,10 @@ describe("the sidebar", () => {
     ]);
   });
 
+  it("ends with the references, if there are any", () => {
+    expect(show(apiSidebar({ ...model, references: [{ key: "a", number: 1, text: [] }] })).at(-1)).toBe("  References > references");
+  });
+
   it("lets the arguments of a specialisation go to a new line, but not a lone >", () => {
     const special = { ...build([classPage("lib::Tree")], [], [cls("lib::Tree")]) };
     const page = special.pages["lib/Tree"];

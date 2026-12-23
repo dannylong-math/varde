@@ -1,0 +1,24 @@
+---
+/** The page with the works that `@cite` names, without its title. */
+import "virtual:varde/theme";
+import "./varde.css";
+import { citationId } from "../outline.ts";
+import type { Site } from "../site.ts";
+import Inlines from "./Inlines.astro";
+
+interface Props {
+  site: Site;
+}
+const { site } = Astro.props;
+---
+
+<div class="varde not-content" data-kind="references">
+  <ol class="varde-references varde-text">
+    {(site.model.references ?? []).map(({ key, number, text }) => (
+      <li id={citationId(key)} value={number}><Inlines site={site} inlines={text} /></li>
+    ))}
+  </ol>
+</div>
+<script>
+  import "../client.ts";
+</script>

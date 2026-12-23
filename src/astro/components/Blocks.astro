@@ -1,7 +1,7 @@
 ---
 /** A description: paragraphs, lists, formulas, notes and so on. */
 import type { Block, NoteKind } from "../../core/model.ts";
-import { settleHeadings } from "../outline.ts";
+import { describePicture, rowsOf, settleHeadings } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Code from "./Code.astro";
 import Inlines from "./Inlines.astro";
@@ -47,21 +47,37 @@ const isSerious = (kind: NoteKind) => ["warning", "attention", "deprecated"].inc
         </List>
       );
     }
-    case "table":
+    case "figure": {
+      const inlines = block.children.map((node) => (node.type === "image" ? describePicture(node, block.caption) : node));
+      return (
+        <figure>
+          <Inlines site={site} inlines={inlines} />
+          {block.caption !== null && <figcaption>{block.caption}</figcaption>}
+        </figure>
+      );
+    }
+    case "table": {
+      const [header = [], ...rows] = rowsOf(block);
+      // In a `thead` of its own, no cell could go on in the rows below.
+      const isApart = header.every((cell) => cell.rows === undefined);
+      const headerRow = header.length > 0 && (
+        <tr>{header.map((cell) => <Fragment><th scope="col" colspan={cell.columns} rowspan={cell.rows} data-align={cell.align}><Inlines site={site} inlines={cell.content} /></th>{" "}</Fragment>)}</tr>
+      );
       return (
         <div class="varde-scroll" data-label="Table">
           <table class="varde-text-table">
-            <thead>
-              <tr>{block.header.map((cell, at) => <Fragment><th scope="col" data-align={block.align[at]}><Inlines site={site} inlines={cell} /></th>{" "}</Fragment>)}</tr>
-            </thead>
+            {block.caption && <caption><Inlines site={site} inlines={block.caption} /></caption>}
+            {isApart && headerRow && <thead>{headerRow}</thead>}
             <tbody>
-              {block.rows.map((row) => (
-                <tr>{row.map((cell, at) => <Fragment><td data-align={block.align[at]}><Inlines site={site} inlines={cell} /></td>{" "}</Fragment>)}</tr>
+              {!isApart && headerRow}
+              {rows.map((row) => (
+                <tr>{row.map((cell) => <Fragment><td colspan={cell.columns} rowspan={cell.rows} data-align={cell.align}><Inlines site={site} inlines={cell.content} /></td>{" "}</Fragment>)}</tr>
               ))}
             </tbody>
           </table>
         </div>
       );
+    }
     case "math":
       return <Math site={site} tex={block.tex} display />;
     case "code":

@@ -35,7 +35,7 @@
     line-height: var(--varde-leading);
   }
 
-  .varde :where(p, ul, ol, pre, h2, h3, h4, h5, h6, blockquote, table, hr) {
+  .varde :where(p, ul, ol, pre, h2, h3, h4, h5, h6, blockquote, table, figure, hr) {
     margin: 0;
   }
 
@@ -291,6 +291,34 @@
   .varde-text img {
     max-width: 100%;
     height: auto;
+  }
+
+  /* Diagrams are mostly dark lines on nothing, which nobody would see on a dark page. */
+  .varde-text img {
+    background: var(--varde-picture-background);
+  }
+
+  .varde-text :where(figcaption, caption) {
+    color: var(--varde-color-muted);
+    font-size: 0.95em;
+    text-align: start;
+  }
+
+  .varde-text figcaption {
+    margin-block-start: 0.4rem;
+  }
+
+  .varde-text caption {
+    padding-block-end: 0.4rem;
+  }
+
+  .varde-text :where(sub, sup) {
+    line-height: 0;
+  }
+
+  .varde-references li {
+    overflow-wrap: anywhere;
+    scroll-margin-block-start: var(--sl-nav-height, 0px);
   }
 
   .varde-text blockquote {
