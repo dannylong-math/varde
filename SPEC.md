@@ -397,6 +397,15 @@ A trial version of this grammar accepted all 25 different units in Fugacity's co
 
 **Where everything else goes:** each symbol has one place. Members of a class are on its page, and nested classes have pages of their own. A variable, type alias, enum or macro is a section on the page of its family, or else of its first topic, or else of its namespace. Macros without a topic, and whatever else is in no documented namespace, are on a page called "Global scope". Enumerators are in the section of their enum.
 
+**Closing parts of a page:** when a page has several parts with a heading, such as "Classes" and "Functions" on a topic, a reader can close each of them. The boxes of functions and single members can't be closed.
+
+- All parts are open at first, but for protected and private members.
+- "Collapse all" at the top leaves only the headings, which on a phone makes a short list of a long page. The button then says "Expand all".
+- A link to a heading or to anything below it opens the part that it leads to: from the contents list, the search, another page, the address or with Back.
+- The headings stay headings for screen readers, the contents list and the search. A print shows everything.
+- Without JavaScript there is no button, but each part can still be closed.
+- In the live preview, parts stay open or closed when a save loads the page again. Elsewhere, a page starts anew each time.
+
 ### 7.6 Comment syntax
 
 Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands may start with `@` or `\`.
@@ -587,6 +596,7 @@ Playwright runs the demo site and a Fugacity build at phone, laptop and wide siz
 - No sideways scrolling, no console errors, no failed requests.
 - Searching `calc_pressure`, `PengRobinson` and `calc_pressure_dT` puts the right page first.
 - Accessibility checks with axe, plus keyboard navigation.
+- Parts of a page can be closed and opened, with a finger, the keyboard and without JavaScript, and links into closed parts open them.
 - Screenshots compared with approved ones.
 - Editing a header updates the open page within 2 seconds. A computer that needs more than one second to read Fugacity gets twice that time.
 
@@ -751,6 +761,7 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 7.4 | Who gets the plain address when two names clash, and topics below `/api/topics/` |
 | 7.5 | One place for each variable, alias, enum and macro; the page "Global scope"; "Operators and friends"; include lines on function pages |
 | 7.5 | **Not everything is always listed.** Above 300 entries, the sidebar leaves out functions, constants and macros, and then everything but topics and namespaces. Above 500, the first page lists only those two |
+| 7.5 | At your wish, the parts of a page can be closed, one by one or all at once. A closed part leaves less room below it, also where only private members are closed |
 | 7.6 | An opening comment is about the file also without `@file` |
 | 7.6 | All comments of a symbol that is declared more than once count; `@internal` can hide a symbol; `$…$` is not a formula in a comment |
 | 7.6 | Macros that say nothing to a reader are left out of signatures, and a default value that only another declaration has is shown |
