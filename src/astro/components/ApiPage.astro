@@ -6,7 +6,7 @@
 import "virtual:varde/theme";
 import "./varde.css";
 import type { Page } from "../../core/model.ts";
-import { arrange, commonScope, constrainedBy, derivedFrom, documentedRequirements, indexOf, operatorsAndFriends, outline, pageInclude, partId, specializationsOf } from "../outline.ts";
+import { arrange, commonScope, constrainedBy, derivedFrom, documentedRequirements, indexOf, isIndex, operatorsAndFriends, outline, pageInclude, partId, specializationsOf } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Blocks from "./Blocks.astro";
 import CollapseAll from "./CollapseAll.astro";
@@ -38,7 +38,7 @@ const place = docs ? site.at(docs.range) : site;
 const { first } = docs ? arrange(docs) : { first: [] };
 const rest = docs && { ...docs, brief: [], body: docs.body.filter((block) => !first.some((note) => note === block)) };
 // A class lists its nested classes with its members, and its specialisations at the end.
-const index = page.kind === "topic" || page.kind === "namespace" ? indexOf(model, page) : [];
+const index = isIndex(page) ? indexOf(model, page) : [];
 const scope = commonScope(model, index.flatMap(({ items }) => items));
 const relations = [
   { id: partId("constrained-by"), title: "Used by", list: page.kind === "concept" && symbol ? constrainedBy(model, symbol.id) : [] },

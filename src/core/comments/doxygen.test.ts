@@ -179,7 +179,7 @@ describe("small commands", () => {
     ["@b", "@b a.", [p({ type: "strong", children: [t("a")] }, ".")]],
     ["@li and @arg", "x\n@li a\n  b\n@arg c", [p("x"), { type: "list", ordered: false, start: 1, items: [[p("a b")], [p("c")]] }]],
     ["@li in a line", "x @li a", [p("x"), { type: "list", ordered: false, start: 1, items: [[p("a")]] }]],
-    ["@sa", "x\n@sa f", [p("x"), note("see", null, p({ type: "symbol", ref: { query: "f", target: null, status: "pending" }, children: [t("f")] }))]],
+    ["@sa", "x\n@sa f", [p("x"), note("see", null, p({ type: "symbol", ref: { query: "f", target: null, status: "pending", isPlain: true }, children: [t("f")] }))]],
     ["@author and others", "x\n@author A B\n@date 2020", [p("x"), note("par", "Author", p("A B")), note("par", "Date", p("2020"))]],
     ["@cite", "see @cite a:b-1_2. Or \\cite c, d", [p("see ", { type: "citation", key: "a:b-1_2", number: null }, ". Or ", { type: "citation", key: "c", number: null }, ", d")]],
   ])("%s", (_, source, expected) => {

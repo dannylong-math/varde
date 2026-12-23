@@ -269,6 +269,8 @@ export class MarkdownReader {
         return one(/^<\/?[a-zA-Z]/.test(html) ? { type: "text", text: html } : { type: "html", html });
       }
       case "link":
+        // `<std::string>` is no address.
+        if (/^[\w.+-]+::/.test(node.url) && context.markdown[spanOf(node).start] === "<") return one({ type: "text", text: `<${node.url}>` });
         return link(node.url, node.title, node.children);
       case "linkReference": {
         const { url, title } = definition(node.identifier);

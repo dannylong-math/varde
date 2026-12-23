@@ -2,19 +2,19 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { ResolvedOptions } from "../core/options.ts";
-import type { RawDecl, RawDiagnostic, RawFile, RawProgram } from "../core/raw.ts";
-import { compileArguments, findDeadLinks, findFiles } from "./compile.ts";
+import type { RawDecl, RawDiagnostic, RawFile, RawProgram, RawUsing } from "../core/raw.ts";
+import { compileArguments, findDeadLinks, findFiles, patternPlaces } from "./compile.ts";
 import type { Diagnostic } from "./ffi.ts";
 import type { Span } from "./lexer.ts";
 import { openClang } from "./locate.ts";
 import type { Clang } from "./locate.ts";
 import { HeaderFacts } from "./references.ts";
 import { Source } from "./source.ts";
-import { readUnit } from "./unit.ts";
+import { LAST, readUnit } from "./unit.ts";
 import type { Inclusion, UnitResult } from "./unit.ts";
 
 /** The options that matter for reading. */
-export type ReadOptions = Pick<ResolvedOptions, "headers" | "docs" | "compile"> & Partial<Pick<ResolvedOptions, "libclang">>;
+export type ReadOptions = Pick<ResolvedOptions, "headers" | "docs" | "compile"> & Partial<Pick<ResolvedOptions, "exclude" | "libclang">>;
 
 interface Header {
   /** Absolute. */
@@ -46,6 +46,7 @@ export function readProgram(
   clang: Clang = openClang({ libclang: options.libclang && resolve(root, options.libclang) }),
 ): RawProgram {
   const problems: RawDiagnostic[] = [];
+  const { exclude = [] } = options;
   const load = (path: string): Header => {
     const bytes = readFileSync(path);
     const text = bytes.toString("utf8");
@@ -59,15 +60,21 @@ export function readProgram(
       problems.push(problem("error", `No files match ${pattern}`, null, `Correct \`${name}\`: patterns are relative to ${root}`));
     }
   }
-  for (const path of findDeadLinks([...options.headers, ...options.docs], root)) {
+  const all = exclude.length > 0 ? findFiles([...options.headers, ...options.docs], root) : [];
+  for (const pattern of exclude) {
+    if (all.some(patternPlaces([pattern], root).matches)) continue;
+    problems.push(problem("warning", `No file of \`headers\` or \`docs\` matches ${pattern}`, null, `Correct \`exclude\`: patterns are relative to ${root}`));
+  }
+  const { matches: isExcluded } = patternPlaces(exclude, root);
+  for (const path of findDeadLinks([...options.headers, ...options.docs], root).filter((link) => !isExcluded(link))) {
     problems.push(problem("warning", "This link leads to a file that does not exist", relative(root, path).replaceAll(sep, "/"), "Repair or remove the link"));
   }
-  const headerPaths = findFiles(options.headers, root);
+  const headerPaths = findFiles(options.headers, root, exclude);
   const headers = headerPaths.map(load);
-  const docs = findFiles(options.docs, root).filter((path) => !headerPaths.includes(path)).map(load);
+  const docs = findFiles(options.docs, root, exclude).filter((path) => !headerPaths.includes(path)).map(load);
 
   const args = compileArguments(options.compile, root, clang.resourceDir);
-  const { decls, unhandled, skipped, noise, diagnostics, includes } = readHeaders(headers, args, root, clang);
+  const { decls, usings, unhandled, skipped, noise, diagnostics, includes } = readHeaders(headers, args, root, clang);
   const order = new Map(headers.map(({ source }, i) => [source.path, i]));
   const files: RawFile[] = [
     ...headers.map(({ path, source }) => ({
@@ -89,6 +96,7 @@ export function readProgram(
     ),
     diagnostics: [...problems, ...diagnostics],
     unhandled,
+    usings: usings.sort((a, b) => (order.get(a.range.file) as number) - (order.get(b.range.file) as number) || a.range.start - b.range.start),
     includes: [...new Set(includes.flatMap((inclusion) => includedPlaces(inclusion, args)))].sort(),
   };
 }
@@ -108,6 +116,7 @@ function readHeaders(headers: readonly Header[], args: readonly string[], root: 
     apart.flatMap((result) => list(result).filter((item) => file(item) === result.header.source.path));
   const reading: Reading = {
     decls: own((result) => result.decls, (decl) => decl.range.file),
+    usings: own((result) => result.usings, (using) => using.range.file),
     unhandled: own((result) => result.unhandled, (kind) => kind.file),
     skipped: new Map(apart.flatMap(({ header, skipped }) => [...skipped].filter(([path]) => path === header.source.path))),
     noise: new Map(apart.flatMap(({ header, noise }) => [...noise].filter(([path]) => path === header.source.path))),
@@ -137,11 +146,15 @@ function saysTheSame(once: Together, together: Together): boolean {
   return (
     [...after].every((error) => before.has(error)) &&
     errors(inRepeated).every((error) => after.has(error) || clashes.has(error)) &&
-    keysOf(together.decls).every((key) => declared.has(key))
+    keysOf(together.decls).every((key) => declared.has(key)) &&
+    together.usings.every((using) => once.usings.some((other) => isSameUsing(using, other)))
   );
 }
 
 const placeOf = ({ kind, nameRange }: RawDecl): string => `${nameRange.file}:${nameRange.start} ${kind}`;
+
+const isSameUsing = (one: RawUsing, other: RawUsing): boolean =>
+  one.range.file === other.range.file && one.range.start === other.range.start && one.name === other.name;
 
 /** The place of each declaration, with its id if that is the same however often the header is read. */
 function keysOf(decls: readonly RawDecl[]): string[] {
@@ -161,11 +174,13 @@ function readTogether(
   headers: readonly Header[],
   args: readonly string[],
   root: string,
-  { library }: Clang,
+  clang: Clang,
+  hasBodies = false,
 ): Together {
+  const { library } = clang;
   const main = join(root, "varde-main.cpp");
   const unsaved: Record<string, string> = {
-    [main]: included.map(({ path }) => `#include ${JSON.stringify(path)}\n`).join(""),
+    [main]: included.map(({ path }) => `#include ${JSON.stringify(path)}\n`).join("") + (hasBodies ? "" : `extern int ${LAST};\n`),
     // The same text that the offsets are converted with, even if the file changes in the meantime.
     ...Object.fromEntries(headers.map(({ path, source }) => [path, source.text])),
   };
@@ -181,17 +196,21 @@ function readTogether(
     }
     return found;
   };
-  return library.parse({ file: main, args, unsaved, skipFunctionBodies: true }, (unit) => {
-    const found = unit.diagnostics().filter(isProblem);
+  const together = library.parse({ file: main, args, unsaved, skipFunctionBodies: !hasBodies }, (unit) => {
+    // What only a body uses seems to be unused without it.
+    const found = unit.diagnostics().filter(isProblem).filter(({ option }) => hasBodies || !/^-W(unused|unneeded)/.test(option));
     const convert = (diagnostics: readonly Problem[]): RawDiagnostic[] =>
       unique(diagnostics.map((diagnostic) => convertDiagnostic(diagnostic, header, main)));
-    return {
-      ...readUnit(unit, { library, args, main, unsaved, header, included: included.map(({ path }) => header(path) as HeaderFacts) }),
+    const result = readUnit(unit, { library, args, main, unsaved, header, hasBodies, included: included.map(({ path }) => header(path) as HeaderFacts) });
+    return result && {
+      ...result,
       diagnostics: convert(found),
       clashes: convert(found.filter(({ location, notes }) =>
         notes.some((note) => note.location.file === location.file && note.location.offset === location.offset))),
     };
   });
+  // Reading without the bodies of functions takes less time, but it is not always enough.
+  return together ?? readTogether(included, headers, args, root, clang, true);
 }
 
 type Problem = Diagnostic & Pick<RawDiagnostic, "severity">;

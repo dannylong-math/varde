@@ -43,7 +43,7 @@ export const IGNORED: Readonly<Record<string, string>> = {
   TemplateTemplateParameter: "Part of the template that it belongs to",
   ParmDecl: "Part of a function type, such as the one in `A<int(int)>`",
   CXXAccessSpecifier: "Recorded as the access of the members after it",
-  // In a class it can make a member public, so there it is reported, unless it is private.
+  // In a class, it becomes a `RawUsing`.
   UsingDeclaration: "Gives another name to something that is declared elsewhere",
   UsingDirective: "Declares nothing; it only changes how names are looked up",
   NamespaceAlias: "Gives another name to a namespace that is declared elsewhere",

@@ -15,8 +15,10 @@ export interface SymbolRef {
   /** Id of the only visible match, or of the first overload. Null for a group or an anchor, which `@ref` can name too. */
   target: string | null;
   status: "resolved" | "unresolved" | "ambiguous" | "pending";
-  /** Set exactly when it is resolved. For the name of several overloads, the section that they share. */
+  /** Set exactly when it is resolved. `page` is `""` for the overview, on which `Model.mainPage` stands. For the name of several overloads, the section that they share. */
   place?: { page: string; anchor: string | null };
+  /** Only before it is looked up: a name in the text of `@see`, which means a symbol rather than a group or an anchor. */
+  isPlain?: true;
 }
 
 export type Inline =
@@ -34,7 +36,8 @@ export type Inline =
   | Image
   /** `@cite`. `number` is that of the entry in `Model.references`; null if there is none. */
   | { type: "citation"; key: string; number: number | null }
-  | { type: "anchor"; id: string }
+  /** `title` is that of the heading in which it stands first, as plain text. */
+  | { type: "anchor"; id: string; title?: string }
   | { type: "break" }
   /** HTML that is not understood, such as its comments, shown as text. */
   | { type: "html"; html: string }
@@ -171,6 +174,24 @@ export interface Symbol {
   /** Ids of the visible classes that have a function as their friend, in any of its declarations. Absent for none. */
   friendOf?: string[];
   isAnonymous: boolean;
+  /** Using declarations of a class. Absent for none. */
+  usings?: Using[];
+}
+
+/** A using declaration in a class, such as `using Base::go;`. */
+export interface Using {
+  /** That of the member. For constructors, that of the base class or of an alias for it. */
+  name: string;
+  access: Access;
+  /** Whether it means the constructors of a base class. */
+  isConstructor: boolean;
+  signature: Token[];
+  /** Ids of the members that it names, or of the class with the constructors. Only visible ones, so there may be none. */
+  targets: string[];
+  docs: Documentation | null;
+  /** Id of the `@name` section that contains it. */
+  section: string | null;
+  location: SourceRange;
 }
 
 /** A `@defgroup`. */
@@ -196,7 +217,8 @@ export interface NamedSection {
 
 // ---------------------------------------------------------------- pages
 
-export type PageKind = "class" | "concept" | "family" | "function" | "topic" | "namespace";
+/** `text` is one from a comment with `@page`. */
+export type PageKind = "class" | "concept" | "family" | "function" | "topic" | "namespace" | "text";
 
 /**
  * One bounded box on a page: a function name with all its overloads, an enum with its enumerators, or one other
@@ -218,7 +240,7 @@ export interface Page {
   path: string;
   /** Full C++ name, or the family's or topic's title. */
   title: string;
-  /** Symbol that the page is about; null for families, topics and the page of the global scope. */
+  /** Symbol that the page is about; null for families, topics, pages from comments and the page of the global scope. */
   symbol: string | null;
   group: string | null;
   namedSection: string | null;
@@ -296,6 +318,8 @@ export interface Model {
   groups: Record<string, Group>;
   namedSections: Record<string, NamedSection>;
   pages: Record<string, Page>;
+  /** From `@mainpage`, for the overview, which is no page of the model. Missing if there is none. `title` can be empty. */
+  mainPage?: { title: string; docs: Documentation | null };
   placements: Record<string, Placement>;
   suppressed: Suppressed[];
   /**

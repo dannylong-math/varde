@@ -164,6 +164,100 @@ describe("ids", () => {
     expect(text("last")).toEqual(["int last;", true]);
   });
 
+  it("gives a body to the function that it belongs to, and to no other out of the same macro", () => {
+    const code = [
+      "#define F_CASE(n) struct n##_case { n##_case(); void run(); }; void n##_case::run()",
+      "F_CASE(a) { int x = 0; }",
+      "#define F_HELP(n) void n##_help(); void n()",
+      "F_HELP(b) { }",
+      "#define F_CLASS(n) struct n { n(); void go() {",
+      "F_CLASS(C) if (1) { } } int k; };",
+      "#define F_BEGIN(n) inline void n() {",
+      "#define F_TEST(n) void n()",
+      "#define F_END }",
+      "F_BEGIN(d) if (1) { } F_END",
+      "F_TEST(e) { F_END",
+      "int last;",
+    ];
+    const read = (lines: readonly string[]): (string | boolean)[][] => {
+      const text = lines.join("\n");
+      const { decls, diagnostics } = readText(text);
+      expect(diagnostics).toEqual([]);
+      return decls.filter(({ kind }) => kind !== "macro").map(({ qualifiedName, range, isDefinition }) => [qualifiedName, text.slice(range.start, range.end), isDefinition]);
+    };
+    const first = [
+      ["a_case", "F_CASE(a)", true],
+      ["a_case::a_case", "F_CASE(a)", false],
+      // Declared and defined at one place, where the declaration counts.
+      ["a_case::run", "F_CASE(a)", false],
+      ["b_help", "F_HELP(b)", false],
+      ["b", "F_HELP(b) { }", true],
+    ];
+    expect(read(code.slice(0, 4))).toEqual(first);
+    // The others can only be read with the bodies.
+    expect(read(code)).toEqual([
+      ...first,
+      ["C", "F_CLASS(C) if (1) { } } int k; };", true],
+      ["C::C", "F_CLASS(C)", false],
+      ["C::go", "F_CLASS(C) if (1) { } }", true],
+      ["C::k", "int k;", true],
+      ["d", "F_BEGIN(d) if (1) { } F_END", true],
+      ["e", "F_TEST(e) { F_END", true],
+      ["last", "int last;", true],
+    ]);
+    // The initialisers of members are not part of the signature.
+    const [constructor] = named(readText("#define F_NEW(n) n()\nstruct A { int i; F_NEW(A) : i{1} { } };"), "A::A");
+    expect(constructor?.signature.map(({ text }) => text).join("")).toBe("F_NEW(A)");
+    expect(read([...code.slice(7, 9), ...code.slice(10)])).toEqual([["e", "F_TEST(e) { F_END", true], ["last", "int last;", true]]);
+  });
+
+  it("finds the body after a macro also in a header that is read twice", () => {
+    const code = '#ifndef F_AGAIN\n#define F_AGAIN\n#define F_TEST(n) void n()\n#include "a.hpp"\n#endif\nF_TEST(a) { }\n';
+    const [a] = named(readText(code), "a");
+    expect(a && code.slice(a.range.start, a.range.end)).toBe("F_TEST(a) { }");
+  });
+
+  it("knows which functions have a body in the text of a macro", () => {
+    const { decls, diagnostics } = readText(
+      [
+        "#define F_BODY { return; }",
+        "void a() F_BODY",
+        "#define F_LINES(n) \\\nvoid n() \\\n{ \\\n  return; \\\n}",
+        "F_LINES(lines)",
+        "#define F_TWO(n) inline int n(int) { return 1; } inline long n(long) { return 1; }",
+        "F_TWO(b)",
+        "#define F_IN(n) struct n { static int in() { return 1; } };",
+        "F_IN(c)",
+        "#define F_RULE(n) struct n { n(int); ~n() { }; };",
+        "F_RULE(d)",
+        '#define F_C(n) extern "C" { void n(); }',
+        "F_C(e)",
+        "#define F_NEEDS(n) template <class T> void n(T) requires requires { T(); }",
+        "F_NEEDS(f);",
+        "#define F_SOME requires requires { sizeof(int); }",
+        "template <class T> void g(T) F_SOME;",
+      ].join("\n"),
+    );
+    expect(diagnostics).toEqual([]);
+    const functions = decls.filter(({ kind }) => ["function", "method", "constructor", "destructor"].includes(kind));
+    expect(functions.map(({ name, isDefinition }) => [name, isDefinition])).toEqual([
+      ["a", true], ["lines", true], ["b", true], ["b", true], ["in", true], ["d", false], ["~d", true], ["e", false], ["f", false], ["g", false],
+    ]);
+  });
+
+  it("reports a missing bracket in a body, although Clang skips those", () => {
+    const { decls, diagnostics } = readText("inline void f(bool x) { if (x) { }\nnamespace n { void g(); }\n");
+    expect(diagnostics.map(({ message }) => message)).toContain("expected '}'");
+    expect(decls.map(({ name }) => name)).toEqual(["f"]);
+    // Clang 22 finds the end of this one, and Clang 18 does not.
+    expect(readText("inline void f() { f(; }\nint last;\n").diagnostics.map(({ message }) => message)).toContain("expected expression");
+  });
+
+  it("doesn't say that something is unused that a body uses", () => {
+    const code = "struct A { int get() const { return hidden; } private: int hidden = 0; };\nstatic int one() { return 1; }\ninline int two() { return one(); }\n";
+    expect(readText(code, { arguments: ["-Wall", "-Wunused-member-function"] }).diagnostics).toEqual([]);
+  });
+
   it("doesn't ask Clang for the bodies of functions, except where they matter", () => {
     const { decls, diagnostics } = readText(
       [
@@ -523,10 +617,13 @@ static_assert(x_a<int> == 1 && x_b<int> == 2 && x_b<int*> == 3);
   it("reads each header by itself when two others include one without an include guard", () => {
     const clang = openClang({});
     const parse = vi.spyOn(clang.library, "parse");
-    const files = { "a.hpp": "struct A {};\n", "b.hpp": '#include "a.hpp"\nA b;\n', "c.hpp": '#include "a.hpp"\nA c;\n' };
-    const { decls, diagnostics } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project(files), clang);
+    const files = { "a.hpp": "struct A { int x; };\nstruct D : A { using A::x; };\nstatic auto [y] = A{1};\n", "b.hpp": '#include "a.hpp"\nA b;\n', "c.hpp": '#include "a.hpp"\nA c;\n' };
+    const { decls, usings, unhandled, diagnostics } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project(files), clang);
     expect(diagnostics).toEqual([]);
-    expect(decls.map(({ qualifiedName }) => qualifiedName)).toEqual(["A", "b", "c"]);
+    expect(decls.map(({ qualifiedName }) => qualifiedName)).toEqual(["A", "A::x", "D", "b", "c"]);
+    // From all three, but each once.
+    expect(usings.map(({ name, range: { file } }) => [file, name])).toEqual([["a.hpp", "x"]]);
+    expect(new Set(unhandled.map(({ file }) => file))).toEqual(new Set(["a.hpp"]));
     expect(parse).toHaveBeenCalledTimes(5);
   });
 
@@ -583,12 +680,28 @@ static_assert(x_a<int> == 1 && x_b<int> == 2 && x_b<int*> == 3);
     expect({ names: found.names.sort(), errors: found.errors }).toEqual({ names: names.sort(), errors });
   });
 
-  it("keeps what it does not know of a header that it reads by itself", () => {
-    const { unhandled } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project({
+  it("leaves out what `exclude` names, and reports patterns that name nothing", () => {
+    const root = project({ "a.hpp": "int a;", "b.hpp": "int b;", "c.dox": "" });
+    symlinkSync(joinPath(root, "none.hpp"), joinPath(root, "dead.hpp"));
+    const { files, diagnostics } = readProgram(parseOptions({ headers: ["*.hpp"], docs: ["*.dox"], exclude: ["b.*", "c.dox", "dead.hpp", "x/*"], namespaces: ["::"] }), root);
+    expect(files.map(({ path }) => path)).toEqual(["a.hpp"]);
+    expect(diagnostics.map(({ message }) => message)).toEqual(["No file of `headers` or `docs` matches dead.hpp", "No file of `headers` or `docs` matches x/*"]);
+  });
+
+  it("keeps the using declarations of a header that it reads by itself", () => {
+    const { usings } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project({
       "a.hpp": "struct A { int x; };\n#ifndef SMALL\nstruct B : A { using A::x; };\n#endif\n",
       "b.hpp": '#pragma once\n#define SMALL\n#include "a.hpp"\n',
     }));
-    expect(unhandled).toEqual([{ kind: "UsingDeclaration", file: "a.hpp", line: 3, column: 25 }]);
+    expect(usings).toMatchObject([{ name: "x", targets: ["c:@S@A@FI@x"], range: { file: "a.hpp", line: 3, column: 16 } }]);
+  });
+
+  it("does not leave a header to one that changes the using declarations in it", () => {
+    const { usings } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project({
+      "a.hpp": "struct A { int x; int y; };\nstruct B : A {\nusing A::y;\n#ifndef SMALL\nusing A::x;\n#endif\n};\n",
+      "b.hpp": '#pragma once\n#define SMALL\n#include "a.hpp"\n',
+    }));
+    expect(usings.map(({ name }) => name)).toEqual(["y", "x"]);
   });
 
   it("does not leave a header to one after another that needs it", () => {

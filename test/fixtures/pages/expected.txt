@@ -1,0 +1,7 @@
+namespace f @38-44
+  = namespace @f
+struct f::Box @40-43
+  = struct @Box
+field f::Box::size @42
+  = int @size
+  type int

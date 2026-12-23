@@ -268,6 +268,20 @@ export const causes: Cause[] = [
         ["f::old::c", "exists", null, "variable"],
         ["g::a", "exists", null, "variable"],
       ],
+      "usings": [
+        ["f::A::Base(int)", "exists", null, "method"],
+        ["f::A::go()", "exists", null, "method"],
+        ["f::A::go(int)", "exists", null, "method"],
+        ["f::A::size", "exists", null, "field"],
+        ["f::A::type", "exists", null, "type-alias"],
+        ["f::A::tell()", "exists", null, "method"],
+        ["f::A::inner", "exists", null, "field"],
+        ["f::A::help()", "exists", null, "method"],
+        ["f::A::E", "exists", null, "enum"],
+        ["f::C::Table(int)", "exists", null, "method"],
+        // Doxygen shows no block whose using declarations name nothing that it knows.
+        ["@name Of the other in f::B", "exists", "section", null],
+      ],
       "out-of-class": [
         ["f::count", "exists", null, "variable"],
       ],

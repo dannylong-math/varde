@@ -7,6 +7,7 @@ import { expandAliases } from "./aliases.ts";
 import { isStyle, pairTags } from "./html.ts";
 import { findCode, MarkdownReader } from "./markdown.ts";
 import { countWhere, type DocComment, type Position, positionAt, startsOfLines } from "./scan.ts";
+import { plainText } from "./text.ts";
 import { looksLikeUnit, parseUnit } from "./units.ts";
 
 /** What a part of a comment documents. */
@@ -16,6 +17,8 @@ export type EntryTarget =
   | { kind: "group"; command: "defgroup" | "addtogroup"; id: string; title: string }
   /** `@name`. A `@{` normally follows. */
   | { kind: "name"; title: string }
+  /** `@page`, or `@mainpage` with the id `MAIN_PAGE`. */
+  | { kind: "page"; id: string; title: string }
   /** `name` is null when it means the file that the comment is in. */
   | { kind: "file"; name: string | null }
   | { kind: "namespace"; name: string };
@@ -43,7 +46,9 @@ export interface DocsEntry {
   groups: ({ id: string } & Position)[];
   /** From `@relates`: the classes that this function belongs to. */
   relates: ({ name: string } & Position)[];
-  /** Whether it follows `@{` in the same comment. Doxygen adds such text to the group: SPEC.md section 4.4. */
+  /** From `@subpage`. Missing if there is none. */
+  subpages?: ({ id: string } & Position)[];
+  /** Whether it follows `@{` in the same comment. Doxygen adds such text to the group: SPEC.md section 4.4. Here it does so only if no declaration follows. */
   joinedToGroup: boolean;
   /** Where this part of the comment is. `docs.range` is the whole comment. */
   range: SourceRange;
@@ -102,6 +107,7 @@ interface EntryDraft {
   internal: DocsBuilder | null;
   groups: DocsEntry["groups"];
   relates: DocsEntry["relates"];
+  subpages: NonNullable<DocsEntry["subpages"]>;
   joinedToGroup: boolean;
 }
 
@@ -166,11 +172,11 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
   // -------------------------------------------------------------- entries
 
   function newEntry(start: number, joinedToGroup: boolean): EntryDraft {
-    return { target: { kind: "declaration" }, start, docs: new DocsBuilder(), internal: null, groups: [], relates: [], joinedToGroup };
+    return { target: { kind: "declaration" }, start, docs: new DocsBuilder(), internal: null, groups: [], relates: [], subpages: [], joinedToGroup };
   }
 
   function finishEntry(end: number): void {
-    const { target, internal, groups, relates } = entry;
+    const { target, internal, groups, relates, subpages } = entry;
     const joinedToGroup = entry.joinedToGroup && target.kind === "declaration";
     const { copies } = entry.docs;
     const documentation = entry.docs.finish(comment.range);
@@ -179,10 +185,6 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
 
     const from = positionAt(comment, start);
     const to = positionAt(comment, start + text.slice(start, end).trimEnd().length);
-    if (joinedToGroup) {
-      const message = "Doxygen adds this comment to the group, because no blank line separates it from @{";
-      problems.push(problem("family-first-member", message, "Put a blank line after the line with @{", start));
-    }
     const { unit, rest, suspect } = takeUnit(documentation?.brief ?? []);
     entries.push({
       type: "docs",
@@ -194,6 +196,7 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
       unitProblem: suspect === null ? null : unitProblem(suspect, documentation?.brief, entry.docs.briefStart),
       groups,
       relates,
+      ...(subpages.length > 0 ? { subpages } : {}),
       joinedToGroup,
       range: { file: comment.range.file, start: from.offset, end: to.offset, line: from.line, column: from.column, endLine: to.line },
     });
@@ -271,6 +274,15 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
       builder.sealed = true;
       return token.end;
     }
+    if (section.type === "heading") {
+      const { id, level } = section;
+      const end = endOfLine(token.end, limit);
+      const written = reader.readTitle(markdown(token.end, end));
+      const title: Inline[] = written.length > 0 ? written : [{ type: "text", text: id }];
+      builder.sealed = true;
+      builder.body.push({ type: "heading", level, children: [{ type: "anchor", id, title: plainText(title) }, ...title] });
+      return end;
+    }
     let from = token.end;
     let title: Inline[] | null = null;
     if (section.type === "note" && section.title !== undefined) title = [{ type: "text", text: section.title }];
@@ -344,6 +356,7 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
       const token = tokens[index] as Token;
       if (token.start >= end) break;
       if (token.type !== "item" && token.type !== "bullet") continue;
+      if (token.type === "item" && token.subpage !== undefined) entry.subpages.push({ id: token.subpage, ...positionAt(comment, token.start) });
       // Whether something starts on a new line is in here. The whole result would get longer each time.
       const before = text.slice(from, token.start);
       from = token.end;
@@ -377,7 +390,7 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
     return source.replace(/(?<=^|,)(\s*)((?:operator[-<>=]+|[^\s,()<>]|\([^()]*\)|<[^<>]*>)+?)(?=\.?\s*(?:,|$))/g, (all, space: string, name: string) => {
       if (!isSymbolName(name)) return all;
       const children: Inline[] = [{ type: "text", text: name }];
-      return space + reader.hold({ display: "inline", value: { type: "symbol", ref: pending(name), children } }, name);
+      return space + reader.hold({ display: "inline", value: { type: "symbol", ref: { ...pending(name), isPlain: true }, children } }, name);
     });
   }
 
@@ -519,7 +532,7 @@ function dedent(text: string): string {
   return [first, ...lines.map((line) => line.slice(shared))].join("\n");
 }
 
-function targetOf(structure: Extract<Structure, { type: "group" | "name" | "file" | "namespace" }>): EntryTarget {
+function targetOf(structure: Extract<Structure, { type: "group" | "name" | "page" | "file" | "namespace" }>): EntryTarget {
   switch (structure.type) {
     case "group": {
       const { command, id, title } = structure;
@@ -527,6 +540,8 @@ function targetOf(structure: Extract<Structure, { type: "group" | "name" | "file
     }
     case "name":
       return { kind: "name", title: structure.title };
+    case "page":
+      return { kind: "page", id: structure.id, title: structure.title };
     case "file":
       return { kind: "file", name: structure.name === "" ? null : structure.name };
     case "namespace":

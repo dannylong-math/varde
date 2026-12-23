@@ -33,8 +33,8 @@ const BAD: Record<Exclude<RuleName, "invariant" | "low-contrast" | "missing-sour
   "missing-snippet": [[6, 5, "use.cpp has no region [nothing]"], [7, 5, "There is no example file lost.cpp"]],
   "missing-image": [[6, 5, "There is no picture lost.png"], [7, 5, "notes.txt can't be shown: browsers don't show such files"]],
   "left-out": [[6, 5, "What is between @dot and @enddot is not shown"]],
-  // At the name that is not listed.
-  "unhandled-declaration": [[11, 15, "The inherited member that this using declaration names is not listed in this class"]],
+  // For the whole, and for each of the names.
+  "unhandled-declaration": [6, 7, 12].map((column) => [12, column, "This declaration is not documented, because varde does not know the kind UnexposedDecl"]),
 };
 
 const lint = (header: string, changes: Partial<VardeOptions> = {}) =>

@@ -26,13 +26,13 @@ it("keeps the first of several on a page, and reports the others", () => {
   };
   expect([anchors("f::Box::one"), anchors("f::Box::two"), anchors("f::far")]).toEqual([["example"], ["twice"], ["example"]]);
   expect(problems(model)).toEqual([
-    "malformed-command a.hpp:8 The place example is on the page of this comment already",
-    "malformed-command a.hpp:9 The place twice is on the page of this comment already",
+    "malformed-command a.hpp:8 The name example is already that of another place on the same page, so this one has none",
+    "malformed-command a.hpp:9 The name twice is already that of another place on the same page, so this one has none",
     "unresolved-link a.hpp:12 example means several things",
   ]);
 });
 
 it("does so on the first page too", () => {
   const model = modelOf({ "a.hpp": '/// @file\n/// A. <a name="x"></a>\n\n/// N.\nnamespace f {}', "b.hpp": '/// @file\n/// B. <a name="x"></a>\n\n/// N.\nnamespace f {}' });
-  expect(problems(model)).toEqual(["malformed-command b.hpp:2 The place x is on the page of this comment already"]);
+  expect(problems(model)).toEqual(["malformed-command b.hpp:2 The name x is already that of another place on the same page, so this one has none"]);
 });

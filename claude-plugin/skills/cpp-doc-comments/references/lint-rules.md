@@ -21,7 +21,7 @@
 | `left-out` | Usually nothing: this is not shown to readers, and the warning may stay. If they need it, say it in Markdown, or make a picture of the diagram |
 | `skipped-code` | Nothing in the comments: tell the user which condition the message names. If it is a macro of the project, `compile.defines` in the config may lack it |
 | `clang-error` | Nothing in the comments: the code or the `compile` options are wrong. Tell the user |
-| `unhandled-declaration` | Mentioning the inherited member in the comment of the class, if readers need it. A comment before the using declaration itself is not shown. This warning may stay. An *error* about another kind of declaration is a gap in varde: tell the user |
+| `unhandled-declaration` | Nothing: this kind of declaration is a gap in varde. Tell the user, who can leave the header out with `exclude` |
 | `invariant` | Nothing: this is a mistake in varde. Tell the user |
 
 Don't remove correct information to silence a rule, and don't turn rules off in the config unasked.

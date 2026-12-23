@@ -7,7 +7,7 @@ import ApiPage from "./components/ApiPage.astro";
 import References from "./components/References.astro";
 import { REFERENCES } from "../core/build/files.ts";
 import { loadBacklinks, loadSite, reportRendered } from "./data.ts";
-import { INDEX_TITLE, REFERENCES_TITLE, hasReferences, headings, indexHeadings, isNamed, partId } from "./outline.ts";
+import { REFERENCES_TITLE, hasReferences, headings, indexHeadings, indexTitle, isNamed, partId } from "./outline.ts";
 
 // eslint-disable-next-line astro/no-prerender-export-outside-pages -- the integration injects this route
 export const prerender = true;
@@ -31,7 +31,7 @@ const guides = backlinks.length > 0 ? [{ depth: 2, slug: partId("backlinks"), te
 ---
 
 <Layout
-  title={page?.title ?? (isReferences ? REFERENCES_TITLE : INDEX_TITLE)}
+  title={page?.title ?? (isReferences ? REFERENCES_TITLE : indexTitle(site.model))}
   isName={page !== null && isNamed(page)}
   headings={page ? [...headings(site.model, page), ...guides] : isReferences ? [] : indexHeadings(site.model)}
   indexUrl={site.urls.page("")}

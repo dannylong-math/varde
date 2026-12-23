@@ -21,6 +21,8 @@ export interface PageInput {
   entities: ReadonlyMap<string, Entity>;
   groupsOf: (entity: Entity) => string[];
   groups: ReadonlyMap<string, GroupDraft>;
+  /** Pages from comments, without the main page. */
+  texts: ReadonlyMap<string, GroupDraft>;
   sections: readonly SectionDraft[];
   families: Families;
   /** All comments about something, also those in the body of a concept. */
@@ -35,6 +37,9 @@ export interface PagePlan {
   /** Keys of the pages of groups. */
   groupPages: Map<string, string>;
   sectionPages: Map<string, string>;
+  textPages: Map<string, string>;
+  /** Places that can't have the id that their comment gives them. */
+  repeated: Map<Anchor, Part>;
 }
 
 /** A page before it has a path. */
@@ -48,15 +53,16 @@ interface Draft {
   symbol: Entity | null;
   group: string | null;
   section: string | null;
+  text: string | null;
   /** What has a section on it. */
   members: Entity[];
 }
 
 /** In this order, pages get their paths. */
-const PRECEDENCE: readonly PageKind[] = ["namespace", "class", "concept", "function", "family", "topic"];
+const PRECEDENCE: readonly PageKind[] = ["namespace", "class", "concept", "function", "family", "topic", "text"];
 
 export function planPages(input: PageInput): PagePlan {
-  const { visible, entities, groupsOf, groups, sections, families, partsOf, reserved } = input;
+  const { visible, entities, groupsOf, groups, texts, sections, families, partsOf, reserved } = input;
   const shown = new Set(visible);
   /** The class or namespace with a name around a symbol. */
   const containerOf = (entity: Entity): Entity | null => {
@@ -74,7 +80,7 @@ export function planPages(input: PageInput): PagePlan {
     if (!found) drafts.set(key, (found = { ...make(), members: [] }));
     return found;
   };
-  const none = { symbol: null, group: null, section: null };
+  const none = { symbol: null, group: null, section: null, text: null };
   const ownPage = (entity: Entity, kind: PageKind): Draft =>
     draft(entity.id, () => ({
       ...none, kind, symbol: entity, container: containerOf(entity), name: slugOfName(entity.main.name, entity.main.specializationArgs ?? ""),
@@ -86,6 +92,8 @@ export function planPages(input: PageInput): PagePlan {
     const name = isFamily ? slugOfTitle(id) : `topics/${slugOfTitle(id)}`;
     return draft(`@group ${id}`, () => ({ ...none, kind: isFamily ? "family" : "topic", group: id, container: null, name, title: title || id }));
   };
+  const textPage = (id: string): Draft =>
+    draft(`@page ${id}`, () => ({ ...none, kind: "text", text: id, container: null, name: `pages/${slugOfTitle(id)}`, title: (texts.get(id) as GroupDraft).title || id }));
   const globalPage = (): Draft => draft("@global", () => ({ ...none, kind: "namespace", container: null, name: "global", title: "Global scope" }));
 
   const homeOf = (entity: Entity): Draft => {
@@ -120,9 +128,10 @@ export function planPages(input: PageInput): PagePlan {
     if (home.symbol !== entity) home.members.push(entity);
   }
   for (const id of groups.keys()) groupPage(id);
+  for (const id of texts.keys()) textPage(id);
   // Macros are in no namespace, and say nothing about where a family belongs.
   for (const page of drafts.values()) if (page.kind === "family") page.container = commonScope(page.members.filter(({ main }) => main.kind !== "macro").map(containerOf), containerOf);
-  const isLoose = ({ kind, container }: Draft): boolean => container === null && kind !== "namespace" && kind !== "topic";
+  const isLoose = ({ kind, container }: Draft): boolean => container === null && kind !== "namespace" && kind !== "topic" && kind !== "text";
   if ([...drafts.values()].some(isLoose)) globalPage();
 
   // ------------------------------------------------------------ paths
@@ -152,7 +161,7 @@ export function planPages(input: PageInput): PagePlan {
   const comments = new Map<Draft, Part[]>([...drafts.values()].map((page) => [page, [
     ...[...(page.symbol ? [page.symbol] : []), ...page.members].flatMap((entity) =>
       [entity, ...entity.children.filter(({ main }) => main.kind === "enumerator")]).flatMap(partsOf),
-    ...(groups.get(page.group ?? "")?.parts ?? []),
+    ...((page.text === null ? groups.get(page.group ?? "") : texts.get(page.text))?.parts ?? []),
   ]]));
   for (const { id, part, scope } of sections) {
     const around = shownScope(entities.get(scope?.id ?? "") ?? null);
@@ -189,13 +198,18 @@ export function planPages(input: PageInput): PagePlan {
   for (const [id, { parents }] of groups) {
     for (const parent of parents) list(drafts.get(`@group ${parent.id}`), groupPage(id));
   }
+  for (const [id, { parts, parents }] of texts) {
+    for (const parent of parents) list(drafts.get(`@group ${parent.id}`), textPage(id));
+    for (const { id: child } of parts.flatMap(({ entry }) => entry.subpages ?? [])) if (texts.has(child)) list(textPage(id), textPage(child));
+  }
   for (const page of ordered) {
     const contents = [...(page.symbol ? [page.symbol] : []), ...page.members];
     for (const id of new Set(contents.flatMap(groupsOf))) list(drafts.get(`@group ${id}`), page);
   }
   const pathsOf = (get: (page: Draft) => string | null): Map<string, string> =>
     new Map([...drafts.values()].flatMap((page) => (get(page) === null ? [] : [[get(page) as string, paths.get(page) as string]])));
-  return { pages, placements, groupPages: pathsOf(({ group }) => group), sectionPages: pathsOf(({ section }) => section) };
+  const repeated = new Map([...comments.values()].flatMap((parts) => [...repeatedAnchors(parts)]));
+  return { pages, placements, repeated, groupPages: pathsOf(({ group }) => group), sectionPages: pathsOf(({ section }) => section), textPages: pathsOf(({ text }) => text) };
 }
 
 /** Tells pages with the same name apart. Specialisations with other constraints have the same title. */
@@ -203,7 +217,20 @@ const identityOf = ({ title, symbol }: Draft): string => [title, ...(symbol?.mai
 
 export type Anchor = Extract<Inline, { type: "anchor" }>;
 
-/** The places that some comments name, as with `@anchor`. Sections on the same page must not take their names. */
+/** Those whose id another one on the same page has already, with the comment that they are in. */
+export function repeatedAnchors(parts: readonly Part[]): Map<Anchor, Part> {
+  const ids = new Set<string>();
+  const repeated = new Map<Anchor, Part>();
+  for (const part of new Set(parts)) {
+    for (const anchor of anchorsIn([part])) {
+      if (ids.has(anchor.id)) repeated.set(anchor, part);
+      ids.add(anchor.id);
+    }
+  }
+  return repeated;
+}
+
+/** Those from `@anchor`, `@section` and the like in some comments. */
 export function anchorsIn(parts: readonly Part[]): Anchor[] {
   const found: Anchor[] = [];
   const inline = (node: Inline): void => {

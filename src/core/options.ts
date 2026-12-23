@@ -77,6 +77,14 @@ const units = z.strictObject({
   extraSymbols: z.array(z.string().regex(/^[^\s\d^*·/()⁻⁰¹²³⁴⁵⁶⁷⁸⁹][^\s^*·/()⁻⁰¹²³⁴⁵⁶⁷⁸⁹]*$/, "Expected a single symbol such as bar, without powers, products or fractions")).default([]),
 });
 
+const isPattern = (source: string): boolean => {
+  try {
+    return Boolean(new RegExp(source, "u"));
+  } catch {
+    return false;
+  }
+};
+
 const comments = z.strictObject({
   /**
    * Commands of your own, as with `ALIASES` of Doxygen: `{ license: "@note See the license of \\1." }` is written
@@ -89,6 +97,26 @@ const comments = z.strictObject({
   images: z.array(path).default([]),
   /** The BibTeX file, or files, that `@cite` refers to. Default: none. */
   bibliography: z.union([path, z.array(path)]).default([]),
+  /**
+   * Addresses for ids in `@ref` that another site has, by regular expressions for the whole id. `\\1` stands for the
+   * first group in it, as in `{ "step_(\\w+)": "https://example.org/step_\\1.html" }`. What the project has itself comes
+   * first. Default: none.
+   */
+  externalRefs: z.record(z.string(), z.string().regex(/^(https?:\/\/|\/)/, "Expected an address such as https://example.org/\\1.html"))
+    .superRefine((refs, context) => {
+      for (const [pattern, url] of Object.entries(refs)) {
+        const add = (message: string): void => context.addIssue({ code: "custom", path: [pattern], message });
+        if (!isPattern(pattern)) {
+          add(`Its name ${pattern} is not a regular expression`);
+          continue;
+        }
+        // With an empty alternative it always matches, and the result has a place for each group.
+        const count = (new RegExp(`${pattern}|`, "u").exec("") as RegExpExecArray).length - 1;
+        const missing = [...url.matchAll(/\\(\d)/g)].find(([, index]) => Number(index) > count);
+        if (missing) add(`${url} has ${missing[0]}, but its name ${pattern} has ${count === 1 ? "only one group" : `${count} groups`} in brackets`);
+      }
+    })
+    .default({}),
 });
 
 const math = z.strictObject({
@@ -135,6 +163,11 @@ export const optionsSchema = z.strictObject({
   headers: z.array(path).min(1),
   /** Files with only documentation comments, as glob patterns. Default: none. */
   docs: z.array(path).default([]),
+  /**
+   * Glob patterns for files to leave out of `headers` and `docs`, such as a header that undefines macros for all that
+   * are read after it. Other headers can still include them. Default: none.
+   */
+  exclude: z.array(path).default([]),
   /** Folders in which `@snippet` looks for example files. The project's own folder always counts. Default: none. */
   examples: z.array(path).default([]),
   /**
@@ -157,8 +190,8 @@ export const optionsSchema = z.strictObject({
   include: include.prefault({}),
   families: families.prefault({}),
   units: units.prefault({}),
-  comments: comments.prefault({}),
   math: math.prefault({}),
+  comments: comments.prefault({}),
   lint: lint.prefault({}),
   theme: theme.prefault({}),
   /**

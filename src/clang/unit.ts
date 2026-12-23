@@ -1,6 +1,6 @@
 /** Turns one parsed translation unit into declarations. */
 import { createHash } from "node:crypto";
-import type { Param, RawDecl, SourceRange, SymbolKind, TemplateParam, Token, UnhandledKind } from "../core/raw.ts";
+import type { Param, RawDecl, RawUsing, SourceRange, SymbolKind, TemplateParam, Token, UnhandledKind } from "../core/raw.ts";
 import type { ClangToken, Cursor, Libclang, TranslationUnit, Type } from "./ffi.ts";
 import { HANDLED, IGNORED, IGNORED_STATEMENTS, TEMPLATES, TRANSPARENT } from "./kinds.ts";
 import { lex } from "./lexer.ts";
@@ -8,7 +8,7 @@ import type { Span } from "./lexer.ts";
 import { Probes } from "./probe.ts";
 import { collectReferences, isParameterKind, nameLocation, placeOf, targetOf } from "./references.ts";
 import type { HeaderFacts, Locate, Target } from "./references.ts";
-import { isBoundaryText, isNothingText, isOpeningText, isPragmaText, isSpecifierText, isTemplateText } from "./syntax.ts";
+import { bodiesIn, isBodyText, isBoundaryText, isNothingText, isOpeningText, isPragmaText, isSpecifierText, isTemplateText } from "./syntax.ts";
 import type { Fragment, ParamShape, Range, Shape } from "./syntax.ts";
 
 export interface UnitRequest {
@@ -21,10 +21,16 @@ export interface UnitRequest {
   included: readonly HeaderFacts[];
   /** The configured header with this name, as Clang writes it; null for other files. */
   header: (clangPath: string) => HeaderFacts | null;
+  /** Whether Clang has read the bodies of functions. */
+  hasBodies: boolean;
 }
+
+/** What `main` declares last. */
+export const LAST = "varde_last";
 
 export interface UnitResult {
   decls: RawDecl[];
+  usings: RawUsing[];
   unhandled: UnhandledKind[];
   /** By path. */
   skipped: Map<string, Span[]>;
@@ -56,6 +62,8 @@ interface Entry {
   /** Where the macro is used that it comes from; the same as `index` when there is none. */
   expansion: number;
   isFriend: boolean;
+  /** Whether the same use of a macro declares something more after it. */
+  isFollowed: boolean;
 }
 
 interface Found extends Entry {
@@ -80,8 +88,15 @@ const OWN_HEADER = new Set([...TEMPLATES, "TypeAliasTemplateDecl", "ConceptDecl"
 const DECLARATORS: ReadonlySet<SymbolKind> = new Set([...FUNCTIONS, "variable", "field", "type-alias"]);
 const GUIDE = /^<deduction guide for (.*)>$/;
 
-export function readUnit(unit: TranslationUnit, request: UnitRequest): UnitResult {
+/** Null if this can't be known without the bodies of functions. */
+export function readUnit(unit: TranslationUnit, request: UnitRequest): UnitResult | null {
   return new UnitReader(unit, request).read();
+}
+
+/** A name such as `A<int>::B<T>::` as `A::B::`. */
+function withoutArguments(name: string): string {
+  const shorter = name.replace(/\s*<[^<>]*>/g, "");
+  return shorter === name ? name : withoutArguments(shorter);
 }
 
 class UnitReader {
@@ -91,6 +106,8 @@ class UnitReader {
   readonly #headers: Set<HeaderFacts>;
   readonly #entries = new Map<string, Entry>();
   readonly #unhandled: UnhandledKind[] = [];
+  /** Using declarations in classes, by their place and class. */
+  readonly #usings = new Map<string, Pick<Entry, "cursor" | "facts" | "index" | "expansion">>();
   /** Declarations by the place of their name. Those out of one macro share a place. */
   readonly #places = new Map<string, Found[]>();
   readonly #ids = new Map<Found, { id: string; suffix: string }>();
@@ -116,9 +133,11 @@ class UnitReader {
     this.#headers = new Set(request.included);
   }
 
-  read(): UnitResult {
+  read(): UnitResult | null {
     const unit = this.#unit;
     const top = unit.children(unit.root());
+    // While it skips a body without its `}`, Clang goes on to the end of the last header, and says nothing.
+    if (!this.#request.hasBodies && unit.spelling(top.at(-1) as Cursor) !== LAST) return null;
     const definitions = top.filter((cursor) => unit.kind(cursor) === "macro definition");
     const macros = definitions.filter((cursor) => this.#locateCursor(cursor));
     top.forEach((cursor, order) => {
@@ -142,11 +161,17 @@ class UnitReader {
       const place = placeOf(facts, index);
       this.#places.set(place, [...(this.#places.get(place) ?? []), entry]);
     }
-    this.#parseShapes(found);
+    for (const { cursor } of this.#usings.values()) collectReferences(unit, this.#locate, cursor);
+    found.forEach((entry, i) => {
+      const next = found[i + 1];
+      if (next?.facts === entry.facts && next.expansion === entry.expansion) entry.isFollowed = true;
+    });
+    if (!this.#parseShapes(found)) return null;
     // First, because declarations refer to them.
     const macroDecls = macros.map((cursor) => this.#macro(cursor));
     return {
       decls: [...found.map((entry) => this.#declaration(entry)), ...macroDecls],
+      usings: [...this.#usings.values()].map((using) => this.#using(using)),
       unhandled: this.#unhandled,
       skipped,
       noise,
@@ -186,6 +211,8 @@ class UnitReader {
       isTemplate: lazy(() => isTemplateText(texts())),
       isBoundary: lazy(() => isBoundaryText(texts())),
       isOpening: lazy(() => isOpeningText(texts())),
+      isBody: lazy(() => isBodyText(texts())),
+      bodies: (depth) => bodiesIn(texts(), depth),
       isNothing: lazy(() => !isFunctionLike() && isNothingText(texts())),
       isPragma: lazy(() => isPragmaText(texts())),
       isFunctionLike,
@@ -246,7 +273,8 @@ class UnitReader {
       });
       return (texts.at(-1) ?? "1").split(/(\W)/).filter((text) => text.trim() !== "");
     }
-    const texts = tokens.map(({ text }) => text);
+    // Clang counts a line break before a bracket as part of it.
+    const texts = tokens.map(({ text }) => text.replace(/^(\\\r?\n)+/, ""));
     return texts.slice(this.#isFunctionLike(definition) ? texts.indexOf(")") + 1 : 1);
   }
 
@@ -266,7 +294,7 @@ class UnitReader {
     const expansion = facts.source.index(nameLocation(unit, cursor, "expansion").offset);
     if (kind !== "macro definition" && kind !== "macro expansion" && facts.macros.has(expansion)) facts.boundaries.add(expansion);
     if (kind === "CXXAccessSpecifier") facts.boundaries.add(facts.source.index(unit.extent(cursor).end.offset) - 1);
-    if (kind === "UsingDeclaration" && unit.access(cursor) !== "private" && this.#isInClass(cursor)) this.#addUnhandled(kind, located);
+    if (kind === "UsingDeclaration" && this.#isInClass(cursor)) this.#usings.set(`${placeOf(facts, index)} ${unit.usr(cursor)}`, { cursor, facts, index, expansion });
     if (kind in IGNORED || kind === "macro definition" || unit.isPart(cursor)) return;
     if (TRANSPARENT.has(kind)) {
       this.#visitChildren(cursor, kind === "FriendDecl");
@@ -286,8 +314,13 @@ class UnitReader {
     this.#spots.add(spot);
     // With it, because a header can be included in two namespaces.
     const key = `${spot} ${unit.usr(cursor)}`;
-    if (this.#entries.has(key)) return;
-    this.#entries.set(key, { cursor, kind, facts, index, expansion, isFriend });
+    const known = this.#entries.get(key);
+    if (known) {
+      // A macro can declare a function and then define it, at one place.
+      if (!this.#usedAgain.has(placeOf(facts, expansion))) known.isFollowed = true;
+      return;
+    }
+    this.#entries.set(key, { cursor, kind, facts, index, expansion, isFriend, isFollowed: false });
     if (isContainer || ["class", "struct", "union", "enum"].includes(this.#symbolKind(cursor, kind) ?? "")) {
       this.#visitChildren(cursor, false);
     }
@@ -362,7 +395,11 @@ class UnitReader {
     const template = tokens.text(first) === "extern" ? first + 1 : first;
     // `template class A<int>;` and `using enum E;` have the kind of what they refer to.
     if (tokens.text(template) === "template" && tokens.text(template + 1) !== "<") return null;
-    if (kind === "EnumDecl" && tokens.text(first) === "using") return null;
+    // Out of a macro, only the missing type tells.
+    if (kind === "EnumDecl" && (tokens.text(first) === "using" || unit.type(cursor) === null)) {
+      if (this.#isInClass(cursor)) this.#usings.set(`${placeOf(facts, index)} ${unit.usr(cursor)}`, entry);
+      return null;
+    }
     let symbol = this.#symbolKind(cursor, kind);
     // `friend class ::a::B;` can only name what is declared elsewhere. In templates, Clang looks for that too late.
     if (entry.isFriend && symbol !== null && TAGS.has(symbol) && tokens.text(tokens.find(index) - 1) === "::") return null;
@@ -385,17 +422,41 @@ class UnitReader {
 
   // ---------------------------------------------------------------- parts of declarations
 
-  #parseShapes(found: readonly Found[]): void {
+  /** False if the bodies of functions are needed for that. */
+  #parseShapes(found: readonly Found[]): boolean {
     const probes = new Probes(this.#request.args);
     const parsers = new Map([...this.#headers].map((facts) => [facts, facts.parser()]));
     for (const entry of found) {
       entry.shape = this.#shape(entry, parsers);
       if (!isGenerated(entry)) probes.add(entry.facts, entry.shape, [...entry.shape.fragments, ...this.#hiddenTemplate(entry)], TAGS.has(entry.symbol));
     }
-    const { library, args, main, unsaved } = this.#request;
-    if (!probes.run(library, args, unsaved, main, this.#locate)) return;
+    const { library, args, main, unsaved, hasBodies } = this.#request;
+    if (!hasBodies && found.some((entry) => this.#isOpen(entry))) return false;
+    if (!probes.run(library, args, unsaved, main, this.#locate)) return true;
     const again = new Map([...this.#headers].map((facts) => [facts, facts.parser()]));
     for (const entry of found) entry.shape = this.#shape(entry, again);
+    return true;
+  }
+
+  /** Whether it is a function with a body whose end the file doesn't show: a bracket is missing, or comes out of a macro. */
+  #isOpen(entry: Found): boolean {
+    const { symbol, facts, shape, expansion } = entry;
+    if (!FUNCTIONS.has(symbol)) return false;
+    return facts.tokens.text(shape.range[1] - 1) === "{" || (isGenerated(entry) && facts.macros.get(expansion)?.isOpening() === true);
+  }
+
+  /** Whether it is a function with a body in the text of a macro that it comes out of. */
+  #hasHiddenBody(entry: Found): boolean {
+    const { symbol, facts, expansion } = entry;
+    if (!isGenerated(entry) || !FUNCTIONS.has(symbol)) return false;
+    const around = ({ cursor }: Found): Found | null => {
+      const parent = this.#unit.lexicalParent(cursor);
+      return parent && this.#at(parent);
+    };
+    let depth = 0;
+    for (let scope = around(entry); scope?.facts === facts && scope.expansion === expansion; scope = around(scope)) depth++;
+    const bodies = facts.macros.get(expansion)?.bodies(depth);
+    return bodies === "all" || (bodies === "last" && !entry.isFollowed);
   }
 
   /** libclang shows nothing of a variable template. */
@@ -435,9 +496,8 @@ class UnitReader {
       const macro = tokens.find(entry.expansion);
       const last = Math.max(0, ...extents.map(({ end }) => tokens.find(source.index(end.offset) - 1) + 1));
       // What stands before a namespace is another macro, and not about it.
-      const kind = symbol === "namespace" ? symbol : FUNCTIONS.has(symbol) ? "function" : "other";
-      const isOpened = facts.macros.get(entry.expansion)?.isOpening() ?? false;
-      return parser.generated(kind === "namespace" ? macro : Math.min(start, macro), macro, last, kind, isOpened);
+      const isNamespace = symbol === "namespace";
+      return parser.generated(isNamespace ? macro : Math.min(start, macro), macro, last, isNamespace, FUNCTIONS.has(symbol) && !entry.isFollowed);
     }
     if (symbol === "namespace") return parser.namespace(start, name);
     if (TAGS.has(symbol)) return parser.tag(start, name, symbol === "enum");
@@ -582,6 +642,7 @@ class UnitReader {
         !DEFINABLE.has(entry.kind) ||
         unit.is(cursor, "definition") ||
         shape.hasBody ||
+        this.#hasHiddenBody(entry) ||
         // Clang doesn't count these, but C++ does.
         shape.attributes.some((attribute) => /^= (default|delete)/.test(attribute)),
       signature: this.#emit(facts, shape.signature, own),
@@ -728,6 +789,42 @@ class UnitReader {
     return own ? this.#identity(own).id : this.#idOf(unit.specializedTemplate(declaration) ?? declaration);
   }
 
+  #using({ cursor, facts, index, expansion }: Pick<Entry, "cursor" | "facts" | "index" | "expansion">): RawUsing {
+    const unit = this.#unit;
+    const { tokens, source } = facts;
+    const reference = unit.children(cursor).find((child) => unit.kind(child) === "OverloadedDeclRef");
+    const overloads = reference ? unit.overloads(reference) : [];
+    // Clang gives the members that every class has, such as `operator=`, the place of the class.
+    const placeOfMember = (member: Cursor): string => JSON.stringify(unit.location(member));
+    const members = overloads.filter((member) => placeOfMember(member) !== placeOfMember(unit.semanticParent(member) as Cursor));
+    const common = { parent: this.#idOf(this.#scope(cursor) as Cursor), access: this.#access(cursor) };
+    const isConstructor = overloads.some((member) => (unit.templateKind(member) ?? unit.kind(member)) === "CXXConstructor");
+    const isEnum = unit.kind(cursor) === "EnumDecl";
+    const targets = isConstructor ? [] : [...new Set(members.map((member) => this.#idOf(member)))];
+    const at = tokens.find(expansion);
+    if (index !== expansion || facts.macros.has(index)) {
+      const name = unit.spelling(cursor);
+      return { ...common, name, isConstructor, signature: [text(name)], targets, range: this.#range(facts, [at, at + 1]) };
+    }
+    const { start } = unit.extent(cursor);
+    const first = tokens.find(source.index(start.offset));
+    const endOf = (using: Cursor): number => tokens.find(source.index(unit.extent(using).end.offset) - 1) + 1;
+    /** For Clang, `using T::x...;` ends before the dots. */
+    const withDots = (end: number): number => (tokens.text(end) === "..." ? end + 1 : end);
+    const last = withDots(endOf(cursor));
+    // In `using A::a, A::b;`, both start at `using`.
+    const before = [...this.#usings.values()].filter((other) => other.facts === facts && other.index < index && unit.extent(other.cursor).start.offset === start.offset);
+    const from = Math.max(first + 1, ...before.map((other) => withDots(endOf(other.cursor)) + 1));
+    const name = facts.parser().join([at, endOf(cursor)]);
+    // Clang can't tell in a template, but C++ takes `A::A` for the constructors of whatever `A` is.
+    const isTwice = !isEnum && reference === undefined && withoutArguments(facts.parser().join([from, at])).endsWith(`${name}::`);
+    return {
+      ...common, name, isConstructor: isConstructor || isTwice, targets,
+      signature: [text("using "), ...this.#emit(facts, list([from, last]))].reduce((all: Token[], token) => (append(all, token), all), []),
+      range: this.#range(facts, [before.length > 0 ? from : first, last + 1]),
+    };
+  }
+
   #macro(cursor: Cursor): RawDecl {
     const unit = this.#unit;
     const { facts, index } = this.#locateCursor(cursor) as { facts: HeaderFacts; index: number };
@@ -739,7 +836,7 @@ class UnitReader {
     this.#macroCounts.set(usr, count);
     const id = count === 1 ? usr : `${usr}~${count}`;
     this.#macroIds.set(placeOf(facts, index), id);
-    const tokens = (this.#definitionTokens(cursor) ?? [])
+    const tokens = (this.#definitionTokens(cursor) as readonly ClangToken[])
       .filter(({ kind }) => kind !== "comment");
     const hash = source.text.lastIndexOf("#", index);
     const signature: Token[] = [text("#define "), { kind: "symbol", text: name, target: id }];

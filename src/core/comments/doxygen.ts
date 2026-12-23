@@ -11,11 +11,11 @@ export const UNSUPPORTED: ReadonlySet<string> = new Set([
   "hidecollaborationgraph", "hidedirectorygraph", "hideenumvalues", "hidegroupgraph", "hideincludedbygraph", "hideincludegraph", "hideinheritancegraph",
   "hideinitializer", "hideinlinesource", "hiderefby", "hiderefs", "htmlinclude", "idlexcept", "if", "ifnot", "iline",
   "implements", "important", "include", "includedoc", "includedbygraph", "includegraph", "includelineno", "inheritancegraph", "interface", "latexinclude",
-  "line", "lineinfo", "link", "mainpage", "maninclude", "memberof", "module",
-  "nosubgrouping", "noop", "overload", "package", "page", "paragraph", "parblock", "private", "privatesection", "property", "protected",
+  "line", "lineinfo", "link", "maninclude", "memberof", "module",
+  "nosubgrouping", "noop", "overload", "package", "parblock", "private", "privatesection", "property", "protected",
   "protectedsection", "protocol", "public", "publicsection", "pure", "qualifier", "raisewarning", "refitem", "rtfinclude",
-  "secreflist", "section", "showdate", "showenumvalues", "showinitializer", "showinlinesource", "showrefby", "showrefs", "skip", "skipline",
-  "snippetdoc", "snippetlineno", "static", "struct", "subpage", "subparagraph", "subsection", "subsubparagraph", "subsubsection", "tableofcontents",
+  "secreflist", "showdate", "showenumvalues", "showinitializer", "showinlinesource", "showrefby", "showrefs", "skip", "skipline",
+  "snippetdoc", "snippetlineno", "static", "struct",
   "test", "tooltip", "typedef", "union", "until", "var", "verbinclude", "vhdlflow", "weakgroup", "xmlinclude", "xrefitem",
 ]);
 
@@ -34,7 +34,6 @@ export const LEFT_OUT: ReadonlyMap<string, { end: string | null; suggestion: str
 
 /** What does the same in Markdown or with a command that is supported. */
 const INSTEAD = new Map<string, string>([
-  ...["section", "subsection", "subsubsection", "paragraph"].map((name) => [name, "a Markdown heading, such as ## Title"] as const),
   ["link", "@ref"],
   ["weakgroup", "@addtogroup"],
   ["bug", "@note or @warning"],

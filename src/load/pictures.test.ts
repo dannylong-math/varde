@@ -21,7 +21,7 @@ afterAll(() => {
 
 const start = (images: string[]) => {
   const looked: string[] = [];
-  return { looked, ...pictures({ comments: { images, aliases: {}, dollars: false, bibliography: [] } }, root, (path) => looked.push(path)) };
+  return { looked, ...pictures({ comments: { images, aliases: {}, dollars: false, bibliography: [], externalRefs: {} } }, root, (path) => looked.push(path)) };
 };
 
 it("finds files in the folders, and gives each a name of its own", () => {

@@ -20,7 +20,8 @@ describe("parseOptions", () => {
     expect(parseOptions(minimal)).toEqual({
       headers: ["include/a.hpp"],
       docs: [],
-      comments: { aliases: {}, dollars: false, images: [], bibliography: [] },
+      exclude: [],
+      comments: { aliases: {}, dollars: false, images: [], bibliography: [], externalRefs: {} },
       examples: [],
       namespaces: ["a"],
       compile: { includes: [], defines: [], arguments: [] },
@@ -56,6 +57,15 @@ describe("parseOptions", () => {
       strict: "ci",
     };
     expect(parseOptions(example)).toMatchObject(example);
+  });
+
+  it("explains mistakes in patterns for other sites", () => {
+    const parse = (externalRefs: Record<string, string>) => () => parseOptions({ ...minimal, comments: { externalRefs } });
+    expect(parse({ "step_(\\d+)": "https://a.example/\\1" })).not.toThrow();
+    expect(parse({ "step_(": "https://a.example/" })).toThrow("`comments.externalRefs.step_(` is \"https://a.example/\". Its name step_( is not a regular expression");
+    expect(parse({ step: "https://a.example/\\1" })).toThrow("https://a.example/\\1 has \\1, but its name step has 0 groups in brackets");
+    expect(parse({ "(s)tep": "https://a.example/\\1/\\2" })).toThrow("has \\2, but its name (s)tep has only one group in brackets");
+    expect(parse({ step: "javascript:x" })).toThrow("Expected an address such as https://example.org/\\1.html");
   });
 
   it("accepts :: for the global namespace, but not in front of a name", () => {

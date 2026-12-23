@@ -33,22 +33,33 @@ export function compactModel(model: Model): string {
     const anchor = model.placements[id]?.anchor ?? null;
     add(section === null ? 1 : 2, `= ${writeSymbol(symbol, model)}${anchor === section ? "" : ` #${mask(anchor ?? "")}`}`);
     addDocs(section === null ? 2 : 3, symbol.docs);
+    for (const { name, access, isConstructor, targets, docs, section: block } of symbol.usings ?? []) {
+      const names = targets.map((target) => model.symbols[target]?.qualifiedName).join(", ") || "?";
+      const notes = [...(access === "public" ? [] : [access]), ...(block === null ? [] : [`name ${model.namedSections[block]?.title}`])];
+      add(2, `using ${name}${isConstructor ? " (constructors)" : ""} -> ${names}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`);
+      addDocs(3, docs);
+    }
     for (const { tokens, docs } of symbol.requirements) {
       if (!docs) continue;
       add(2, `requires ${tokens.map(({ text }) => text).join("")}`);
       addDocs(3, docs);
     }
   };
-  for (const { kind, path, title, symbol, group, namedSection, sections, children } of Object.values(model.pages)) {
+  for (const { kind, path, title, symbol, group, namedSection, docs, sections, children } of Object.values(model.pages)) {
     add(0, `page ${kind} ${path} "${title}"`);
     if (symbol !== null) addSymbol(symbol, null);
     if (group !== null) add(1, `from group ${group}`);
+    if (kind === "text") addDocs(1, docs);
     if (namedSection !== null) add(1, `from name ${model.namedSections[namedSection]?.title ?? namedSection}`);
     for (const { anchor, title: name, symbols } of sections) {
       add(1, `#${anchor} ${name}`);
       for (const id of symbols) addSymbol(id, anchor);
     }
     for (const child of children) add(1, `> ${child}`);
+  }
+  if (model.mainPage) {
+    add(0, `main "${model.mainPage.title}"`);
+    addDocs(1, model.mainPage.docs);
   }
   for (const { id, title, parents, docs } of Object.values(model.groups)) {
     add(0, `group ${id} "${title}"${parents.length > 0 ? ` < ${parents.join(", ")}` : ""}`);
@@ -150,7 +161,7 @@ function writeBlocks(blocks: Block[]): string[] {
 }
 
 const link = (text: string, { status, place }: SymbolRef): string =>
-  status === "resolved" && place ? `{${text} -> ${place.page}${place.anchor === null ? "" : `#${mask(place.anchor)}`}}` : `{${text} ?}`;
+  status === "resolved" && place ? `{${text} -> ${place.page || "main"}${place.anchor === null ? "" : `#${mask(place.anchor)}`}}` : `{${text} ?}`;
 
 function writeInlines(nodes: Inline[]): string {
   return nodes.map((node): string => {

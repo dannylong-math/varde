@@ -23,7 +23,7 @@ Comments are `///`, `//!`, `/** */` or `/*! */` before a declaration, or `///<` 
 | `@deprecated`, `@since`, `@todo` | As the names say. `@todo` is published |
 | `@see name` | A name must lead to a symbol, as with `@ref`. A web address is a link, and several words are only text |
 | `@par Title` | A paragraph with a title; the text starts on the next line |
-| `@ref name "text"` | A link to a symbol, group or anchor that must exist |
+| `@ref name "text"` | A link that must exist: to a page, section or anchor, else a group, else a symbol |
 | `@anchor name` | A place that `@ref` can lead to |
 | `@c word`, `@p word` | Code; backticks do the same for more than one word |
 | `@em word`, `@b word`, `@li text`, `@n` | Emphasis, bold, an item of a list and a line break. Prefer Markdown |
@@ -37,7 +37,13 @@ Comments are `///`, `//!`, `/** */` or `/*! */` before a declaration, or `///<` 
 | `@copydoc name`, `@copybrief name`, `@copydetails name` | Text of another symbol. An own `@param` wins from a copied one. Give the types when the name has overloads: `@copydoc f(int)` |
 | `@internal` | Hides the rest of the comment, and the symbol too when nothing comes before it |
 | `@defgroup`, `@addtogroup`, `@ingroup`, `@name`, `@{`, `@}` | Groups and families: see `site.md` |
+| `@page id Title` | A page of its own, also for text that is about no declaration. A second `@page id` adds to it. In a `.dox` file, or anywhere in a header |
+| `@mainpage Title` | Text for the first page of the API |
+| `@subpage id` | A link that also lists the page below this one |
+| `@section id Title`, `@subsection`, `@subsubsection`, `@paragraph` | Headings that `@ref` can lead to. Without need for a link, write `## Title` |
 | `@file`, `@namespace name` | What the comment is about, when it is not the next declaration |
+
+A comment before `using Base::x;` in a class is shown there. Without one, the page shows the brief description of the member.
 
 Markdown gives the rest: lists, tables, emphasis, links and fenced code. The usual HTML tags work too, for what Markdown lacks, such as
 `<sub>` or a table with `colspan`; scripts and styles don't. Diagrams such as `@dot`, and `@htmlonly`, are not shown.

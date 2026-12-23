@@ -1,5 +1,6 @@
-unhandled UsingDeclaration ignored.hpp:10
-unhandled UsingDeclaration ignored.hpp:11
+using Base (constructors) @10 public in f::Derived: using {Base -> f::Base}::{Base -> f::Base} -> ?
+using go @11 public in f::Derived: using {Base -> f::Base}::{go -> f::Base::go} -> f::Base::go
+using hidden @13 private in f::Derived: using {Base -> f::Base}::{hidden -> f::Base::hidden} -> f::Base::hidden
 namespace f @3-23
   = namespace @f
 struct f::Base @4-8

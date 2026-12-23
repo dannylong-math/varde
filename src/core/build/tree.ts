@@ -67,8 +67,14 @@ export function changeEach(model: Model, change: (docs: Documentation) => Docume
   const each = <T extends { docs: Documentation | null }>(items: Record<string, T>): Record<string, T> =>
     Object.fromEntries(Object.entries(items).map(([key, item]) => [key, { ...item, docs: one(item.docs) }]));
   const symbols = Object.fromEntries(Object.entries(each(model.symbols)).map(([id, symbol]) =>
-    [id, { ...symbol, requirements: symbol.requirements.map((item) => ({ ...item, docs: one(item.docs) })) }]));
-  return { ...model, symbols, files: each(model.files), groups: each(model.groups), namedSections: each(model.namedSections), pages: each(model.pages) };
+    [id, {
+      ...symbol, requirements: symbol.requirements.map((item) => ({ ...item, docs: one(item.docs) })),
+      ...(symbol.usings ? { usings: symbol.usings.map((item) => ({ ...item, docs: one(item.docs) })) } : {}),
+    }]));
+  return {
+    ...model, symbols, files: each(model.files), groups: each(model.groups), namedSections: each(model.namedSections), pages: each(model.pages),
+    ...(model.mainPage ? { mainPage: { ...model.mainPage, docs: one(model.mainPage.docs) } } : {}),
+  };
 }
 
 /** Calls a function for every node, children before parents. */

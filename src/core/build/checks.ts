@@ -20,19 +20,16 @@ function collect(check: (report: Report) => void): Problem[] {
 }
 
 /** What Clang and the reader reported, and code that they did not see. */
-export function checkReading({ diagnostics, unhandled }: RawProgram, sources: Iterable<SourceText>): Problem[] {
+export function checkReading({ diagnostics, unhandled }: RawProgram, sources: readonly SourceText[]): Problem[] {
   const problems: Problem[] = diagnostics.map(({ severity, message, file, line, column, suggestion }) => ({
     rule: "clang-error", severity: severity === "warning" ? "warning" : "error", message, file, line, column,
-    suggestion: suggestion ?? (severity === "warning" ? "Correct the code, or turn off the warning in `compile.arguments`" : "Correct the code or the `compile` options, because types may be wrong until then"),
+    suggestion: suggestion ?? adviseExclusion(message, sources) ?? (severity === "warning" ? "Correct the code, or turn off the warning in `compile.arguments`" : "Correct the code or the `compile` options, because types may be wrong until then"),
   }));
   for (const { kind, file, line, column } of unhandled) {
-    // Common in classes, and not a mistake in the header.
-    const isUsing = kind === "UsingDeclaration";
     problems.push({
-      rule: "unhandled-declaration", severity: isUsing ? "warning" : "error", file, line, column,
-      message: isUsing ? "The inherited member that this using declaration names is not listed in this class"
-        : `This declaration is not documented, because varde does not know the kind ${kind}`,
-      suggestion: isUsing ? "Mention it in the comment of the class, if readers need it" : "Report it to varde",
+      rule: "unhandled-declaration", severity: "error", file, line, column,
+      message: `This declaration is not documented, because varde does not know the kind ${kind}`,
+      suggestion: "Report it to varde. Until it can, leave this header out with `exclude`, or hide the declaration with #ifndef and a macro from `compile.defines`",
     });
   }
   const skipped = collect((report) => {
@@ -49,6 +46,15 @@ export function checkReading({ diagnostics, unhandled }: RawProgram, sources: It
     }
   });
   return [...problems, ...skipped];
+}
+
+/** All headers are read one after the other, so one that undefines a macro, and does not define it, takes it from the rest. */
+function adviseExclusion(message: string, sources: readonly SourceText[]): string | null {
+  const name = /^(?:unknown type name|use of undeclared identifier) '(\w+)'/.exec(message)?.[1];
+  if (name === undefined) return null;
+  const has = (directive: string, { uncommented }: SourceText): boolean => new RegExp(`^[ \\t]*#[ \\t]*${directive}[ \\t]+${name}\\b`, "m").test(uncommented);
+  const found = sources.find((source) => has("undef", source) && !has("define", source));
+  return found ? `${found.path} undefines the macro ${name} for all headers that are read after it. Add it to \`exclude\` if it is meant for that` : null;
 }
 
 /** Set by compilers, or for a platform. C++ reserves names with `__`, or `_` and a capital, for them. */

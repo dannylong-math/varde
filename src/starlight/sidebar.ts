@@ -27,7 +27,7 @@ const GROUPS: Group[] = [
 ];
 
 /**
- * Topics come first, as the author has arranged them, and then what is in none of them, by namespace. Inside each:
+ * Pages from comments and topics come first, as the author has arranged them, and then what is in none of them, by namespace. Inside each:
  * concepts, types, families, functions and constants. The page of the topic or namespace itself is the first link.
  */
 export function apiSidebar(model: Model, limit: number = LIMIT): SidebarItem {
@@ -47,7 +47,7 @@ const whole = (items: SidebarItem[]): SidebarItem => ({ label: INDEX_TITLE, item
 
 function build(model: Model, groups: Group[]): SidebarItem[] {
   const pages = Object.values(model.pages);
-  const topics = pages.filter(({ kind }) => kind === "topic");
+  const topics = pages.filter(({ kind }) => kind === "topic" || kind === "text");
   const namespaces = pages.filter(({ kind }) => kind === "namespace").sort((a, b) => Number(isGlobal(a)) - Number(isGlobal(b)));
   const inner = new Set(topics.flatMap(({ children }) => children));
 
@@ -91,14 +91,17 @@ function build(model: Model, groups: Group[]): SidebarItem[] {
 
   const topic = (page: Page, above: Page[]): SidebarItem => {
     const children = childrenOf(model, page);
-    const nested = children.filter((child) => child.kind === "topic" && !above.includes(child));
+    const nested = children.filter((child) => (child.kind === "topic" || child.kind === "text") && !above.includes(child));
     return group(page, [...nested.map((child) => topic(child, [...above, page])), ...lists(children.filter(({ kind }) => kind !== "topic"), page)]);
   };
 
   const covered = new Set(withNested(pages.filter(({ key }) => inner.has(key))));
+  const first = firstTopics(model);
+  const texts = first.filter(({ kind }) => kind === "text").map((page) => topic(page, []));
   const nestedClasses = new Set(pages.filter(({ kind }) => kind === "class").flatMap(({ children }) => children));
   return [
-    ...firstTopics(model).map((page) => topic(page, [])),
+    ...(texts.length > LONG ? [{ label: "Pages", items: texts, collapsed: true }] : texts),
+    ...first.filter(({ kind }) => kind === "topic").map((page) => topic(page, [])),
     ...namespaces.map((page) =>
       group(page, lists(childrenOf(model, page).filter((child) => child.kind !== "namespace" && !covered.has(child) && !nestedClasses.has(child.key)), page))),
     ...(hasReferences(model) ? [{ label: REFERENCES_TITLE, path: REFERENCES }] : []),

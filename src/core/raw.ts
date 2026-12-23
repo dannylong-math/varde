@@ -115,8 +115,8 @@ export interface RawDecl {
   /** Where the name itself is; the keyword, such as `union`, if there is no name. */
   nameRange: SourceRange;
   /**
-   * Also true for `= default` and `= delete`, as in the C++ standard. False for a function whose body is in the text
-   * of a macro: Clang skips bodies, and the header doesn't show that one.
+   * Also true for `= default` and `= delete`, as in the C++ standard. False for some functions with their body in the
+   * text of a macro: Clang skips bodies, and it is not always clear from that text whose body it is.
    */
   isDefinition: boolean;
   /**
@@ -162,6 +162,29 @@ export interface RawDecl {
   isAnonymous: boolean;
 }
 
+/**
+ * A using declaration in a class, such as `using Base::go;`, which gives an inherited member another access, or
+ * `using enum E;`, which gives a class the enumerators.
+ */
+export interface RawUsing {
+  /** Id of the class. */
+  parent: string;
+  access: Access;
+  /** That of the member. For constructors, as written, so usually that of the base class. */
+  name: string;
+  /** Whether it means the constructors of a base class. */
+  isConstructor: boolean;
+  /** `using` and the name as written. Out of a macro, only the name. */
+  signature: Token[];
+  /**
+   * Ids of the members with that name. None if it depends on the parameters of a template, and none for constructors
+   * and `using enum E;`.
+   */
+  targets: string[];
+  /** From `using`, or in `using A::a, A::b;` from the name after a comma, up to the `;` or comma. */
+  range: SourceRange;
+}
+
 export interface RawFile {
   /** Path relative to the project root, with forward slashes. */
   path: string;
@@ -203,6 +226,8 @@ export interface RawProgram {
   decls: RawDecl[];
   diagnostics: RawDiagnostic[];
   unhandled: UnhandledKind[];
+  /** In order of file, then position. */
+  usings: RawUsing[];
   /**
    * Absolute paths of the files that the headers include, and of the places where a missing one was looked for.
    * What only system headers include is left out. For noticing changes; the model has nothing of it.
