@@ -53,21 +53,26 @@ function label(): void {
   button.hidden = false;
 }
 
-/** Opens what is closed around the target of a link. Browsers don't do that for the heading of a closed section. */
-function reveal(hash: string): void {
+/** Opens what is closed around the target of a link, and returns the target if something was. */
+function openAround(hash: string, page: Document): Element | null {
   let id = hash.slice(1);
   try {
     id = decodeURIComponent(id);
   } catch {
     // Not every address that people type is well formed.
   }
-  const target = document.getElementById(id);
+  const target = page.getElementById(id);
   let isHidden = false;
   for (let closed = target?.closest("details:not([open])"); closed; closed = closed.parentElement?.closest("details:not([open])")) {
     closed.setAttribute("open", "");
     isHidden = true;
   }
-  if (isHidden) target?.scrollIntoView();
+  return isHidden ? target : null;
+}
+
+/** Browsers don't do this for the heading of a closed section. */
+function reveal(hash: string): void {
+  openAround(hash, document)?.scrollIntoView();
 }
 
 // On the document, because `<ClientRouter />` puts other pages in the place of this one, and does not load this file again.
@@ -85,10 +90,9 @@ document.addEventListener("click", (event) => {
 });
 document.addEventListener("toggle", label, true);
 addEventListener("hashchange", () => reveal(location.hash));
-document.addEventListener("astro:after-swap", () => {
-  label();
-  reveal(location.hash);
-});
+// Astro scrolls to the target itself, or with Back to where the reader was. So the page needs its full height before.
+document.addEventListener("astro:before-swap", ({ to, newDocument }) => void openAround(to.hash, newDocument));
+document.addEventListener("astro:after-swap", label);
 
 /**
  * The development server loads the page again at each save. What the reader has closed or opened stays so then, also
@@ -97,11 +101,14 @@ document.addEventListener("astro:after-swap", () => {
 function keepSections(): boolean {
   const KEY = "varde-sections";
   addEventListener("pagehide", () => {
-    sessionStorage.setItem(KEY, JSON.stringify(sections().map((section) => [section.querySelector("h2")?.id, section.open])));
+    const states = sections().map((section) => [section.querySelector("h2")?.id, section.open]);
+    sessionStorage.setItem(KEY, JSON.stringify({ page: location.pathname, states }));
   });
   const [navigation] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
   if (navigation?.type !== "reload") return false;
-  const kept = new Map(JSON.parse(sessionStorage.getItem(KEY) ?? "[]") as [string, boolean][]);
+  const { page, states } = JSON.parse(sessionStorage.getItem(KEY) ?? "{}") as { page?: string; states?: [string, boolean][] };
+  // Not every page has this script, so what was kept last can be from another one. Their sections have the same ids.
+  const kept = new Map(page === location.pathname ? states : []);
   for (const section of sections()) section.open = kept.get(section.querySelector("h2")?.id ?? "") ?? section.open;
   return kept.size > 0;
 }
