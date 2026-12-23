@@ -89,7 +89,7 @@ export const FAULTS = [
     name: "drop a formula",
     noticedBy: "shows every formula of the comments",
     file: "src/core/comments/commands.ts",
-    from: 'return inline({ type: "math", tex: tex.trim() });',
+    from: 'return inline({ type: "math", tex: adaptFormula(tex.trim(), false) });',
     to: 'return inline({ type: "text", text: "" });',
   },
   {
@@ -800,6 +800,43 @@ export const FAULTS = [
     to: "",
     browser: live("a restart by Astro keeps the good pages"),
   },
+  // ------------------------------------------------------------ commands of Doxygen, and HTML
+  {
+    name: "say nothing about what is left out",
+    noticedBy: "what is left out",
+    file: "src/core/comments/commands.ts",
+    from: 'mistakes.push({ rule: "left-out", message, suggestion, at: start });',
+    to: "void [message, suggestion];",
+  },
+  {
+    name: "leave a function out of the class that @relates names",
+    noticedBy: "lists functions with the classes that they name",
+    file: "src/core/build/build.ts",
+    from: "entity.friendOf.push(...documents.classesOf(entity));",
+    to: "documents.classesOf(entity);",
+  },
+  {
+    name: "point citations at the wrong entry",
+    noticedBy: "numbers citations by the order of the list",
+    file: "src/core/build/files.ts",
+    from: "number: index + 1,",
+    to: "number: entries.length - index,",
+  },
+  {
+    name: "show a picture without its size",
+    noticedBy: "puts pictures and references into a site",
+    file: "src/load/pictures.ts",
+    from: "size: imageSize(readFileSync(path))",
+    to: "size: null",
+  },
+  {
+    name: "show pictures from outside the project",
+    noticedBy: "never shows what is hidden or outside",
+    file: "src/load/pictures.ts",
+    from: "const candidates = examplePaths({ examples: images }, root, file);",
+    to: 'const candidates = [".", ...images].map((folder) => `${root}/${folder}/${file}`);',
+  },
+
   // ------------------------------------------------------------ what only a browser can see
   {
     name: "remove a function's border",
