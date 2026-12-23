@@ -247,6 +247,12 @@ function checkLinks({ byAddress, known, scans, own, index, start, urls, guides, 
     }
   }
   const blamed = new Set<string>();
+  const places = new Map<Scan, ReadonlySet<string>>();
+  const placesOf = (page: Scan): ReadonlySet<string> => {
+    const found = places.get(page) ?? new Set([...page.ids, ...page.names]);
+    places.set(page, found);
+    return found;
+  };
   const guidesByAddress = new Map(guides.map((guide) => [normal(urls.written(guide.address) as string), guide]));
   const canonicals = new Map([...own].map(([address, { scan }]) => [scan, address]));
   for (const [file, scan] of scans) {
@@ -278,7 +284,7 @@ function checkLinks({ byAddress, known, scans, own, index, start, urls, guides, 
       // `#:~:text=` marks words on a page.
       const id = normal(target.hash.slice(1).replace(/:~:.*$/, ""));
       const page = byAddress.get(path);
-      const isFound = known.has(path) && (id === "" || id === "top" || !page || page.ids.includes(id) || page.names.includes(id));
+      const isFound = known.has(path) && (id === "" || id === "top" || !page || placesOf(page).has(id));
       const author = written.get(target.href);
       const canonical = page && canonicals.get(page);
       if (isFound) {

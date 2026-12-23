@@ -363,7 +363,8 @@ describe("what is where on a class page", () => {
     const groups = outline(made, home).map((group) => [group.title, group.access]);
     return { html, text: visible(html), ids, groups, model: made };
   };
-  const split = (html: string) => ({ open: html.replace(/<details[^]*?<\/details>/g, ""), closed: (html.match(/<details[^]*?<\/details>/g) ?? []).join() });
+  const CLOSED = /<details class="[^"]*varde-collapsed[^]*?<\/details>/g;
+  const split = (html: string) => ({ open: html.replace(CLOSED, ""), closed: (html.match(CLOSED) ?? []).join() });
 
   it("gives its own headings ids that no member can have", () => {
     const child = symbol({ id: "Child", kind: "class", name: "Child", signature: "class {Child|Child}", at: [FILE, 9], bases: [{ access: "public", isVirtual: false, type: [], target: "Box" }] });
@@ -629,13 +630,61 @@ describe("pages", () => {
     }
   });
 
-  it("collapses protected and private members, and only those", async () => {
+  it("closes protected and private members at first, and only those", async () => {
     const html = await render(ApiPage, { page: pageAt("fugacity/PengRobinson") });
-    const [details = ""] = /<details[^]*<\/details>/.exec(html) ?? [];
-    expect(details).toContain("Private members");
-    expect(details).toContain('id="to_pure"');
-    expect(details).not.toContain('id="PengRobinson"');
-    expect(details).not.toMatch(/<details[^>]* open/);
+    const closed = html.match(/<details(?![^>]* open)[^]*?<\/details>/g) ?? [];
+    expect(closed).toHaveLength(1);
+    expect(closed[0]).toContain("Private members");
+    expect(closed[0]).toContain('id="to_pure"');
+    expect(closed[0]).not.toContain('id="PengRobinson"');
+  });
+
+  /** The titles of what can be closed, and of the parts that can't. */
+  const parts = (html: string) => {
+    const titles = (pattern: RegExp) => [...html.matchAll(pattern)].map((match) => visible(match[1] ?? ""));
+    const closable = titles(/<details[^>]*><summary[^>]*>\s*<h2 [^>]*>([^]*?)<\/h2>\s*<\/summary>/g);
+    const all = titles(/<h2 [^>]*class="varde-group-heading"[^>]*>([^]*?)<\/h2>/g);
+    return { closable, fixed: all.filter((title) => !closable.includes(title)), hasButton: html.includes("varde-collapse-all") };
+  };
+
+  it.each(pages.map((page) => [page.path, page] as const))("%s: each part can be closed, if there are several", async (_, page) => {
+    const { closable, fixed, hasButton } = parts(await render(ApiPage, { page }));
+    const isClosed = outline(demoModel, page).some(({ access }) => access !== "public");
+    if (closable.length + fixed.length > 1) expect(fixed).toEqual([]);
+    else if (!isClosed) expect(closable).toEqual([]);
+    expect(hasButton).toBe(closable.length > 1);
+  });
+
+  it("has parts to close on topics, classes and concepts, but not for the boxes of functions", async () => {
+    const titles = async (path: string) => parts(await render(ApiPage, { page: pageAt(path) })).closable;
+    expect(await titles("core")).toEqual(expect.arrayContaining(["Concepts", "Classes", "Function families"]));
+    expect(await titles("fugacity/PengRobinson")).toEqual(expect.arrayContaining(["Constructors", "Private members"]));
+    const functions = await render(ApiPage, { page: pageAt("fugacity/pressure") });
+    expect(functions).not.toMatch(/<details|varde-collapse-all/);
+  });
+
+  it("counts the guides that mention a page as a part, and keeps them out of the search", async () => {
+    const page = pageAt("fugacity/pressure");
+    const one = await render(ApiPage, { page, backlinks: [{ title: "Start", url: "/start/" }] });
+    expect(parts(one)).toEqual({ closable: [], fixed: ["Mentioned in"], hasButton: false });
+    expect(one).toMatch(/<h2 id="part--backlinks"[^>]* data-pagefind-ignore/);
+    const several = await render(ApiPage, { page: pageAt("core"), backlinks: [{ title: "Start", url: "/start/" }] });
+    expect(parts(several).closable).toContain("Mentioned in");
+    expect(several).toMatch(/<details[^>]* data-pagefind-ignore[^>]*><summary[^>]*><h2 id="part--backlinks"/);
+  });
+
+  it("hides the button until a script can make it work", async () => {
+    expect(await render(ApiPage, { page: pageAt("core") })).toMatch(/<button type="button" class="varde-collapse-all"[^>]* hidden/);
+  });
+
+  it("has parts to close on the page that lists everything, if there are several", async () => {
+    const { closable, fixed, hasButton } = parts(await render(ApiIndex, {}));
+    expect(closable.length).toBeGreaterThan(2);
+    expect({ fixed, hasButton }).toEqual({ fixed: [], hasButton: true });
+    const page = makePage({ kind: "class", path: "Box", title: "Box", symbol: "Box" });
+    const box = symbol({ id: "Box", kind: "class", name: "Box", signature: "class {Box|Box}", at: ["a.hpp", 1] });
+    const small = makeModel({ symbols: [box], pages: [page] });
+    expect(parts(await render(ApiIndex, { site: siteWith({ model: small }) }))).toEqual({ closable: [], fixed: ["Classes"], hasButton: false });
   });
 
   it("marks what is not documented", async () => {
@@ -649,7 +698,7 @@ describe("pages", () => {
     expect(concept.slice(concept.indexOf("Used by"))).toContain("calc_pressure_dx");
     expect(visible(await render(ApiPage, { page: pageAt("fugacity/BaseCubic") }))).toMatch(/Derived classes[^]*PengRobinson/);
     const html = await render(ApiPage, { page: pageAt("core"), site: siteWith({ base: "/lib" }), backlinks: [{ title: "Start", url: "/start/" }, { title: "Bad", url: "javascript:x" }] });
-    expect(html).toMatch(/Mentioned in<\/h2><ul[^>]*><li><a href="\/lib\/start\/">Start<\/a>/);
+    expect(html).toMatch(/Mentioned in<\/h2>\s*<\/summary>\s*<ul[^>]*><li><a href="\/lib\/start\/">Start<\/a>/);
     expect(html).not.toContain("javascript:");
   });
 

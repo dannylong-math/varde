@@ -63,9 +63,10 @@ async function readStore(): Promise<string> {
 /** What the middleware has found on a hand-written page. Replaces what it had found there before. */
 export function reportGuide(page: string, problems: readonly Problem[]): void {
   const run = currentRun();
-  const known = new Set(run?.problems.all().map(formatProblem));
+  // Most pages have none, and formatting those of all others for each page takes long.
+  const known = problems.length === 0 ? null : new Set(run?.problems.all().map(formatProblem));
   run?.problems.set(`guide ${page}`, problems);
-  log(problems.filter((problem) => !known.has(formatProblem(problem))));
+  log(problems.filter((problem) => !known?.has(formatProblem(problem))));
 }
 
 /** For `<CppSnippet>`. Null if there is no such file, or if `file` is no name at all. */

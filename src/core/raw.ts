@@ -114,7 +114,10 @@ export interface RawDecl {
   range: SourceRange;
   /** Where the name itself is; the keyword, such as `union`, if there is no name. */
   nameRange: SourceRange;
-  /** Also true for `= default` and `= delete`, as in the C++ standard. */
+  /**
+   * Also true for `= default` and `= delete`, as in the C++ standard. False for a function whose body is in the text
+   * of a macro: Clang skips bodies, and the header doesn't show that one.
+   */
   isDefinition: boolean;
   /**
    * The declaration as written, from the start of `range` up to the body, member initialisers or `;`.

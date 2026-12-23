@@ -1,0 +1,30 @@
+---
+/**
+ * A part of a page below a heading of its own. If there are others on the page, a reader can close it (see client.ts).
+ * The heading is in the `<summary>` then, and stays one for screen readers, the contents list and the search.
+ */
+interface Props {
+  id: string;
+  title: string;
+  isCollapsible: boolean;
+  /** Closed at first: only for what few readers look for. */
+  isClosed?: boolean;
+  /** Leaves it out of the search index. */
+  isIgnored?: boolean;
+}
+const { id, title, isCollapsible, isClosed = false, isIgnored = false } = Astro.props;
+const ignored = isIgnored ? { "data-pagefind-ignore": true } : {};
+// The class of the `<summary>` tells Starlight's contents list that what comes next belongs to the heading in it.
+---
+
+{isCollapsible || isClosed ? (
+  <details class:list={["varde-section", { "varde-collapsed": isClosed }]} open={!isClosed} {...ignored}>
+    <summary class="sl-heading-wrapper"><h2 id={id} class="varde-group-heading">{title}</h2></summary>
+    <slot />
+  </details>
+) : (
+  <Fragment>
+    <h2 id={id} class="varde-group-heading" {...ignored}>{title}</h2>
+    <slot />
+  </Fragment>
+)}

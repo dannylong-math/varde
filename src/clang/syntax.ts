@@ -79,6 +79,8 @@ export interface Shape {
   /** Whether the name is written as `Class::name`. */
   isQualified: boolean;
   fragments: Fragment[];
+  /** Whether it is a function with its body. Clang isn't asked for those, so it doesn't know. */
+  hasBody: boolean;
 }
 
 const SPECIFIERS = new Set([
@@ -107,6 +109,9 @@ export function isSpecifierText(tokens: readonly string[]): boolean {
 
 /** Whether a macro's replacement text is one or more template headers, perhaps with a requires clause. */
 export const isTemplateText = ([first, second]: readonly string[]): boolean => first === "template" && second === "<";
+
+/** Whether a macro's replacement text opens something that is closed after it. */
+export const isOpeningText = (tokens: readonly string[]): boolean => outsideBrackets(tokens).at(-1) === "{";
 
 /** Whether a new declaration starts after a macro, because its replacement text ends one. */
 export const isBoundaryText = (tokens: readonly string[]): boolean => [";", "{", "}"].includes(outsideBrackets(tokens).at(-1) ?? "");
@@ -228,6 +233,7 @@ export class Parser {
     else if (trailing) shape.returnType = trailing;
     else if (before.length + after.length > 0) shape.returnType = [...before, ...after];
     const end = this.#skipFunctionBody(i);
+    shape.hasBody = end > i;
     return this.#close(shape, i, end, end === i);
   }
 
@@ -339,13 +345,18 @@ export class Parser {
   }
 
   /** A declaration that comes out of a macro, whose parts can't be seen in the file. `last` is where Clang says it ends. */
-  generated(start: number, macro: number, last: number, isNamespace: boolean): Shape {
+  generated(start: number, macro: number, last: number, kind: "namespace" | "function" | "other", isOpened: boolean): Shape {
+    const isNamespace = kind === "namespace";
     const shape = this.#open(start, macro);
     shape.name = [macro, macro + 1];
     const end = this.#skipMacro(macro);
     // In `TEST(a) { ... }`, the body is not in the macro.
-    const signatureEnd = isNamespace ? end : Math.min(this.#scan(end, new Set(["{", ";"])), Math.max(end, last));
-    return this.#close(shape, signatureEnd, Math.max(end, last), !isNamespace);
+    const head = Math.max(end, last);
+    const signatureEnd = isNamespace ? end : Math.min(this.#scan(end, new Set(["{", ";"])), head);
+    // Clang skips bodies, so it doesn't know where this one ends.
+    const close = kind !== "function" ? head : isOpened ? this.#blockEnd(end) : this.#skipFunctionBody(head);
+    shape.hasBody = close > head;
+    return this.#close(shape, signatureEnd, close, !isNamespace);
   }
 
   // ---------------------------------------------------------------- helpers for callers
@@ -418,7 +429,7 @@ export class Parser {
   /** Reads the template headers, and the requires clause after them. */
   #open(start: number, name: number): Shape {
     const shape: Shape = {
-      range: [start, start], bodyStart: start, skipped: [start, start], signature: [], name: this.nameRange(name), specializationArgs: null,
+      range: [start, start], hasBody: false, bodyStart: start, skipped: [start, start], signature: [], name: this.nameRange(name), specializationArgs: null,
       templateParams: [], constraints: [], paramList: null, params: [], returnType: null, type: null, attributes: [],
       qualifiers: [], bases: [], requirements: [], isQualified: false, fragments: [],
     };
@@ -773,6 +784,13 @@ export class Parser {
       if (this.#text(i) !== "::") return i;
       i++;
     }
+  }
+
+  /** After the bracket that closes the block around a token. */
+  #blockEnd(start: number): number {
+    let i = start;
+    while (i < this.#tokens.list.length && this.#text(i) !== "}") i = Math.max(this.#tokens.partner(i), i) + 1;
+    return Math.min(i + 1, this.#tokens.list.length);
   }
 
   /** From the end of the signature to the end of the declaration. */

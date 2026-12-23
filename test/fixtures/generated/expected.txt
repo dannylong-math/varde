@@ -22,11 +22,11 @@ field f::go_tag::field @7
   type int
 struct f::S @8-13
   = struct @S
-method f::S::size @9
+method f::S::size @9 decl
   = {F_GETTER}(int, size)
   returns int
   qualifiers const
-method f::S::weight @10
+method f::S::weight @10 decl
   = {F_GETTER}(double, weight)
   returns double
   qualifiers const

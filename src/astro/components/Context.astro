@@ -18,4 +18,5 @@ const names = page.symbol === null ? null : searchNames(site.symbol(page.symbol)
 <p class="varde-context" data-pagefind-ignore>
   <span>{kind}{scope && <Fragment> in <a href={site.urls.page(scope.path)}><code><Name name={scope.title} /></code></a></Fragment>}</span>
   {topics.map(({ path, title }) => <a href={site.urls.page(path)}>{title}</a>)}
+  <slot />
 </p>
