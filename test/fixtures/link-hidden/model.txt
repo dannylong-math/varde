@@ -1,0 +1,36 @@
+page namespace f "f"
+  = namespace f @2-31
+  #shadowed shadowed
+    = variable f::shadowed @4
+  #secret secret
+    = variable f::secret @25
+  > f/Api
+  > f/helper
+  > f/quiet
+page function f/helper "f::helper"
+  #helper helper
+    = function f::helper() @5
+page class f/Api "f::Api"
+  = struct f::Api @16-24
+    : Uses `detail::Impl`, detail::Impl and `Impl`.
+    see: {detail::Impl ?}
+  #impl impl
+    = field f::Api::impl @17
+  #go go
+    = method f::Api::go() @19
+      : Runs `run`.
+  #tell tell
+    = method f::Api::tell() @21
+      : Its own `secret`.
+page function f/quiet "f::quiet"
+  #quiet quiet
+    = function f::quiet() @29
+      : Not `detail::shadowed`, but {`shadowed` -> f#shadowed}.
+      throws detail::Impl: Never.
+hidden internal-namespace f::detail
+hidden hidden-parent f::detail::Impl
+hidden hidden-parent f::detail::Impl::run
+hidden hidden-parent f::detail::shadowed
+hidden hidden-parent f::detail::helper
+hidden private f::Api::secret
+unresolved-link a.hpp:15 detail::Impl is hidden, so nothing can link to it

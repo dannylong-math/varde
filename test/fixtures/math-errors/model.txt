@@ -1,0 +1,24 @@
+page namespace f "f"
+  = namespace f @4-25
+  > f/good
+  > f/bad
+page function f/good "f::good"
+  #good good
+    = function f::good() @11
+      : Good $\frac{a}{b}$, with a macro $\R$.
+      $$\begin{aligned} x &= 1 \\ y &= 2 \end{aligned}$$
+page function f/bad "f::bad"
+  #bad bad
+    = function f::bad() @18
+      : Bad.
+      | Text and $\frac{a}{$.
+      $$\nope{x}$$
+page topic topics/maths "Maths"
+  from group maths
+group maths "Maths"
+  : In a group $\bad$.
+hidden internal-namespace f::detail
+hidden hidden-parent f::detail::hidden
+math-invalid a.hpp:3 KaTeX can't read this formula: Undefined control sequence: \bad
+math-invalid a.hpp:15 KaTeX can't read this formula: Unexpected end of input in a macro argument, expected '}'
+math-invalid a.hpp:17 KaTeX can't read this formula: Undefined control sequence: \nope

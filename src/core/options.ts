@@ -80,6 +80,11 @@ const math = z.strictObject({
   macros: z.record(z.string(), z.string()).default({}),
 });
 
+const lint = z.strictObject({
+  /** Report public symbols without documentation. Default: false. */
+  undocumented: z.boolean().default(false),
+});
+
 const colors = z.strictObject({
   accent: color.optional(),
   background: color.optional(),
@@ -109,8 +114,13 @@ export const optionsSchema = z.strictObject({
   headers: z.array(path).min(1),
   /** Files with only documentation comments, as glob patterns. Default: none. */
   docs: z.array(path).default([]),
-  /** The namespaces to document, with everything inside them. Required. */
-  namespaces: z.array(z.string().regex(/^[A-Za-z_]\w*(::[A-Za-z_]\w*)*$/, "Expected a name such as a::b")).min(1),
+  /** Folders in which `@snippet` looks for example files. The project's own folder always counts. Default: none. */
+  examples: z.array(path).default([]),
+  /**
+   * The namespaces to document, with everything inside them. `::` is the global one, and so stands for everything.
+   * Required.
+   */
+  namespaces: z.array(z.string().regex(/^(::|[A-Za-z_]\w*(::[A-Za-z_]\w*)*)$/, "Expected a name such as a::b, or ::")).min(1),
   compile: compile.prefault({}),
   /** Where the API pages are, below Astro's `base`. Default: `/api`. */
   route: z.string().regex(/^(\/[\w.~-]+)+$/, "Expected a path such as /api").default("/api"),
@@ -120,6 +130,7 @@ export const optionsSchema = z.strictObject({
   families: families.prefault({}),
   units: units.prefault({}),
   math: math.prefault({}),
+  lint: lint.prefault({}),
   theme: theme.prefault({}),
   /** When problems fail the build: only in CI, always or never. Default: `ci`. */
   strict: z.enum(["ci", "always", "never"]).default("ci"),

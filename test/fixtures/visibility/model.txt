@@ -1,0 +1,36 @@
+page namespace global "Global scope"
+  #F_ON F_ON
+    = macro F_ON @5
+      : A documented macro.
+page namespace f "f"
+  = namespace f @8-50
+  > f/sub
+  > f/Shown
+  > f/partly
+page function f/partly "f::partly"
+  #partly partly
+    = function f::partly() @21
+      : Seen.
+page namespace f/sub "f::sub"
+  = namespace f::sub @29-31
+page class f/Shown "f::Shown"
+  = struct f::Shown @39-48
+    : Uses hidden things.
+  #make make
+    = method f::Shown::make(detail::Hidden) @40
+hidden outside-namespaces elsewhere
+hidden outside-namespaces F_OFF
+hidden internal-command f::Secret
+hidden hidden-parent f::Secret::member
+hidden internal-namespace f::detail
+hidden hidden-parent f::detail::Hidden
+hidden hidden-parent f::detail::deeper
+hidden hidden-parent f::detail::deeper::f
+hidden internal-namespace f::sub::impl
+hidden hidden-parent f::sub::impl::g
+hidden anonymous f::(namespace)
+hidden hidden-parent f::unnamed
+hidden protected f::Shown::prot
+hidden private f::Shown::priv
+hidden private f::Shown::Inner
+hidden hidden-parent f::Shown::Inner::x

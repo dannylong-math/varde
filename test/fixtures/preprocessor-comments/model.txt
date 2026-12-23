@@ -1,0 +1,23 @@
+page namespace f "f"
+  = namespace f @3-34
+  #a a
+    = variable f::a @7
+      : Before an include.
+  #chosen chosen
+    = variable f::chosen @14
+      : Before a choice.
+  #after_macro after_macro
+    = variable f::after_macro @19
+page namespace global "Global scope"
+  #F_SIZE F_SIZE
+    = macro F_SIZE @18
+      : A macro.
+  #F_CHECK F_CHECK
+    = macro F_CHECK @27
+      : A checked macro.
+      param x: Something.
+  #F_FLAG F_FLAG
+    = macro F_FLAG @30
+      : After a macro.
+hidden outside-namespaces F_BARE
+skipped-code a.hpp:11 The preprocessor skips lines 11 to 12, which contain a documentation comment

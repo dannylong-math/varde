@@ -1,0 +1,47 @@
+page namespace f "f"
+  = namespace f @5-38
+  > f/other
+  > f/first
+  > f/third
+  > f/heat
+page family f/first "First"
+  from name First
+  #both both
+    = function f::both() @10 (name First) #both-*
+      : In the first.
+    = function f::both(int) @19 (name Second) #both-*
+      : In the second.
+    = function f::both(char) @23 #both-*
+      : Has no marker.
+  #marked marked
+    = function f::marked() @13 (group heat, name First)
+      : Also in a group.
+page family f/third "Third"
+  from name Third
+  #third third
+    = function f::third() @28 (name Third) #third-*
+      : In the third.
+    = function f::third(int) @32 #third-*
+page function f/other "f::other"
+  #other other
+    = function f::other() @31
+      : Nobody documents the next one.
+page family f/heat "Heat"
+  from group heat
+  #warm warm
+    = function f::warm() @36 (group heat)
+      : The group needs members of its own.
+  > f/first
+page topic topics/outer "Outer"
+  from group outer
+  > f/heat
+group outer "Outer"
+group heat "Heat" < outer
+name First
+name Second
+name Third
+family-first-member a.hpp:9 Doxygen adds this comment to the group, because no blank line separates it from @{
+family-conflict a.hpp:13 f::marked is in two families, @name First and @ingroup heat. The first one is used
+family-first-member a.hpp:18 Doxygen adds this comment to the group, because no blank line separates it from @{
+family-conflict a.hpp:19 f::both is in two families, @name First and @name Second. The first one is used
+family-first-member a.hpp:27 Doxygen adds this comment to the group, because no blank line separates it from @{

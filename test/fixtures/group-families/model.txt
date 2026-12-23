@@ -1,0 +1,49 @@
+page namespace f "f"
+  = namespace f @11-35
+  > f/State
+  > f/state-function
+  > f/alone
+  > f/lost
+  > f/heat
+page family f/heat "Heat capacity"
+  from group heat
+  #cv cv
+    = function f::cv() @15 (group heat)
+      : At constant volume.
+  #cp cp
+    = function f::cp() @18 (group heat)
+      : At constant pressure.
+  #F_HEAT F_HEAT
+    = macro F_HEAT @20 (group heat)
+page class f/State "f::State"
+  = struct f::State @23 (group mixed)
+page function f/state-function "f::state"
+  #state state
+    = function f::state() @25 (group mixed)
+page topic topics/mixed "Mixed kinds"
+  from group mixed
+  #Kind Kind
+    = enum f::Kind @27 (group mixed)
+    = enumerator f::Kind::a @27 #Kind-a
+  > f/State
+  > f/state-function
+page function f/alone "f::alone"
+  #alone alone
+    = function f::alone() @30 (group lonely)
+page function f/lost "f::lost"
+  #lost lost
+    = function f::lost() @33
+page topic topics/properties "Properties"
+  from group properties
+  > f/heat
+  > topics/mixed
+page topic topics/lonely "No parent"
+  from group lonely
+  > f/alone
+group properties "Properties"
+  : What a state has.
+group heat "Heat capacity" < properties
+  : Two of them.
+group mixed "Mixed kinds" < properties
+group lonely "No parent"
+unresolved-link a.hpp:32 There is no group nowhere

@@ -1,0 +1,35 @@
+page namespace f "f"
+  = namespace f @2-32
+  #a a
+    = variable f::a @6
+  #b b
+    = variable f::b @10
+  #c c
+    = variable f::c @20
+  > f/Other
+  > f/A
+  > f/Box
+  > f/go
+page class f/Other "f::Other"
+  = struct f::Other @12
+page class f/A "f::A"
+  = struct f::A @13-19
+  #x x
+    = field f::A::x @14
+  #y y
+    = field f::A::y @17
+page function f/go "f::go"
+  #go go
+    = function f::go() @22-25
+page class f/Box "f::Box"
+  = struct f::Box @27
+hidden outside-namespaces outside
+orphan-comment a.hpp:4 No declaration that can be documented follows this comment
+orphan-comment a.hpp:8 No declaration that can be documented follows this comment
+orphan-comment a.hpp:13 This comment is inside f::A, but not next to a declaration
+orphan-comment a.hpp:15 This comment is inside f::A, but not next to a declaration
+orphan-comment a.hpp:18 This comment is inside f::A, but not next to a declaration
+orphan-comment a.hpp:23 This comment is inside f::go, but not next to a declaration
+orphan-comment a.hpp:24 This comment is inside f::go, but not next to a declaration
+orphan-comment a.hpp:28 No declaration that can be documented follows this comment
+orphan-comment a.hpp:31 No declaration that can be documented follows this comment

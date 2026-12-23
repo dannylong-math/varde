@@ -27,9 +27,12 @@ describe("import boundaries", { timeout: 60_000 }, () => {
     // Only src/clang calls libclang.
     ["src/core/new.ts", 'import koffi from "koffi";'],
     ["src/astro/new.ts", 'import koffi from "koffi";'],
+    ["src/load/new.ts", 'import koffi from "koffi";'],
     ["src/cli/new.ts", 'import koffi from "koffi";'],
     // src/core is pure.
     ["src/core/new.ts", 'import { openClang } from "../clang/locate.ts";'],
+    ["src/core/new.ts", 'import { loadModel } from "../load/load.ts";'],
+    ["src/clang/new.ts", 'import { loadModel } from "../load/load.ts";'],
     ["src/core/new.ts", 'import { readFileSync } from "node:fs";'],
     ["src/core/new.ts", 'import { readFileSync } from "fs";'],
     ["src/core/deep/new.ts", 'import type { AstroIntegration } from "astro";'],
@@ -65,7 +68,12 @@ describe("import boundaries", { timeout: 60_000 }, () => {
 
   it.each([
     ["src/core/new.ts", 'import type { RawDecl } from "./raw.ts"; import { z } from "zod";'],
+    ["src/core/new.ts", 'import { markdownToMdast } from "satteri";'],
     ["src/clang/new.ts", 'import koffi from "koffi"; import { readFileSync } from "node:fs"; import "../core/raw.ts";'],
+    ["src/core/new.ts", 'import katex from "katex";'],
+    ["src/load/new.ts", 'import "../clang/read.ts"; import "../core/model.ts"; import { readFileSync } from "node:fs";'],
+    ["src/cli/new.ts", 'import "../load/load.ts";'],
+    ["src/astro/new.ts", 'import "../load/load.ts";'],
     ["src/astro/new.ts", 'import type { AstroIntegration } from "astro"; import "../core/model.ts"; import "../clang/locate.ts";'],
     ["src/astro/components/New.astro", '---\nimport type { Page } from "../../core/model.ts";\n---\n<p>Text</p>'],
     ["src/starlight/new.ts", 'import type { StarlightPlugin } from "@astrojs/starlight/types"; import "../astro/index.ts";'],

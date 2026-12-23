@@ -7,6 +7,7 @@ const HELP = `Usage: varde <command> [options]
 
 Commands:
   doctor           Check Node, libclang, compile settings and config, and print fixes
+  dump             Print everything that varde knows about the headers, as JSON
 
 Options:
   --config <file>  Config file; varde.config.mjs in the current folder by default
@@ -38,16 +39,30 @@ async function main(argv: string[]): Promise<number> {
     console.log((JSON.parse(manifest) as { version: string }).version);
     return 0;
   }
-  if (positionals.length !== 1 || positionals[0] !== "doctor") {
+  const [command] = positionals;
+  if (positionals.length !== 1 || (command !== "doctor" && command !== "dump")) {
     console.error(positionals.length === 0 ? HELP : `Unknown command: ${positionals.join(" ")}\n\n${HELP}`);
     return 2;
   }
   const node = checkNode(process.versions.node);
   if (node.status === "failed") {
-    console.log(formatChecks([node]));
+    // Not on standard output, where `dump` writes JSON.
+    (command === "dump" ? console.error : console.log)(formatChecks([node]));
     return 1;
   }
-  // Only now: an old Node cannot load this.
+  // Only now: an old Node cannot load these.
+  if (command === "dump") {
+    const { dump, explain } = await import("./dump.ts");
+    try {
+      console.log(await dump({ cwd: process.cwd(), config: values.config }));
+      return 0;
+    } catch (error) {
+      const message = explain(error);
+      if (message === null) throw error;
+      console.error(message);
+      return 1;
+    }
+  }
   const { doctor } = await import("./doctor.ts");
   const checks = await doctor({ cwd: process.cwd(), config: values.config });
   console.log(formatChecks(checks));

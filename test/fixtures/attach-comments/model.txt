@@ -1,0 +1,57 @@
+page namespace f "f"
+  = namespace f @2-46
+  #before before
+    = variable f::before @5
+      : Before.
+  #after after
+    = variable f::after @7
+      : After.
+  #two_comments two_comments
+    = variable f::two_comments @20
+      : First.
+      | Second.
+  #both both
+    = variable f::both @23
+      : Leading.
+      | Trailing.
+  #Alias Alias
+    = type-alias f::Alias @25
+      : An alias.
+  #one one
+    = variable f::one @28
+      : The first only.
+  #other other
+    = variable f::other @28
+  #Mode Mode
+    = enum f::Mode @30-35
+      : After the enum.
+    = enumerator f::Mode::on @31 #Mode-on
+      : Is on.
+    = enumerator f::Mode::off @33 #Mode-off
+      : Is off.
+    = enumerator f::Mode::last @34 #Mode-last
+      : Without a comma.
+  > f/Header
+  > f/A
+  > f/nolint
+  > f/one_line
+page function f/nolint "f::nolint"
+  #nolint nolint
+    = function f::nolint() @11
+      : With a NOLINT line.
+page class f/Header "f::Header"
+  = struct f::Header @13-15
+    : After the header.
+page class f/A "f::A"
+  = struct f::A @37-42
+    : After the class.
+  #x x
+    = field f::A::x @38
+      : In a class.
+  #y y
+    = field f::A::y @41 (private)
+      : Before private.
+page function f/one_line "f::one_line"
+  #one_line one_line
+    = function f::one_line() @44
+      : After a body.

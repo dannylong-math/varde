@@ -1,0 +1,24 @@
+page namespace f "f"
+  = namespace f @2-27
+  > f/Sized
+  > f/Other
+  > f/use
+page concept f/Sized "f::Sized"
+  = concept f::Sized @6-13
+    : Something with a size.
+    tparam T: The type.
+    requires t.size()
+      : Has `size()`, see {`Other` -> f/Other}.
+    requires { t.empty() }
+      : Can be empty.
+page concept f/Other "f::Other"
+  = concept f::Other @15-20
+    : After the header.
+page function f/use "f::use"
+  #use use
+    = function f::use(T) @24-25
+      : Needs {`Sized` -> f/Sized}.
+      | Something with a size.
+      tparam T: The type.
+orphan-comment a.hpp:19 This comment is inside f::Other, but not next to a declaration
+param-missing a.hpp:22 The comment of f::use does not describe the parameter t

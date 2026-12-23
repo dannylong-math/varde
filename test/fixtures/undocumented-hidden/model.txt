@@ -1,0 +1,30 @@
+page namespace f "f"
+  = namespace f @2-19
+  #Mode Mode
+    = enum f::Mode @13-16
+    = enumerator f::Mode::a @14 #Mode-a
+      : Documented.
+    = enumerator f::Mode::b @15 #Mode-b
+  > f/Partly
+  > f/yes
+page function f/yes "f::yes"
+  #yes yes
+    = function f::yes() @5
+      : Documented.
+page class f/Partly "f::Partly"
+  = struct f::Partly @8-12
+  #x x
+    = field f::Partly::x @10
+      : Documented.
+hidden undocumented f::no
+hidden undocumented f::Empty
+hidden hidden-parent f::Empty::x
+hidden undocumented f::Partly::y
+hidden undocumented f::Bare
+hidden hidden-parent f::Bare::c
+undocumented a.hpp:6 f::no has no documentation
+undocumented a.hpp:7 f::Empty has no documentation
+undocumented a.hpp:8 f::Partly has no documentation
+undocumented a.hpp:11 f::Partly::y has no documentation
+undocumented a.hpp:13 f::Mode has no documentation
+undocumented a.hpp:17 f::Bare has no documentation

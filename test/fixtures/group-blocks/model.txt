@@ -1,0 +1,53 @@
+page namespace f "f"
+  = namespace f @5-38
+  > f/Three
+  > f/one
+  > f/two
+  > f/four
+  > f/after
+  > f/open
+page function f/one "f::one"
+  #one one
+    = function f::one() @10 (group core)
+      : One.
+page function f/two "f::two"
+  #two two
+    = function f::two() @13 (group extra)
+      : Two, but elsewhere.
+page class f/Three "f::Three"
+  = struct f::Three @14 (group core)
+  #member member
+    = field f::Three::member @14
+page function f/four "f::four"
+  #four four
+    = function f::four() @21 (group core)
+      : Four.
+page topic topics/extra "extra"
+  from group extra
+  #five five
+    = variable f::five @26 (group extra, name Block)
+      : Five.
+  > f/two
+page topic topics/core "Core"
+  from group core
+  #six six
+    = variable f::six @29 (group core, name Block)
+      : Six, only this one.
+  > f/Three
+  > f/one
+  > f/four
+page function f/after "f::after"
+  #after after
+    = function f::after() @34
+page function f/open "f::open"
+  #open open
+    = function f::open() @36
+group core "Core"
+  : More of it.
+group extra "extra"
+name Block
+family-first-member a.hpp:9 Doxygen adds this comment to the group, because no blank line separates it from @{
+family-first-member a.hpp:20 Doxygen adds this comment to the group, because no blank line separates it from @{
+family-first-member a.hpp:25 Doxygen adds this comment to the group, because no blank line separates it from @{
+group-unbalanced a.hpp:33 @} without @{
+group-unbalanced a.hpp:35 @{ without @}

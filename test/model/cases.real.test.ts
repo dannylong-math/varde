@@ -1,0 +1,407 @@
+/** Small cases that need no fixture of their own. Doxygen is asked about the fixtures only. */
+import { describe, expect, it } from "vitest";
+import type { Model, Symbol } from "../../src/core/model.ts";
+import { lines, modelOf, problems } from "../support/build.ts";
+
+describe("comments", () => {
+  it("belong to what is next to them, also in unusual places", () => {
+    const model = modelOf(`namespace f {
+enum E { one /** One. */, two };
+enum F { three /// Three.
+  , four };
+typedef struct { struct { int x; } inner; ///< Inner.
+} T;
+int list[] = { 1, ')' ///< In a list.
+};
+int /** Before the name. */ name;
+/// Of the enum.
+enum { a };
+struct { /** Of x. */ int x; } point, ///< The point.
+  other;
+struct {
+  /// At the end.
+} empty;
+struct B { union { int y;
+  /// At the end.
+}; };
+}`);
+    expect(lines(model, /^(= .*(E|F|T|name|point|enum|inner)\b|:)/)).toEqual([
+      "= enum f::E @2", "= enumerator f::E::one @2 #E-one", ": One.", "= enumerator f::E::two @2 #E-two",
+      "= enum f::F @3-4", "= enumerator f::F::three @3-4 #F-three", ": Three.", "= enumerator f::F::four @4 #F-four",
+      "= type-alias f::T @5-6",
+      "= variable f::name @9", ": Before the name.",
+      "= enum (anonymous) @11", ": Of the enum.", "= enumerator f::a @11 #enum-a-a",
+      "= variable f::point @12", ": The point.",
+      ": Of x.",
+      "= struct f::T @5-6",
+      "= field f::T::inner @5", ": Inner.", "= field f::T::x @5",
+    ]);
+    expect(problems(model)).toEqual([
+      "orphan-comment a.hpp:7 This comment is inside f::list, but not next to a declaration",
+      "orphan-comment a.hpp:15 This comment is inside f::empty, but not next to a declaration",
+      "orphan-comment a.hpp:18 This comment is inside this union, but not next to a declaration",
+    ]);
+  });
+
+  it("report `///<` with nothing before it", () => {
+    expect(problems(modelOf("///< Nothing.\nnamespace f {}"))).toEqual([
+      "orphan-comment a.hpp:1 There is no declaration before this comment that it can document",
+    ]);
+  });
+
+  it("need the folder in @file when several files have the name", () => {
+    const model = modelOf({
+      "a.hpp": "/// @file x.hpp\n/// Which?\n\n/// @file two/x.hpp\n/// This.", "one/x.hpp": "/// @file x.hpp\n/// Own.", "two/x.hpp": "",
+    });
+    expect(lines(model, /^(file|:)/)).toEqual(["file one/x.hpp", ": Own.", "file two/x.hpp", ": This."]);
+    expect(problems(model)).toContain("orphan-comment a.hpp:1 Several files are called x.hpp");
+  });
+});
+
+describe("blocks", () => {
+  it("of @name without braces end at the next one, at @} and at the end of the scope", () => {
+    const model = modelOf(`namespace f {
+/// @{
+/// @name One
+
+int a;
+/// @name Two
+
+int b;
+/// @}
+int c;
+struct A {
+  /// @name In a class
+  int x;
+};
+int d;
+/// @name One
+/// Again.
+
+int e;
+}
+/// @name Outside
+
+/// @file`, { namespaces: ["::"] });
+    expect(lines(model, /^(= (variable|field)|name)/)).toEqual([
+      "= variable f::a @5 (name One)", "= variable f::b @8 (name Two)", "= variable f::c @10", "= variable f::d @15",
+      "= variable f::e @19 (name One)", "= field f::A::x @13 (name In a class)",
+      "name One", "name Two", "name In a class in f::A", "name One", "name Outside",
+    ]);
+    expect(Object.keys(model.namedSections)).toEqual(["f@One", "f@Two", "f::A@In a class", "f@One~2", "@Outside"]);
+  });
+
+  it("must close in the scope that they open in", () => {
+    expect(problems(modelOf("namespace f {\n/// @{\nstruct A {\n  /// @}\n  int x;\n};\n}"))).toEqual([
+      "group-unbalanced a.hpp:4 @} closes the @{ of line 2, which is in another scope",
+    ]);
+  });
+
+  it("of one group can be in several places, but it has one title", () => {
+    const model = modelOf(`/// @addtogroup g
+/// First.
+
+/// @defgroup g Title
+/// Second.
+
+/// @defgroup g Title
+
+/// @addtogroup g Ignored
+
+/// @defgroup g Other
+`);
+    expect(lines(model, /^(group|:|\|)/)).toEqual(['group g "Title"', ": First.", "| Second."]);
+    expect(problems(model)).toEqual([
+      "unresolved-link -:0 There is no namespace f in the headers", 'malformed-command a.hpp:11 The group g already has the title "Title"',
+    ]);
+  });
+});
+
+describe("problems", () => {
+  it("include Clang's, first those without a place and last those of other files", () => {
+    const model = modelOf({
+      "a.hpp": '#include "other.h"\n#warning "careful"\nnamespace f { Missing x; }', "other.h": "int y = nothing;",
+    }, { namespaces: ["f", "g"] });
+    expect(model.problems.map(({ rule, severity, file, line }) => [rule, severity, file?.replace(/^.*\//, "") ?? null, line])).toEqual([
+      ["unresolved-link", "warning", null, 0],
+      ["clang-error", "warning", "a.hpp", 2],
+      ["clang-error", "error", "a.hpp", 3],
+      ["clang-error", "error", "other.h", 1],
+    ]);
+  });
+
+  it("count the comments in skipped code", () => {
+    expect(problems(modelOf("namespace f {\n#if 0\n/// A.\nint a;\n/// B.\nint b;\n#endif\n#if 0\n// Ordinary.\n#endif\n}\n#if 0\nint c;"))).toContain(
+      "skipped-code a.hpp:3 The preprocessor skips lines 3 to 6, which contain 2 documentation comments",
+    );
+  });
+
+  it("suggest the only name that is left, and otherwise nothing special", () => {
+    const { problems: found } = modelOf("namespace f {\n/// @param one A.\n/// @param c B.\nvoid go(int a, int b, int c);\n/// @param one A.\nvoid to(int a);\n}");
+    expect(found.map(({ suggestion }) => suggestion)).toEqual(["Correct the name, or remove the description", "Did you mean a?"]);
+  });
+
+  it("don't ask for documentation of what is defaulted or private", () => {
+    const model = modelOf("/// F.\nnamespace f {\nstruct A {\n  A() = default;\n  void go();\n private:\n  int x;\n};\n}", { lint: { undocumented: true } });
+    expect(problems(model).slice(-2)).toEqual(["undocumented a.hpp:3 f::A has no documentation", "undocumented a.hpp:5 f::A::go has no documentation"]);
+  });
+
+  it("find the line of a formula that has only an environment", () => {
+    const model = modelOf("namespace f {\n/// A.\n///\n/// \\f[\\begin{nope}\\end{nope}\\f]\nint a;\n}");
+    expect(model.problems).toMatchObject([{ rule: "math-invalid", line: 2 }]);
+  });
+});
+
+it("warns about using declarations in classes, which are not mistakes", () => {
+  const model = modelOf("namespace f {\nstruct A { void go(); };\nstruct B : private A {\n  using A::go;\n};\n}");
+  expect(model.problems).toMatchObject([{
+    rule: "unhandled-declaration", severity: "warning", line: 4, message: "The inherited member that this using declaration names is not listed in this class",
+  }]);
+});
+
+it("can handle names that every JavaScript object has", () => {
+  const model = modelOf(`/// @defgroup constructor Group
+/// @defgroup __proto__ Other
+/// @ingroup constructor
+namespace f {
+/// @name valueOf
+/// @{
+
+/// \`toString\`, hasOwnProperty() and @ref constructor.
+/// @ingroup __proto__
+struct toString { operator toString(); int constructor; };
+/// @ingroup constructor
+void hasOwnProperty(int valueOf);
+/// @ingroup toString
+void __proto__();
+/// @}
+}
+namespace constructor { int toString; }
+/// @ref __proto__
+void valueOf();`, { namespaces: ["::"], families: { names: false } });
+  expect(Object.keys(model.pages)).toEqual([
+    "f", "f/toString", "f/hasOwnProperty", "f/__proto__", "constructor", "valueOf", "topics/constructor", "topics/__proto__", "global",
+  ]);
+  // `constructor` is a group and a namespace.
+  expect(lines(model, /^(#|:)/)).toEqual([
+    ": `toString`, {hasOwnProperty() -> f/hasOwnProperty#hasOwnProperty} and {constructor ?}.", "#operator-toString operator toString",
+    "#constructor constructor", "#hasOwnProperty hasOwnProperty", "#__proto__ __proto__", "#toString toString",
+    "#valueOf valueOf", ": {Other -> topics/__proto__}",
+  ]);
+  expect(problems(model).filter((problem) => !problem.startsWith("clang-error"))).toEqual([
+    "unresolved-link a.hpp:8 constructor means several things", "unresolved-link a.hpp:13 There is no group toString",
+  ]);
+  expect(Object.keys((JSON.parse(JSON.stringify(model)) as Model).groups)).toEqual(["constructor", "__proto__"]);
+});
+
+describe("documentation", () => {
+  it("of several comments is joined, without saying anything twice", () => {
+    const model = modelOf(`namespace f {
+/// Go [K].
+///
+/// @return One.
+/// @retval 0 Good.
+/// @throws E Bad.
+int go();
+/// Went [Pa].
+/// @return Two [K].
+/// @retval 0 Good.
+/// @retval 1 Worse.
+/// @throws E Bad.
+/// @throws F Worst.
+inline int go() { return 0; }
+/// @return Only here.
+int to();
+/// @return Only here.
+inline int to() { return 0; }
+/// Size [K].
+extern int size;
+/// Again [Pa].
+extern int size;
+}`);
+    expect(lines(model, /^([:|]|returns|retval|throws)/)).toEqual([
+      ": Size. [K]", "| Again. [Pa]", ": Go [K].", "| Went [Pa].", "returns One. / Two. [K]", "retval 0: Good.", "retval 1: Worse.",
+      "throws E: Bad.", "throws F: Worst.", "returns Only here.",
+    ]);
+  });
+
+  it("that is copied loses its anchors, and gives way to what is there", () => {
+    const model = modelOf(`namespace f {
+/// Size [K]. @anchor here
+///
+/// See @ref here.
+extern int size;
+/// @copydoc size
+extern int other;
+/// @copydoc size
+void go();
+/// All.
+/// @retval 0 Good.
+/// @throws E Bad.
+int all();
+/// @copydoc all
+/// @retval 1 Own.
+/// @throws F Own.
+int own();
+/// @copydoc all
+int none();
+/// Text.
+/// @copydoc other
+void text();
+}`);
+    expect(lines(model, /^([:|]|retval|throws)/)).toEqual([
+      ": Size [K]. (anchor here)", "| See {here -> f#here}.", ": Size [K].", "| See {here -> f#here}.", ": Size [K].", "| See {here -> f#here}.",
+      ": All.", "retval 0: Good.", "throws E: Bad.", ": All.", "retval 1: Own.", "throws F: Own.", ": All.", "retval 0: Good.", "throws E: Bad.",
+      ": Text.", "| Size [K].", "| See {here -> f#here}.",
+    ]);
+  });
+
+  it("is not copied when only an overload would tell which one", () => {
+    const model = modelOf("namespace f {\n/// A.\nvoid go(int);\n/// B.\nvoid go(char);\n/// @copydoc go\nextern int size;\n}");
+    expect(problems(model)).toEqual(["unresolved-link a.hpp:6 Nothing copied: go means several symbols"]);
+  });
+
+  it("next to a parameter can have several paragraphs and a table", () => {
+    const model = modelOf(`namespace f {
+void go(int a /**< @note Only a note. */);
+/// | \`go\` | b |
+/// |-|-|
+/// | c | go() |
+///
+/// > See go().
+///
+/// @par Title
+/// Not [a link](https://example.org), but [go](@ref go "Go").
+void to();
+}`);
+    expect(lines(model, /^(param|table|quote|par)/)).toEqual([
+      "param a: note: Only a note.", "table {`go` -> f/go#go} | b", "table c | {go() -> f/go#go}", "quote | See {go() -> f/go#go}.",
+      "par (Title): Not [a link](https://example.org), but {go -> f/go#go}.",
+    ]);
+  });
+
+  it("takes default values from any declaration", () => {
+    const model = modelOf("namespace f {\ntemplate <class T = int> void go(T x);\ntemplate <class T> void go(T x = 1);\n/// This.\ntemplate <class T> void go(T x) {}\n}");
+    const go = Object.values(model.symbols).find(({ name }) => name === "go") as Symbol;
+    expect([go.params[0]?.default, go.templateParams[0]?.default]).toEqual([[{ kind: "text", text: "1" }], [{ kind: "text", text: "int" }]]);
+  });
+});
+
+describe("links", () => {
+  it("don't lead anywhere when a label or a symbol has several meanings", () => {
+    const model = modelOf(`/// @defgroup go Go
+/// @defgroup twice Title \`x\`
+namespace f {
+/// See @ref go, @ref twice "it", @ref twice and @ref here.
+void go();
+/// @anchor here A.
+int a;
+/// @anchor here B.
+int b;
+/// @name Block
+/// @anchor inside C.
+/// @{
+
+int c;
+/// @}
+/// See @ref inside and @ref hidden.
+int d;
+}
+/// @name Nowhere
+/// @anchor hidden D.
+`);
+    expect(lines(model, /See/)).toEqual([
+      ": See {inside -> f#inside} and {hidden ?}.", ": See {go ?}, {it -> topics/twice}, {Title `x` -> topics/twice} and {here ?}.",
+    ]);
+    expect(problems(model).filter((problem) => problem.startsWith("unresolved"))).toEqual([
+      "unresolved-link a.hpp:4 go means several things", "unresolved-link a.hpp:4 here means several things",
+      "unresolved-link a.hpp:16 hidden matches nothing",
+    ]);
+  });
+
+  it("suggest full names", () => {
+    const model = modelOf("namespace f {\nnamespace a { struct X {}; }\nnamespace b { struct X {}; }\n/// @ref X, @ref ++ and @ref f::Y\nvoid go();\n}");
+    expect(model.problems.map(({ suggestion }) => suggestion)).toEqual([
+      "Write the full name, such as f::a::X or f::b::X", "Correct the name, or put it in backticks if it needs no link",
+      "Correct the name, or put it in backticks if it needs no link",
+    ]);
+  });
+
+  it("look through bases that are found twice, and stop at unknown ones", () => {
+    const model = modelOf(`namespace f {
+struct Top { int top; };
+struct Left : virtual Top {};
+struct Right : virtual Top {};
+/// \`top\` and \`nothing\`.
+struct Bottom : Left, Right {};
+/// \`top\`.
+template <class T> struct Unknown : T {};
+}`);
+    expect(lines(model, /^:/)).toEqual([": {`top` -> f/Top#top} and `nothing`.", ": `top`."]);
+  });
+
+  it("prefer a class to its guides and to an alias with the same name", () => {
+    const model = modelOf("namespace f {\ntemplate <class T> struct Box { Box(T); };\nBox(int) -> Box<int>;\ntypedef struct { } Old;\n/// `Box` and `Old`.\nvoid go();\n}");
+    expect(lines(model, /^:/)).toEqual([": {`Box` -> f/Box} and {`Old` -> f/Old}."]);
+  });
+
+  it("find names in running text only where they stand alone", () => {
+    const model = modelOf("namespace f {\nvoid go();\n/// go() a.go() go()() f::go go(1) x::go() *go()*\nvoid to();\n}");
+    expect(lines(model, /^:/)).toEqual([
+      ": {go() -> f/go#go} a.go() go()() {f::go -> f/go#go} go(1) x::go() *{go() -> f/go#go}*",
+    ]);
+  });
+});
+
+describe("pages", () => {
+  it("of a nested namespace keep its full path, also when the outer one is hidden", () => {
+    expect(Object.keys(modelOf("namespace a::b { void go(); }", { namespaces: ["a::b"] }).pages)).toEqual(["a/b", "a/b/go"]);
+  });
+
+  it("can be families by choice", () => {
+    const source = "/// @defgroup g G\nnamespace f {\n/// @ingroup g\nvoid go();\n/// @name N\n/// @{\n\nvoid to();\n/// @}\n}";
+    const kinds = (families: object): string[] => Object.values(modelOf(source, { families }).pages).map(({ path }) => path);
+    expect(kinds({})).toEqual(["f", "f/go", "f/n", "topics/g"]);
+    expect(kinds({ groups: ["g"] })).toEqual(["f", "f/g", "f/n"]);
+    expect(kinds({ groups: "off", names: false })).toEqual(["f", "f/go", "f/to", "topics/g"]);
+  });
+
+  it("of families are in the scope around all members", () => {
+    const model = modelOf(`/// @defgroup g G
+namespace f {
+namespace a { /** @ingroup g */ void go(); }
+namespace b { /** @ingroup g */ void go(); }
+}
+/// @ingroup g
+void go();
+`, { namespaces: ["::"], families: { groups: ["g"] } });
+    expect(Object.keys(model.pages)).toEqual(["f", "f/a", "g", "f/b", "global"]);
+  });
+
+  it("warn when an overload is outside the family of the others", () => {
+    const model = modelOf("namespace f {\n/// @name N\n/// @{\n\n/// One.\nvoid go();\n/// @}\n/// Two.\nvoid go(int);\n}");
+    expect(problems(model)).toEqual([
+      "family-conflict a.hpp:9 This overload of f::go is shown in the family @name N, as another one is in it",
+    ]);
+  });
+
+  it("have a place for a guide whose class has no documentation, and for things without any name", () => {
+    const guide = modelOf("namespace f {\ntemplate <class T> struct Box { Box(T); };\n/// Text.\nBox(int) -> Box<int>;\n}", { include: { undocumented: false } });
+    expect(lines(guide, /^#/)).toEqual(["#Box-deduction-guide Box"]);
+    const model = modelOf("namespace f {\nstruct A { union { struct { }; }; };\n}");
+    expect(lines(model, /^#/)).toEqual(["#union-anonymous (union)", "#struct-anonymous (struct)"]);
+  });
+
+  it("keep a namespace that is hidden inside a documented one apart from undocumented symbols", () => {
+    const model = modelOf("namespace f {\nnamespace detail { int x; }\n/// Y.\nint y;\n}\nint z;", { include: { undocumented: false } });
+    expect(lines(model, /^(hidden|= variable)/)).toEqual([
+      "= variable f::y @4", "hidden internal-namespace f::detail", "hidden hidden-parent f::detail::x", "hidden outside-namespaces z",
+    ]);
+  });
+
+  it("name anonymous things in the list of hidden ones", () => {
+    expect(lines(modelOf("namespace { union { int x; }; }"), /^hidden/)).toEqual([
+      "hidden outside-namespaces (namespace)", "hidden outside-namespaces (union)", "hidden outside-namespaces x",
+    ]);
+  });
+});

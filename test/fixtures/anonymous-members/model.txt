@@ -1,0 +1,44 @@
+page namespace f "f"
+  = namespace f @2-25
+  #enum-loose (enum)
+    = enum (anonymous) @17
+    = enumerator f::loose @17 #enum-loose-loose
+    = enumerator f::other @17 #enum-loose-other
+      : Named.
+  #Old Old
+    = type-alias f::Old @23
+  > f/A
+  > f/Old
+  > f/go
+page class f/A "f::A"
+  = struct f::A @4-16
+  #union-whole (union)
+    = union (anonymous) @6-9
+      : Two views of one number.
+  #whole whole
+    = field f::A::whole @7
+      : As a whole.
+  #real real
+    = field f::A::real @8
+  #struct-x (struct)
+    = struct (anonymous) @11-13
+  #point point
+    = field f::A::point @11-13
+      : Its position.
+  #x x
+    = field f::A::x @12
+  #enum-red (enum)
+    = enum (anonymous) @15
+      : Colours.
+    = enumerator f::A::red @15 #enum-red-red
+    = enumerator f::A::green @15 #enum-red-green
+page function f/go "f::go"
+  #go go
+    = function f::go(A) @20
+      : Uses `whole`, {`A::real` -> f/A#real}, {`A::red` -> f/A#enum-red-red} and {`loose` -> f#enum-loose-loose}.
+page class f/Old "f::Old"
+  = struct f::Old @23
+    : A C struct.
+  #c c
+    = field f::Old::c @23
+param-missing a.hpp:19 The comment of f::go does not describe the parameter a

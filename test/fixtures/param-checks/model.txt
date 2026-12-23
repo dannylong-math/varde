@@ -1,0 +1,68 @@
+page namespace f "f"
+  = namespace f @2-44
+  #Callback Callback
+    = type-alias f::Callback @39
+      : Calls back.
+      param x: The number.
+  > f/A
+  > f/typo
+  > f/make
+  > f/result
+  > f/status
+  > f/unknown
+  > f/variadic
+  > f/pack
+page function f/typo "f::typo"
+  #typo typo
+    = function f::typo(int, int, int) @7
+      : Misspelt.
+      param nmae: Its name.
+      param size, count: Two at once.
+page function f/make "f::make"
+  #make make
+    = function f::make() @12
+      : Wrong template parameter.
+      tparam U: A type.
+      returns Something.
+page function f/result "f::result"
+  #result result
+    = function f::result(int) @16
+      : No result.
+      param a: A number.
+page function f/status "f::status"
+  #status status
+    = function f::status() @19
+      : Status.
+      retval 0: Fine.
+page function f/unknown "f::unknown"
+  #unknown unknown
+    = function f::unknown() @21
+      : Nothing to say about `auto`.
+page function f/variadic "f::variadic"
+  #variadic variadic
+    = function f::variadic(int, ...) @25
+      : Variable.
+      param rest: More.
+      param ...: Even more.
+page function f/pack "f::pack"
+  #pack pack
+    = function f::pack(Args...) @28
+      : Pack.
+      param args: All.
+page class f/A "f::A"
+  = struct f::A @30-35
+  #operator-assign operator=
+    = method f::A::operator=(const A&) @32
+      : Default.
+  #A A
+    = constructor f::A::A(int) @34
+      : Makes it.
+page namespace global "Global scope"
+  #F_CALL F_CALL
+    = macro F_CALL @42
+      param nobody: Wrong.
+param-mismatch a.hpp:5 f::typo has no parameter nmae
+param-mismatch a.hpp:10 f::make has no template parameter U
+param-missing a.hpp:14 The comment of f::result does not describe the return value
+param-missing a.hpp:33 The comment of f::A::A does not describe the parameter size
+param-mismatch a.hpp:41 F_CALL has no parameter nobody
