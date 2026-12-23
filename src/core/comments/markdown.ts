@@ -8,6 +8,7 @@ import { markdownToMdast, mdxToMdast } from "satteri";
 import type { Block, Inline, SymbolRef } from "../model.ts";
 import { type GuideNode, type Mention, mentionsIn, readSource } from "../guides/mentions.ts";
 import { type Item, isSymbolName, pending, type Span } from "./commands.ts";
+import { content, tidy, TreeBuilder } from "./html.ts";
 
 export type Features = NonNullable<NonNullable<Parameters<typeof markdownToMdast>[1]>["features"]>;
 type Root = Exclude<ReturnType<typeof markdownToMdast>, Promise<unknown>>;
@@ -17,7 +18,7 @@ type Definition = Extract<Node, { type: "definition" }>;
 /** All that Sätteri makes of blocks and of their text, with the features below. */
 type BlockNode = Extract<
   Node,
-  { type: "paragraph" | "heading" | "thematicBreak" | "blockquote" | "code" | "html" | "list" | "table" | "definition" }
+  { type: "heading" | "thematicBreak" | "blockquote" | "code" | "html" | "list" | "table" | "definition" }
 >;
 type TextNode = Extract<
   Node,
@@ -153,14 +154,23 @@ export class MarkdownReader {
   #blocks(nodes: Node[], context: Context): Block[] {
     if (context.depth === MAX_DEPTH && nodes.length > 0) return [{ type: "paragraph", children: [this.#asWritten(nodes, context)] }];
     const inner = { ...context, depth: context.depth + 1 };
-    return nodes.flatMap((node) => this.#block(node, inner));
+    /** The content of each paragraph, and other blocks as they are. */
+    const parts = nodes.map((node) => (node.type === "paragraph" ? node.children.flatMap((child) => this.#pieces(child, inner)) : this.#block(node, inner)));
+    const items = parts.flat().flatMap((part) => ("item" in part ? [part.item] : []));
+    const tree = new TreeBuilder(items, MAX_DEPTH - context.depth);
+    for (const part of parts) {
+      for (const one of part) {
+        if ("item" in one) tree.add(one.item);
+        else tree.block(one);
+      }
+      tree.endParagraph();
+    }
+    return tree.blocks();
   }
 
   #block(any: Node, context: Context): Block[] {
     const node = any as BlockNode;
     switch (node.type) {
-      case "paragraph":
-        return this.#paragraph(node.children, context);
       case "heading":
         return [{ type: "heading", level: node.depth, children: this.#inlines(node.children, context) }];
       case "thematicBreak":
@@ -205,37 +215,21 @@ export class MarkdownReader {
     }
   }
 
-  /** A paragraph, split where a block such as a displayed formula stands in it. */
-  #paragraph(nodes: Node[], context: Context): Block[] {
-    const blocks: Block[] = [];
-    let inlines: Inline[] = [];
-    const finish = () => {
-      const children = tidy(inlines);
-      if (children.length > 0) blocks.push({ type: "paragraph", children });
-      inlines = [];
-    };
-    for (const { item } of nodes.flatMap((node) => this.#pieces(node, context))) {
-      if (item.display === "inline") inlines.push(item.value);
-      else {
-        finish();
-        blocks.push(item.value);
-      }
-    }
-    finish();
-    return blocks;
-  }
-
   /** Content of something that can't contain blocks. */
   #inlines(nodes: Node[], context: Context): Inline[] {
     if (context.depth === MAX_DEPTH && nodes.length > 0) return [this.#asWritten(nodes, context)];
     const inner = { ...context, depth: context.depth + 1 };
-    return tidy(nodes.flatMap((node) => this.#pieces(node, inner)).map(({ item, source }) => {
-      if (item.display === "inline") return item.value;
-      const { value } = item;
-      if (value.type === "math") return value;
-      if (value.type === "code" || value.type === "verbatim") return { type: "code", text: value.text, ref: null };
-      return { type: "unknown-command", text: source };
-    }));
+    const pieces = nodes.flatMap((node) => this.#pieces(node, inner));
+    const inlines = (value: Block, source: string): Inline[] => (value.type === "snippet" ? [{ type: "unknown-command", text: source }] : content(value));
+    if (pieces.every(({ item }) => item.display !== "tag")) {
+      return tidy(pieces.flatMap(({ item, source }) => (item.display === "inline" ? [item.value] : inlines(item.value as Block, source))));
+    }
+    const tree = new TreeBuilder(pieces.map(({ item }) => item), MAX_DEPTH - context.depth);
+    for (const { item, source } of pieces) {
+      if (item.display !== "block") tree.add(item);
+      else for (const value of inlines(item.value, source)) tree.add({ display: "inline", value });
+    }
+    return tree.inlines();
   }
 
   #pieces(any: Node, context: Context): Piece[] {
@@ -269,8 +263,11 @@ export class MarkdownReader {
       }
       case "break":
         return one({ type: "break" });
-      case "html":
-        return one({ type: "html", html: this.#restore(node.value) });
+      case "html": {
+        // The tags that are known have been taken out before, so this is a comment, or only looks like a tag.
+        const html = this.#restore(node.value);
+        return one(/^<\/?[a-zA-Z]/.test(html) ? { type: "text", text: html } : { type: "html", html });
+      }
       case "link":
         return link(node.url, node.title, node.children);
       case "linkReference": {
@@ -291,7 +288,7 @@ export class MarkdownReader {
     const [before, index, after] = url.split(this.#placeholder);
     if (before !== "" || after !== "" || index === undefined) return null;
     const { item } = this.#held[Number(index)] as Piece;
-    if (item.value.type !== "symbol") return null;
+    if (item.display !== "inline" || item.value.type !== "symbol") return null;
     const { ref, children } = item.value;
     return children.every((child) => child.type === "text" && child.text === ref.query) ? ref : null;
   }
@@ -307,32 +304,12 @@ export class MarkdownReader {
 
   /** Puts back how the items were written, for places that hold only text. But `@@` always stands for `@`. */
   #restore(text: string): string {
-    const write = ({ item, source }: Piece): string => (item.value.type === "text" ? item.value.text : source);
+    const write = ({ item, source }: Piece): string => (item.display === "inline" && item.value.type === "text" ? item.value.text : source);
     return text
       .split(this.#placeholder)
       .map((part, index) => (index % 2 === 0 ? part : write(this.#held[Number(part)] as Piece)))
       .join("");
   }
-}
-
-/** Joins neighbouring texts, turns line breaks into spaces and removes spaces at both ends. */
-function tidy(inlines: Inline[]): Inline[] {
-  const result: Inline[] = [];
-  for (const inline of inlines) {
-    const last = result.at(-1);
-    if (inline.type === "text" && last?.type === "text") result[result.length - 1] = { type: "text", text: last.text + inline.text };
-    else result.push(inline);
-  }
-  return result
-    .map((inline, index) => {
-      if (inline.type !== "text") return inline;
-      const lines = inline.text.split(/\n\s*/);
-      let text = lines.map((line, at) => (at < lines.length - 1 ? line.trimEnd() : line)).join(" ");
-      if (index === 0) text = text.trimStart();
-      if (index === result.length - 1) text = text.trimEnd();
-      return { ...inline, text };
-    })
-    .filter((inline) => inline.type !== "text" || inline.text !== "");
 }
 
 /** What the source of a guide, without its front matter, says about C++. Throws for MDX that can't be read. */

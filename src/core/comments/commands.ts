@@ -3,7 +3,9 @@
  * except that commands inside code are not commands.
  */
 import type { Block, DocParam, Inline, NoteKind, RuleName, SymbolRef } from "../model.ts";
-import { adviseUnsupported, UNSUPPORTED } from "./doxygen.ts";
+import { type Aliases, argumentsOf, findBraces, splitArguments } from "./aliases.ts";
+import { adviseUnsupported, LEFT_OUT, UNSUPPORTED } from "./doxygen.ts";
+import { CODE_TAGS, decodeEntities, HIDDEN_TAGS, lengthOf, readTag, TAG, type Tag } from "./html.ts";
 import { countWhere, startsOfLines } from "./scan.ts";
 
 /** A stretch of the comment's text. */
@@ -17,8 +19,8 @@ export type Section =
   | { type: "brief" | "details" | "return" }
   | { type: "param" | "tparam"; names: string[]; direction: DocParam["direction"] }
   | { type: "retval" | "throws"; name: string }
-  /** For `par`, the rest of the line is its title. */
-  | { type: "note"; kind: NoteKind };
+  /** For `par`, the rest of the line is its title, unless there is one here. */
+  | { type: "note"; kind: NoteKind; title?: string };
 
 export type CopyKind = "copydoc" | "copybrief" | "copydetails";
 
@@ -29,17 +31,23 @@ export type Structure =
   | { type: "file" | "namespace"; name: string }
   | { type: "ingroup"; ids: string[] }
   | { type: "copy"; kind: CopyKind; ref: SymbolRef }
+  /** The name of the class that a function belongs to. */
+  | { type: "relates"; name: string }
   | { type: "internal" | "open" | "close" };
 
 /** Something that takes a place in the text, and that Markdown must not look into. */
-export type Item = { display: "inline"; value: Inline } | { display: "block"; value: Block };
+export type Item = { display: "inline"; value: Inline } | { display: "block"; value: Block } | { display: "tag"; value: Tag };
 
 type TokenContent =
   | { type: "item"; item: Item }
   | { type: "section"; section: Section }
   | { type: "structure"; structure: Structure }
   /** Code or an HTML comment, for Markdown to read. */
-  | { type: "protected" };
+  | { type: "protected" }
+  /** `@li`: the start of an item of a list. */
+  | { type: "bullet" }
+  /** Only when the names of aliases are asked for. */
+  | { type: "alias"; name: string; argument: string | null };
 
 export type Token = Span & TokenContent;
 
@@ -54,8 +62,10 @@ export interface Mistake {
 /** `returns` and the like are Doxygen's other names for the same commands. */
 const SYNONYMS = new Map([
   ["returns", "return"], ["result", "return"], ["throw", "throws"], ["exception", "throws"], ["sa", "see"], ["remarks", "remark"],
-  ["short", "brief"],
+  ["short", "brief"], ["e", "em"], ["a", "em"], ["arg", "li"], ["authors", "author"], ["related", "relates"], ["relatedalso", "relates"], ["relatesalso", "relates"],
 ]);
+/** What is shown as a note with this title. */
+const TITLES = new Map([["author", "Author"], ["authors", "Authors"], ["date", "Date"], ["version", "Version"]]);
 const NOTES = [
   "note", "warning", "attention", "remark", "deprecated", "since", "todo", "see", "par", "pre", "post", "invariant",
 ] as const satisfies NoteKind[];
@@ -63,8 +73,14 @@ const NOTES = [
 const DIVIDERS = [
   ...NOTES, "brief", "details", "param", "tparam", "return", "retval", "throws", "defgroup", "addtogroup", "ingroup",
   "name", "file", "namespace", "internal", "copydoc", "copybrief", "copydetails",
+  "returns", "result", "throw", "exception", "sa", "remarks", "short", "author", "authors", "date", "version", "relates", "related", "relatesalso", "relatedalso",
 ];
-const COMMANDS = [...DIVIDERS, "anchor", "ref", "c", "p", "code", "endcode", "snippet", "verbatim", "endverbatim"];
+const COMMANDS = [
+  ...DIVIDERS, "anchor", "ref", "c", "p", "code", "endcode", "snippet", "verbatim", "endverbatim", "e", "em", "a", "b", "n", "li", "arg", "image", "cite", ...LEFT_OUT.keys(),
+];
+
+/** Those that mean something else in formulas. */
+const TEX: ReadonlySet<string> = new Set(["a", "b", "e", "em", "n", "dot", "date", "author", "cite"]);
 
 const DIVIDER = `[@\\\\](?:${DIVIDERS.join("|")})(?=[\\s[]|$)`;
 /** A command that a space follows, as it does in a sentence but seldom in a path. */
@@ -77,7 +93,7 @@ const NEXT_COMMAND = `(?<stop>\\n[ \\t]*${DIVIDER})`;
 const NEXT_PARAGRAPH = `(?<stop>\\n[ \\t]*(?:\\n|${DIVIDER}))`;
 
 /** What may be a command, or keep something else from being one. */
-const START = new RegExp(
+const startWith = (dollars: boolean): RegExp => new RegExp(
   [
     // A fence, possibly in a list or a quote.
     "^[ \\t]*(?:(?:[-*+]|\\d{1,9}[.)]|>)[ \\t]+)*(?<fence>`{3,}(?![^\\n]*`)|~{3,})",
@@ -89,12 +105,16 @@ const START = new RegExp(
     // Sätteri drops the first and changes the second.
     "(?<odd>[\\uFEFF\\p{Cs}])",
     "[@\\\\]f(?<formula>[$[{])",
+    TAG,
+    ...(dollars ? ["(?<dollars>\\${1,2})"] : []),
     // Not in the middle of words, addresses and paths. After `:` and the like only when it can't be `C:\file`.
     `(?:(?<![\\p{L}\\p{N}]_{0,9}|[./:])|(?<=[.:])(?<!(?<![\\p{L}\\p{N}])\\p{L}:|(?<![^\\s(])\\.{1,2})(?=${SPACED})|(?<=/)(?=[@\\\\](?:c|p|ref)[ \\t])|(?<![\\p{L}\\p{N}]:)(?=\\\\n(?:\\s|$)))` +
       "[@\\\\](?<command>[{}]|f[\\]}]|[a-zA-Z]\\w*)",
   ].join("|"),
   "gmu",
 );
+const START = startWith(false);
+const START_WITH_DOLLARS = startWith(true);
 
 /**
  * A formula between dollars: the text before a command in it, and the text from there on. As in Markdown dialects that
@@ -138,6 +158,10 @@ const PATTERNS = {
   braces: /\{([^}\n]*)\}/y,
   quoted: /[ \t]*(?:\n[ \t]*)?"((?:[^"\n]|\n(?![ \t]*\n))*)"/y,
   line: /([^\n]*)/y,
+  key: /[ \t]+([\p{L}\p{N}_][^\s,;(){}[\]"'<>\\@]*)/uy,
+  picture: /(?:\{[^}\n]*\})?[ \t]+((?:html|latex|docbook|rtf|xml)[ \t]+(?:"[^"\n]+"|[^\s"]+))/y,
+  caption: /[ \t]*"((?:[^"\\\n]|\\.)*)"/y,
+  dimension: /[ \t]+((?:width|height)=\S+)/y,
   /** The rest of the line, up to `@{` or a command that starts something else. */
   title: new RegExp(`([^\\n]*?)(?=[ \\t]*(?:\\n|$|(?<![\\p{L}\\p{N}_@\\\\])(?:[@\\\\][{}]|${DIVIDER})))`, "uy"),
 };
@@ -147,10 +171,28 @@ export function isSymbolName(text: string): boolean {
   return /^(?:::)?(?:[\p{L}_][\p{L}\p{N}_]*(?:<[^<>()]*>)?::)*(?:operator *(?:\(\)|[^\s\w()]+)|~?[\p{L}_][\p{L}\p{N}_]*(?:<[^<>()]*>)?)(?:\([^()]*\))?$/u.test(text);
 }
 
+export interface CommandOptions {
+  /** Whether `$x$` is a formula. */
+  dollars?: boolean;
+  aliases?: Aliases;
+  /** Whether to give the places of aliases, instead of reporting them. */
+  findAliases?: boolean;
+}
+
+/** KaTeX has no `eqnarray`, and knows some environments only for formulas on a line of their own. */
+export function adaptFormula(tex: string, isBlock: boolean): string {
+  const adapted = tex.replace(/\\(begin|end)\{eqnarray\*?\}/g, (_, side: string) => (side === "begin" ? "\\begin{darray}{rcl}" : "\\end{darray}"));
+  return isBlock ? adapted : adapted.replace(/\\(begin|end)\{(align|gather)\*?\}/g, "\\$1{$2ed}").replace(/\\(?:begin|end)\{equation\*?\}/g, "").trim();
+}
+
 export const pending = (query: string): SymbolRef => ({ query, target: null, status: "pending" });
 
 /** Finds the commands, in order. `code` is where Markdown sees code, also in order. */
-export function findCommands(text: string, code: readonly Span[] = []): { tokens: Token[]; mistakes: Mistake[] } {
+export function findCommands(text: string, code: readonly Span[] = [], options: CommandOptions = {}): { tokens: Token[]; mistakes: Mistake[] } {
+  const { dollars = false, aliases = {}, findAliases = false } = options;
+  const START_HERE = dollars ? START_WITH_DOLLARS : START;
+  /** Made when an alias needs it. */
+  let braces: Map<number, number> | null = null;
   const tokens: Token[] = [];
   const mistakes: Mistake[] = [];
   const lineStarts = startsOfLines(text);
@@ -179,12 +221,12 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
 
   for (;;) {
     const last = pos;
-    START.lastIndex = pos;
-    const match = START.exec(text);
+    START_HERE.lastIndex = pos;
+    const match = START_HERE.exec(text);
     if (!match) return { tokens, mistakes };
     const start = match.index;
-    pos = START.lastIndex;
-    const { fence, ticks, html, at, odd, formula, command } = match.groups as Record<string, string | undefined>;
+    pos = START_HERE.lastIndex;
+    const { fence, ticks, html, at, odd, formula, command, dollars: opening, end: slash, tag, attributes } = match.groups as Record<string, string | undefined>;
     /** Without the list marks before a fence. */
     const mark = fence === undefined ? start : pos - fence.length;
     const openFence = () =>
@@ -199,12 +241,12 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
       continue;
     }
     // TeX has `\{` and many names of its own. Without this, each would be reported as something else than what is wrong.
-    if (command !== undefined && match[0].startsWith("\\") && (/^[{}]$/.test(command) || !COMMANDS.includes(command))) {
+    if (!dollars && command !== undefined && match[0].startsWith("\\") && (/^[{}]$/.test(command) || TEX.has(command) || !COMMANDS.includes(command))) {
       const dollars = findDollars(tokens.at(-1)?.end ?? 0, start);
       if (dollars) {
         const message = "$ ... $ is not a formula in documentation comments, as in Doxygen";
         const isBlock = text.startsWith("$$", dollars.start);
-        const suggestion = isBlock ? "Write \\f[ ... \\f]" : "Write \\f$ ... \\f$";
+        const suggestion = `Write ${isBlock ? "\\f[ ... \\f]" : "\\f$ ... \\f$"}, or set \`comments.dollars\` to true in the configuration`;
         mistakes.push({ rule: "malformed-command", message, suggestion, at: dollars.start });
         const written = text.slice(dollars.start, dollars.end).replace(/[ \t]*\n[ \t]*/g, " ");
         tokens.push({ type: "item", item: { display: "inline", value: { type: "unknown-command", text: written } }, ...dollars });
@@ -238,7 +280,11 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
       }
       return trimCode(body ?? text.slice(from));
     };
-    const readCommand = (name: string): TokenContent => {
+    const readCommand = (written: string): TokenContent => {
+      const name = SYNONYMS.get(written) ?? written;
+      const title = TITLES.get(written);
+      if (title !== undefined) return section({ type: "note", kind: "par", title });
+      if (LEFT_OUT.has(name)) return leaveOut(name);
       switch (name) {
         case "{":
           return structure({ type: "open" });
@@ -305,6 +351,39 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
           const label = take(PATTERNS.quoted)?.replace(/[ \t]*\n[ \t]*/g, " ") ?? target;
           return inline({ type: "symbol", ref: pending(target), children: [{ type: "text", text: label }] });
         }
+        case "relates": {
+          const target = takeName(PATTERNS.qualifiers);
+          if (target === null) return malformed("the name of a class");
+          return structure({ type: name, name: target });
+        }
+        case "em":
+        case "b": {
+          const word = takeWord();
+          if (word === null) return malformed("a word");
+          return inline({ type: name === "b" ? "strong" : "emphasis", children: [{ type: "text", text: word }] });
+        }
+        case "n":
+          return inline({ type: "break" });
+        case "li":
+          return { type: "bullet" };
+        case "cite": {
+          const taken = take(PATTERNS.key);
+          if (taken === null) return malformed("the key of an entry in the bibliography");
+          const key = taken.replace(/[.:!?]+$/, "");
+          pos -= taken.length - key.length;
+          return inline({ type: "citation", key, number: null });
+        }
+        case "image": {
+          const [, format, file = ""] = /^(\w+)[ \t]+"?([^"]*)"?$/.exec(take(PATTERNS.picture) ?? "") ?? [];
+          if (format === undefined) return malformed("a format and a file, as in @image html a.png");
+          const caption = take(PATTERNS.caption)?.replace(/\\(["\\])/g, "$1").trim();
+          let width: string | null = null;
+          for (let size = take(PATTERNS.dimension); size !== null; size = take(PATTERNS.dimension)) if (size.startsWith("width=")) width = lengthOf(size.slice(6));
+          if (format !== "html") return leftOut(`The picture ${file} for ${format} is not shown`, "Add @image html, or remove it");
+          const isFile = !/^(?:[a-z][a-z\d+.-]+:)?\/\//i.test(file);
+          const picture: Inline = { type: "image", url: file, alt: "", title: null, ...(isFile ? { isFile } : {}), ...(width === null ? {} : { width }) };
+          return block({ type: "figure", children: [picture], caption: caption || null });
+        }
         case "c":
         case "p": {
           const word = takeWord();
@@ -333,14 +412,126 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
       }
       const note = NOTES.find((kind) => kind === name);
       if (note) return section({ type: "note", kind: note });
-      if (!SYNONYMS.has(name) && UNSUPPORTED.has(name)) return reject("unknown-command", `varde does not support ${match[0]}`, adviseUnsupported(name));
-      const known = SYNONYMS.get(name) ?? COMMANDS.find((candidate) => isTypo(name, candidate));
+      if (UNSUPPORTED.has(name)) return reject("unknown-command", `varde does not support ${match[0]}`, adviseUnsupported(name));
+      const known = COMMANDS.find((candidate) => isTypo(name, candidate));
       return reject("unknown-command", `Unknown command ${match[0]}`, known === undefined ? "Correct the name, or put it in backticks if it is only text" : `Write @${known}`);
+    };
+
+    /** For what readers don't get to see. */
+    const leftOut = (message: string, suggestion: string): TokenContent => {
+      mistakes.push({ rule: "left-out", message, suggestion, at: start });
+      return inline({ type: "text", text: "" });
+    };
+    const leaveOut = (name: string): TokenContent => {
+      const { end, suggestion } = LEFT_OUT.get(name) as { end: string | null; suggestion: string };
+      if (end === null) take(PATTERNS.line);
+      else if (takeUntil(`[@\\\\]${end}(?!\\w)`) === null) return malformed(`an @${end}`);
+      return leftOut(end === null ? `@${name} is not shown` : `What is between @${name} and @${end} is not shown`, suggestion);
+    };
+
+    const readAlias = (name: string): TokenContent => {
+      const count = argumentsOf(aliases[name] as string);
+      const end = count > 0 ? (braces ??= findBraces(text)).get(pos) : undefined;
+      const argument = end === undefined ? null : text.slice(pos + 1, end);
+      if (argument !== null) pos += argument.length + 2;
+      if (findAliases) return { type: "alias", name, argument };
+      if (argument === null ? count > 0 : splitArguments(argument, count).length !== count) return malformed(`${count} ${count === 1 ? "text" : "texts, with commas between them,"} in braces`);
+      return malformed("a text in which it is not itself", "Correct `comments.aliases` in the configuration");
+    };
+
+    /**
+     * What is between two tags for code, as the pieces that it consists of. Commands about the comment are only text
+     * there, and so are formulas in `<pre>`.
+     */
+    const readCode = (from: number, inner: string, isPre: boolean): { value: Inline; end: number }[] => {
+      const pieces: { value: Inline; end: number }[] = [];
+      let code = "";
+      const finish = (end: number): void => {
+        const text = isPre ? code : code.replace(/\s*\n\s*/g, " ");
+        if (text !== "") pieces.push({ value: { type: "code", text, ref: isSymbolName(text) ? pending(text) : null }, end });
+        code = "";
+      };
+      const plain = (written: string): string => decodeEntities(written.replace(/\\([!-/:-@[-`|~])/g, "$1"));
+      let last = 0;
+      for (const token of findCommands(inner, [], { dollars, aliases }).tokens) {
+        const written = inner.slice(token.start, token.end);
+        code += plain(inner.slice(last, token.start));
+        last = token.end;
+        const item = token.type === "item" ? token.item : null;
+        if (item?.display === "tag") continue;
+        const value = item?.display === "inline" ? item.value : null;
+        if (!isPre && (value?.type === "math" || value?.type === "symbol")) {
+          finish(from + token.start);
+          const text = textOf(value);
+          pieces.push({ value: value.type === "math" ? value : { ...value, children: [{ type: "code", text, ref: null }] }, end: from + token.end });
+        } else if (value && ["code", "emphasis", "strong", "symbol", "text"].includes(value.type)) code += textOf(value);
+        else code += token.type === "protected" ? plain(written) : written;
+      }
+      code += plain(inner.slice(last));
+      finish(from + inner.length);
+      return pieces;
+    };
+
+    const readHtml = (name: string, isEnd: boolean): TokenContent | null => {
+      const lower = name.toLowerCase();
+      const after = pos;
+      /** Goes past the end of an element that Markdown must not look into. */
+      const readElement = (stop: string): string | null => {
+        const letters = lower.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`);
+        return isEnd ? null : takeUntil(`${stop}</${letters}[ \\t]*>`);
+      };
+      const lonely = (): TokenContent => {
+        pos = after;
+        mistakes.push({
+          rule: "malformed-command", message: isEnd ? `${match[0]} has no <${lower}> before it` : `${match[0]} needs a </${lower}>`,
+          suggestion: "Add it, or put the text in backticks if it is no HTML", at: start,
+        });
+        return inline({ type: "text", text: match[0] });
+      };
+      if (HIDDEN_TAGS.has(lower)) return readElement("") === null ? lonely() : leftOut(`What is between <${lower}> and </${lower}> is not shown`, "Remove it");
+      if (lower === "pre") {
+        const inner = readElement(`${NEXT_COMMAND}|`);
+        return inner === null ? lonely() : block({ type: "verbatim", text: trimCode(readCode(after, inner, true).map(({ value }) => textOf(value)).join("")) });
+      }
+      if (CODE_TAGS.has(lower)) {
+        const inner = readElement(`${NEXT_PARAGRAPH}|`);
+        if (inner === null) return lonely();
+        let from = start;
+        const pieces = readCode(after, inner, false);
+        for (const { value, end } of pieces.slice(0, -1)) {
+          tokens.push({ ...inline(value), start: from, end });
+          from = end;
+        }
+        tokens.push({ ...inline(pieces.at(-1)?.value ?? { type: "text", text: "" }), start: from, end: pos });
+        return null;
+      }
+      const isAttached = lower === "p" && !isEnd && /[\p{L}\p{N}_]$/u.test(text.slice(Math.max(0, start - 2), start));
+      const known = isAttached ? null : readTag(name, isEnd, attributes as string);
+      if (known) return { type: "item", item: { display: "tag", value: known } };
+      // At the start of a line, Markdown would take all that follows for HTML. Else it sees that this is only text.
+      return isAttached || /(?:^|\n)[ \t>*+-]*$/.test(text.slice(Math.max(0, start - 100), start)) ? inline({ type: "text", text: match[0] }) : null;
     };
 
     /** Null when it turns out to be plain text. */
     const readContent = (): TokenContent | null => {
-      if (command !== undefined) return readCommand(command);
+      if (command !== undefined) return Object.hasOwn(aliases, command) ? readAlias(command) : readCommand(command);
+      if (tag !== undefined) return readHtml(tag, slash !== "");
+      if (opening !== undefined) {
+        const after = pos;
+        const tex = takeUntil(`${NEXT_PARAGRAPH}|(?<!\\\\)${opening.replaceAll("$", "\\$")}`);
+        if (tex?.trim() && !/^\d/.test(text.slice(pos, pos + 1))) {
+          const isBlock = opening === "$$";
+          const value = { type: "math" as const, tex: adaptFormula(tex.trim(), isBlock) };
+          return isBlock ? block(value) : inline(value);
+        }
+        if (tex !== null && tex.trim() === "") return inline({ type: "text", text: text.slice(start, pos) });
+        // What looks like a price needs no advice.
+        if (tex === null && !/\d/.test(text.charAt(after))) {
+          mistakes.push({ rule: "malformed-command", message: `${opening} needs another ${opening} in the same paragraph`, suggestion: "Write \\$ for a dollar that starts no formula", at: start });
+        }
+        pos = after;
+        return inline({ type: "text", text: opening });
+      }
       if (fence !== undefined) {
         const isClosed = takeUntil(`\\n[ \\t>]*${fence}+[ \\t]*(?=\\n|$)`) !== null;
         if (!isClosed) {
@@ -351,7 +542,7 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
       }
       if (ticks !== undefined) {
         if (takeUntil(`${NEXT_PARAGRAPH}|(?<!\`)${ticks}(?!\`)`) !== null) return { type: "protected" };
-        pos = START.lastIndex;
+        pos = START_HERE.lastIndex;
         return null;
       }
       if (html !== undefined) return takeUntil("-->") === null ? null : { type: "protected" };
@@ -360,11 +551,11 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
       if (formula === "$") {
         const tex = takeUntil(`${NEXT_PARAGRAPH}|[@\\\\]f\\$`);
         if (tex === null) return malformed("another \\f$ in the same paragraph");
-        return inline({ type: "math", tex: tex.trim() });
+        return inline({ type: "math", tex: adaptFormula(tex.trim(), false) });
       }
       if (formula === "[") {
         const tex = takeUntil(`${NEXT_COMMAND}|[@\\\\]f\\]`);
-        return tex === null ? malformed("a \\f] at the end of the formula") : block({ type: "math", tex: tex.trim() });
+        return tex === null ? malformed("a \\f] at the end of the formula") : block({ type: "math", tex: adaptFormula(tex.trim(), true) });
       }
       if (formula === "{") {
         pos--;
@@ -372,7 +563,7 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
         if (text[pos] === "{") pos++;
         const tex = takeUntil(`${NEXT_COMMAND}|[@\\\\]f\\}`);
         if (!environment || tex === null) return malformed("an environment and an end, as in \\f{align}{ ... \\f}");
-        return block({ type: "math", tex: `\\begin{${environment}}\n${tex.trim()}\n\\end{${environment}}` });
+        return block({ type: "math", tex: adaptFormula(`\\begin{${environment}}\n${tex.trim()}\n\\end{${environment}}`, true) });
       }
       return null;
     };
@@ -398,7 +589,9 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
     if (taken === null) return null;
     // In a row of a table, the next `|` ends the cell.
     const lineStart = lineStarts[countWhere(lineStarts, (at) => at <= start) - 1] as number;
-    const word = /^[ \t]*\|/.test(text.slice(lineStart, start)) ? taken.replace(/(?<!^|\\)\|.*$/, "") : taken;
+    const cell = /^[ \t]*\|/.test(text.slice(lineStart, start)) ? taken.replace(/(?<!^|\\)\|.*$/, "") : taken;
+    // So does the end of what is around it in HTML.
+    const word = cell.replace(/(?<!^)<(?:\/[a-z]|br\b).*$/i, "");
     pos -= taken.length - word.length;
     const marks = /([*_~]+)[.,;:!?]*$/.exec(word)?.[1];
     // Of `*a, @c b*`, the last star belongs to the word, as in Doxygen.
@@ -432,6 +625,9 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
     return (take(PATTERNS.title) as string).trim();
   }
 }
+
+/** The text of a piece of code. */
+const textOf = (inline: Inline): string => ("text" in inline ? inline.text : "children" in inline ? inline.children.map(textOf).join("") : "");
 
 const COMMAND = new RegExp(`^${SPACED}`);
 const DIRECTIONS = new Map<string, DocParam["direction"]>([

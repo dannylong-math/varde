@@ -4,7 +4,7 @@ import type { SourceRange } from "../raw.ts";
 import { trimCode } from "../comments/commands.ts";
 import { type Position, positionIn } from "../comments/scan.ts";
 import { sortProblems } from "./checks.ts";
-import { changeDocs } from "./tree.ts";
+import { changeDocs, changeEach } from "./tree.ts";
 
 const MARK = /^[^\n]*(?:\/\/[!/]|\/\*[!*]|#|<!--)[ \t]*\[([^\]\n]+)\][^\n]*(?:\n|$(?![^]))/gm;
 
@@ -35,10 +35,13 @@ export function findSnippet(text: string, tag: string | null): Snippet | null {
 const tooManyMarks = (file: string, tag: string, marks: number): [message: string, suggestion: string] =>
   [`${file} has the mark [${tag.replace(/^\[(.*)\]$/, "$1")}] ${marks} times, and only the lines between the first two are shown`, "Give each region a name of its own"];
 
-/** Where the command stands in the header. The start of the comment if it is not there, for example when it was copied. */
-function placeOf({ file, tag }: Extract<Block, { type: "snippet" }>, { start, end, line, column }: SourceRange, header: string | null): Omit<Position, "offset"> {
-  const words = [file, ...(tag === null ? [] : [tag])].map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
-  const match = new RegExp(`[@\\\\]snippet[ \\t]+${words.join("[ \\t]*")}(?!\\S)`).exec(header?.slice(start, end) ?? "");
+/**
+ * Where a command with these words stands in the header. The start of the comment if it is not there, for example when
+ * it was copied. `command` is a pattern.
+ */
+export function placeIn({ start, end, line, column }: SourceRange, header: string | null, command: string, names: readonly string[]): Omit<Position, "offset"> {
+  const words = names.map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
+  const match = new RegExp(`[@\\\\]${command}[ \\t]+"?${words.join("[ \\t]*")}(?![\\p{L}\\p{N}_/-])`, "u").exec(header?.slice(start, end) ?? "");
   return header !== null && match ? positionIn(header, start + match.index) : { line, column };
 }
 
@@ -56,14 +59,13 @@ export const missingExample = (file: string, outside: string | null): Pick<Probl
  */
 export function fillSnippets(model: Model, read: (file: string) => string | { outside: string } | null, headers: ReadonlyMap<string, string>): Model {
   const problems = new Map<string, Problem>();
-  const fill = <T extends Documentation | null>(docs: T): T => {
-    if (!docs) return docs;
+  const fill = (docs: Documentation): Documentation => {
     const block = (node: Block): Block => {
       if (node.type !== "snippet") return node;
       const content = read(node.file);
       const found = typeof content === "string" ? findSnippet(content, node.tag) : null;
       const { file } = docs.range;
-      const { line, column } = placeOf(node, docs.range, headers.get(file) ?? null);
+      const { line, column } = placeIn(docs.range, headers.get(file) ?? null, "snippet", [node.file, ...(node.tag === null ? [] : [node.tag])]);
       const report = ({ message, suggestion }: Pick<Problem, "message" | "suggestion">): unknown =>
         problems.set(`${file}:${line}:${column} ${message}`, { rule: "missing-snippet", severity: "warning", message, suggestion, file, line, column });
       if (found) {
@@ -78,14 +80,8 @@ export function fillSnippets(model: Model, read: (file: string) => string | { ou
         : missingExample(node.file, content?.outside ?? null));
       return node;
     };
-    return changeDocs(docs, { block }) as T;
+    return changeDocs(docs, { block });
   };
-  const each = <T extends { docs: Documentation | null }>(items: Record<string, T>): Record<string, T> =>
-    Object.fromEntries(Object.entries(items).map(([key, item]) => [key, { ...item, docs: fill(item.docs) }]));
-  const symbols = Object.fromEntries(Object.entries(each(model.symbols)).map(([id, symbol]) =>
-    [id, { ...symbol, requirements: symbol.requirements.map((item) => ({ ...item, docs: fill(item.docs) })) }]));
-  const filled = {
-    ...model, symbols, files: each(model.files), groups: each(model.groups), namedSections: each(model.namedSections), pages: each(model.pages),
-  };
+  const filled = changeEach(model, fill);
   return { ...filled, problems: sortProblems([...model.problems, ...problems.values()], Object.keys(model.files)) };
 }

@@ -1,5 +1,5 @@
 /** Walks through documentation, and lists by key. */
-import type { Block, Documentation, Inline } from "../model.ts";
+import type { Block, Documentation, Inline, Model } from "../model.ts";
 
 /** Adds to the list of a key. */
 export function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
@@ -29,11 +29,12 @@ export function changeBlocks(blocks: readonly Block[], change: Change): Block[] 
     switch (block.type) {
       case "paragraph":
       case "heading":
+      case "figure":
         return { ...block, children: inlines(block.children) };
       case "list":
         return { ...block, items: block.items.map((item) => changeBlocks(item, change)) };
       case "table":
-        return { ...block, header: block.header.map(inlines), rows: block.rows.map((row) => row.map(inlines)) };
+        return { ...block, header: block.header.map(inlines), rows: block.rows.map((row) => row.map(inlines)), ...(block.caption ? { caption: inlines(block.caption) } : {}) };
       case "quote":
         return { ...block, children: changeBlocks(block.children, change) };
       case "note":
@@ -58,6 +59,16 @@ export function changeDocs(docs: Documentation, change: Change): Documentation {
     retvals: docs.retvals.map(described),
     throws: docs.throws.map(described),
   };
+}
+
+/** A copy of the model with changes in all documentation. */
+export function changeEach(model: Model, change: (docs: Documentation) => Documentation): Model {
+  const one = (docs: Documentation | null): Documentation | null => docs && change(docs);
+  const each = <T extends { docs: Documentation | null }>(items: Record<string, T>): Record<string, T> =>
+    Object.fromEntries(Object.entries(items).map(([key, item]) => [key, { ...item, docs: one(item.docs) }]));
+  const symbols = Object.fromEntries(Object.entries(each(model.symbols)).map(([id, symbol]) =>
+    [id, { ...symbol, requirements: symbol.requirements.map((item) => ({ ...item, docs: one(item.docs) })) }]));
+  return { ...model, symbols, files: each(model.files), groups: each(model.groups), namedSections: each(model.namedSections), pages: each(model.pages) };
 }
 
 /** Calls a function for every node, children before parents. */

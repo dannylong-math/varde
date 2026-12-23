@@ -305,7 +305,7 @@ export function themeCss(theme: Theme, families: Record<FontRole, string>): stri
   const fonts = FONT_ROLES.map((role) => `--varde-font-${role}: ${families[role]};`).join(" ");
   return `@layer starlight, varde;
 @layer varde {
-  :root { ${fonts} --varde-width: ${theme.width}; --varde-size: ${theme.size}; --varde-leading: ${theme.leading}; }
+  :root { ${fonts} --varde-width: ${theme.width}; --varde-size: ${theme.size}; --varde-leading: ${theme.leading}; --varde-picture-background: ${theme.light.background}; }
   :root { ${declarations(theme.light)} color-scheme: light; }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme]) { ${declarations(theme.dark)} color-scheme: dark; }

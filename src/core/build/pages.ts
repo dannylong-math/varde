@@ -25,6 +25,8 @@ export interface PageInput {
   families: Families;
   /** All comments about something, also those in the body of a concept. */
   partsOf: (entity: Entity) => Part[];
+  /** Paths that no page may have. */
+  reserved: readonly string[];
 }
 
 export interface PagePlan {
@@ -54,7 +56,7 @@ interface Draft {
 const PRECEDENCE: readonly PageKind[] = ["namespace", "class", "concept", "function", "family", "topic"];
 
 export function planPages(input: PageInput): PagePlan {
-  const { visible, entities, groupsOf, groups, sections, families, partsOf } = input;
+  const { visible, entities, groupsOf, groups, sections, families, partsOf, reserved } = input;
   const shown = new Set(visible);
   /** The class or namespace with a name around a symbol. */
   const containerOf = (entity: Entity): Entity | null => {
@@ -127,6 +129,7 @@ export function planPages(input: PageInput): PagePlan {
 
   const paths = new Map<Draft, string>();
   const allocator = new NameAllocator();
+  for (const path of reserved) allocator.reserve(path);
   const pathOfScope = (scope: Entity | null): string => {
     if (!scope) return "";
     const page = drafts.get(scope.id);

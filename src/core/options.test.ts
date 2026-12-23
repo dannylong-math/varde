@@ -20,6 +20,7 @@ describe("parseOptions", () => {
     expect(parseOptions(minimal)).toEqual({
       headers: ["include/a.hpp"],
       docs: [],
+      comments: { aliases: {}, dollars: false, images: [], bibliography: [] },
       examples: [],
       namespaces: ["a"],
       compile: { includes: [], defines: [], arguments: [] },

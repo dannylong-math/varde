@@ -14,6 +14,7 @@
  * `snippets` is for the loader, which can read files.
  */
 import type { Documentation, Group, Model, NamedSection, Problem, SourceFile, Symbol } from "../model.ts";
+import { REFERENCES } from "./files.ts";
 import { MODEL_VERSION } from "../model.ts";
 import type { ResolvedOptions } from "../options.ts";
 import type { RawDecl, RawProgram, Requirement, Token } from "../raw.ts";
@@ -32,7 +33,7 @@ import { SourceText } from "./source.ts";
 import { push } from "./tree.ts";
 
 /** The options that matter for the model. */
-export type ModelOptions = Pick<ResolvedOptions, "namespaces" | "include" | "families" | "units" | "math" | "lint">;
+export type ModelOptions = Pick<ResolvedOptions, "namespaces" | "include" | "families" | "units" | "math" | "lint"> & Partial<Pick<ResolvedOptions, "comments">>;
 
 /** Builds the model. The same program and options always give the same model. */
 export function buildModel(program: RawProgram, options: ModelOptions): Model {
@@ -64,7 +65,7 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   const families = findFamilies(visible, groupsOf, attached, options.families);
   const partsOf = ({ parts, main }: Entity): Part[] => [...parts, ...main.requirements.flatMap((one) => attached.requirements.get(one) ?? [])];
   const sections = attached.sections.filter(isSectionShown(visible));
-  const plan = planPages({ visible, entities, groupsOf, partsOf, groups: attached.groups, sections, families });
+  const plan = planPages({ visible, entities, groupsOf, partsOf, groups: attached.groups, sections, families, reserved: options.comments?.bibliography.length ? [REFERENCES] : [] });
 
   const isListed = ({ main, id }: Entity): boolean => main.kind === "namespace" && namespaces.includes(names.get(id)?.full as string);
   const documents = new Documents({
@@ -79,6 +80,7 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   documents.skip(attached.sections.filter(({ id }) => !shownSections.has(id)).map(({ part }) => part));
   // Also for hidden symbols: others may copy from them, and mistakes in units count.
   for (const entity of entities.values()) documents.ofSymbol(entity);
+  for (const entity of visible) entity.friendOf.push(...documents.classesOf(entity));
   const symbols = Object.fromEntries([...entities.values()].flatMap((entity) => {
     const requirements = entity.main.requirements.map((requirement) => ({ tokens: clean(requirement.tokens), docs: requirementDocs(entity, requirement) }));
     if (!isVisible(entity)) return [];
@@ -154,7 +156,7 @@ interface SymbolParts extends Pick<Symbol, "docs" | "requirements" | "groups" | 
 function toSymbol({ id, main, location, scope, friendOf }: Entity, { docs, requirements, groups, include, section, clean, plan, entities }: SymbolParts): Symbol {
   const maybe = (tokens: Token[] | null): Token[] | null => tokens && clean(tokens);
   const visibleOrNull = (target: string | null): string | null => (target !== null && plan.placements.has(target) ? target : null);
-  const friends = isCallable(main.kind) ? friendOf.filter((one) => plan.placements.has(one)) : [];
+  const friends = isCallable(main.kind) ? [...new Set(friendOf)].filter((one) => plan.placements.has(one)) : [];
   const { kind, name, specializationArgs, qualifiedName, access, attributes, qualifiers, isFriend, isAnonymous, value } = main;
   return {
     id, library: "main", kind, name, specializationArgs, qualifiedName, ...scopeIds(main, scope, entities), access,
