@@ -5,6 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import type { APIRoute, GetStaticPaths } from "astro";
+import "./join.ts";
 import { PICTURE_TYPES } from "../load/pictures.ts";
 import { currentRun } from "./run.ts";
 

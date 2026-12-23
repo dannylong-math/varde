@@ -614,7 +614,7 @@ Checked on every build, not only in tests:
 - So does every link that is written in a guide, except to addresses outside `base`, redirects and pages that a server makes. Links in the front matter of a Starlight page, such as buttons, count too. An address that only lacks `base` is reported, but not `/` itself. What a layout or a component adds is not checked, except links to API pages.
 - Each guide that mentions a symbol is listed on its page.
 - With Starlight's search, its index has all API pages. A page with formulas loads the styles of KaTeX, unless they are MathML.
-- The pages report back what they find. If they are made in another process, that gets lost, so the build stops; Astro's `experimental.parallelPrerender` is refused at the start. Cloudflare's adapter needs `prerenderEnvironment: "node"`.
+- The pages report back what they find. If they are made in another process, that gets lost, so the build stops. Astro's `experimental.parallelPrerender` works: varde gives its workers the model through shared memory, and they send back what they find. Cloudflare's adapter needs `prerenderEnvironment: "node"`.
 
 ### 11.5 Randomised tests
 
@@ -824,7 +824,7 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 11.4 | **Weaker:** the build no longer proves that every word of every visible comment is in the HTML, only every word that varde has *read* from it. That reading loses none is tested with random comments, but not checked for your headers |
 | 11.4 | **Weaker:** signatures may differ from the source in what 7.6 leaves out or adds. In return, their ends are checked, and the complete signatures in the HTML |
 | 11.4 | New checks that can stop a build: links in guides, backlinks, the search index, and styles for formulas |
-| 11.4 | **All pages have to be made in Astro's own process.** Else the build stops: with `experimental.parallelPrerender`, and with Cloudflare's adapter unless it has `prerenderEnvironment: "node"` |
+| 11.4 | **All pages have to be made in Astro's own process.** Else the build stops, as with Cloudflare's adapter unless it has `prerenderEnvironment: "node"` |
 | 11.4 | Links that a layout or component adds are not checked, except those to API pages |
 | 11.6 | The weekly run of introduced faults works only from `main`, so not before these branches are merged |
 | 11.7 | **Weaker:** an edit may take longer than 2 seconds on a slow or busy computer: up to twice the time for reading Fugacity. The best of five tries counts |

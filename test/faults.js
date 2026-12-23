@@ -537,6 +537,27 @@ export const FAULTS = [
     from: "checkBuild(fileURLToPath(dir), run.loaded, run)",
     to: "[]",
   },
+  {
+    name: "lose what Astro's workers have found",
+    noticedBy: "makes the same site on several cores, and finds the same problems",
+    file: "src/astro/crew.ts",
+    from: "  channel.onmessage = (event) => take(run, (event as { data: Report }).data);\n",
+    to: "",
+  },
+  {
+    name: "make pictures without the run in a worker",
+    noticedBy: "makes the same site on several cores, and finds the same problems",
+    file: "src/astro/images.ts",
+    from: 'import "./join.ts";\n',
+    to: "",
+  },
+  {
+    name: "mix up the pages that were read on several cores",
+    noticedBy: "reads pages on several cores with the same result",
+    file: "src/astro/check/scan.ts",
+    from: "results[at % crew]?.[Math.floor(at / crew)]",
+    to: "results.flat()[at]",
+  },
   // ------------------------------------------------------------ hand-written pages
   {
     name: "link a name in a guide to the top of the page and not to the function",

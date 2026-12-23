@@ -5,15 +5,15 @@ import type { AstroConfig, AstroIntegration } from "astro";
 import { parseOptions } from "../core/options.ts";
 import type { VardeOptions } from "../core/options.ts";
 import { contrastWarnings, resolveTheme, themeCss } from "../core/theme.ts";
-import { examplePaths } from "../load/examples.ts";
 import { PICTURE_TYPES } from "../load/pictures.ts";
 import { findPackage, resolveFonts } from "./fonts.ts";
 import type { GuideSettings } from "./guides/backlinks.ts";
 import { FORMAT } from "./guides/marks.ts";
 import { cppLinks, PLUGIN } from "./guides/plugin.ts";
+import { readers } from "./guides/readers.ts";
 import { Live, REFRESH } from "./live.ts";
 import { createReader } from "./reader.ts";
-import { currentRun, isCI, Problems, startRun } from "./run.ts";
+import { currentRun, ELSEWHERE, isCI, Problems, startRun } from "./run.ts";
 import type { Run } from "./run.ts";
 import { IMAGES } from "./urls.ts";
 import type { Ending } from "./urls.ts";
@@ -46,6 +46,7 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
   const options = parseOptions(input);
   const problems = new Problems();
   let run: Run;
+  let isParallel = false;
   return {
     name: "varde",
     hooks: {
@@ -69,13 +70,11 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
           flexible: [],
           guides: [],
           guideSettings: guides ?? null,
-          readGuide: async (body, path, links) => (await import("./guides/files.ts")).readGuide(body, resolve(run.root, path), options.math.guides, links),
-          readExample: async (path) => {
-            run.live?.watchExamples(examplePaths(options, run.root, path));
-            const headers = Object.keys(run.loaded?.sources ?? {});
-            return (await import("./guides/files.ts")).readExample(path, { options, root: run.root, headers });
+          ...readers(() => run),
+          load: async (context) => {
+            await (await import("./loader.ts")).loadPages(context, run);
+            if (isParallel && run.loaded) collect = (await import("./crew.ts")).shareRun(run, run.loaded);
           },
-          load: async (context) => (await import("./loader.ts")).loadPages(context, run),
         };
         if (command === "dev") {
           run.live = new Live(run, createReader(), logger);
@@ -119,7 +118,9 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
         if (options.math.guides) injectScript("page", `import ${importable(beside(`client.${extension}`))};`);
       },
       "astro:config:done": ({ config }) => {
-        if (config.experimental.parallelPrerender) throw new Error("varde does not work with `experimental.parallelPrerender`: problems that are found while pages are made would get lost, and the lists of guides too. Remove it from the Astro configuration");
+        isParallel = run.command === "build" && Boolean(config.experimental.parallelPrerender);
+        // Pages that a server makes find the model in the store.
+        run.isWhole = run.command === "build" && !config.adapter;
       },
       "astro:routes:resolved": ({ routes }) => {
         run.flexible = routes.filter(({ isPrerendered, type }) => !isPrerendered || type === "redirect").map(({ patternRegex }) => patternRegex);
@@ -138,18 +139,23 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
   };
 }
 
+/** Receives what Astro's workers have found, if it has any. */
+let collect: (() => void) | null = null;
+
 /** Checks a finished build. An integration of its own, because it has to come after those that still add files to it. */
 const check: AstroIntegration = {
   name: "varde/check",
   hooks: {
     "astro:build:done": async ({ dir, logger }) => {
+      collect?.();
+      collect = null;
       const run = currentRun();
       if (!run?.loaded) throw new Error('The C++ pages have no content. Add `cpp: defineCollection({ loader: cppLoader() })` to src/content.config.ts, with cppLoader from "varde/loader"');
-      if (!run.hasRendered) throw new Error("The API pages were made in another process, as some adapters and prerenderers do. varde can't check them then, because the problems that they report, and the guides that mention them, are missing. With Cloudflare's adapter, write `cloudflare({ prerenderEnvironment: \"node\" })`");
+      if (!run.hasRendered) throw new Error(ELSEWHERE);
       // Loaded only now: a development server has no use for it.
       const { checkBuild, finishBuild } = await import("./report.ts");
       const started = performance.now();
-      run.problems.set("check", checkBuild(fileURLToPath(dir), run.loaded, run));
+      run.problems.set("check", await checkBuild(fileURLToPath(dir), run.loaded, run));
       logger.info(`Checked the pages in ${((performance.now() - started) / 1000).toFixed(1)} s`);
       finishBuild(run, isCI(process.env), logger);
     },

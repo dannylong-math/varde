@@ -4,9 +4,10 @@ import { join, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { MENUS } from "../urls.ts";
 import type { Fragment, Output } from "./check.ts";
+import { scanFiles } from "./scan.ts";
 
 /** Only this much of a site is read: its HTML and CSS, the rest of a long sidebar, the names of its files, and Pagefind's index. */
-export function readOutput(folder: string): Required<Pick<Output, "html" | "files" | "fragments" | "styles" | "menus">> {
+export async function readOutput(folder: string): Promise<Required<Pick<Output, "html" | "files" | "fragments" | "styles" | "menus">>> {
   // Not with a pattern: those leave out `.well-known`.
   const files = readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -17,7 +18,7 @@ export function readOutput(folder: string): Required<Pick<Output, "html" | "file
   const read = (path: string): [string, string] => [path, readFileSync(join(folder, path), "utf8")];
   return {
     files,
-    html: html.map(read),
+    html: await scanFiles(folder, html),
     styles: new Map(files.filter((path) => path.endsWith(".css")).map(read)),
     menus: new Map(files.filter((path) => path.endsWith(".json") && path.includes(`${MENUS}/`)).map(read)),
     fragments: fragments.length === 0 ? null : fragments,
