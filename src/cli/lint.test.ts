@@ -24,7 +24,7 @@ it("gives paths from the current folder, except for files that are not the user'
 
 it("counts what is in other files than those asked for, and names files that it doesn't know", () => {
   expect(lint(["include/a.hpp", "include/../other.hpp"])).toMatchObject({
-    failed: false, problems: [{ file: "include/a.hpp", line: 3, column: 5 }], elsewhere: 3, unknownFiles: ["include/../other.hpp"],
+    failed: false, problems: [{ file: "include/a.hpp", line: 3, column: 5 }], elsewhere: 3, errorsElsewhere: 2, unknownFiles: ["include/../other.hpp"],
   });
   expect(lint(["/project/include/a.hpp"], true)).toMatchObject({ failed: true, strict: true, unknownFiles: [] });
 });
@@ -48,7 +48,9 @@ include/b.hpp  error  invariant
 
 2 errors and 2 warnings found.`);
   expect(formatReport(lint(["include/a.hpp"], true)).split("\n").slice(-3)).toEqual([
-    "1 warning found.", "Warnings count as errors here, because of the option `strict`.", "Not shown: 3 problems in other files or in the options.",
+    "1 warning found.", "Warnings count as errors here, because of the option `strict`.", "Not shown: 3 problems in other files or in the options. 2 of them are errors, which can make this result wrong.",
   ]);
   expect(formatReport({ ...lint([]), problems: [], failed: false })).toBe("No problems found.");
+  expect(formatReport({ ...lint([]), problems: [], failed: false, elsewhere: 2, errorsElsewhere: 1 }))
+    .toBe("No problems found in these files.\nNot shown: 2 problems in other files or in the options. 1 of them is an error, which can make this result wrong.");
 });

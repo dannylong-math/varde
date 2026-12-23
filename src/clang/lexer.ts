@@ -1,5 +1,9 @@
-/** The tokens of a file that make up its C++: without comments, preprocessor lines and code that `#if` left out. */
+/**
+ * The tokens of a file that make up its C++: without comments, preprocessor lines, code that `#if` left out and
+ * `RawFile.noise`.
+ */
 import type { ClangToken } from "./ffi.ts";
+import type { MacroUse } from "./references.ts";
 import type { Source } from "./source.ts";
 
 export interface Lexeme {
@@ -35,6 +39,8 @@ export class Lexemes {
     const open: number[] = [];
     list.forEach(({ text }, i) => {
       if (CLOSERS.has(text)) open.push(i);
+      // Only the arguments of a macro can have a `{` that they don't close, as in `OPEN(namespace a {)`.
+      if (text === ")" && open.some((one) => this.text(one) === "(")) while (this.text(open.at(-1) as number) === "{") open.pop();
       const last = open.at(-1);
       if (last !== undefined && CLOSERS.get(this.text(last)) === text) {
         open.pop();
@@ -70,10 +76,19 @@ export class Lexemes {
   }
 }
 
-export function lex(tokens: readonly ClangToken[], source: Source, skipped: readonly Span[]): Lexemes {
+/** @param macros Where macros are used. */
+export function lex(
+  tokens: readonly ClangToken[], source: Source, skipped: readonly Span[], macros: ReadonlyMap<number, Pick<MacroUse, "isNothing" | "isPragma" | "isFunctionLike">>,
+): { lexemes: Lexemes; noise: Span[] } {
+  const noise: Span[] = [];
+  /** How many brackets of a pragma are open; null before the first one, and undefined outside pragmas. */
+  let pragma: number | null | undefined;
+  /** The same in the use of any other macro with arguments, which are shown as written: `DECLARE(API, go)`. */
+  let use: number | undefined;
   const list: Lexeme[] = [];
   let previousEnd = 0;
   let directive = false;
+  /** Whether the token before this one was left out. */
   let commented = false;
   for (const token of tokens) {
     const start = source.index(token.extent.start.offset);
@@ -88,10 +103,28 @@ export function lex(tokens: readonly ClangToken[], source: Source, skipped: read
     if (token.kind === "comment" || directive) continue;
     if (skipped.some((span) => span.start <= start && end <= span.end)) continue;
     const { kind, text } = token;
+    const macro = macros.get(start);
+    if (pragma === null && text !== "(") pragma = undefined;
+    if (pragma !== undefined) {
+      pragma = (pragma ?? 0) + Number(text === "(") - Number(text === ")");
+      (noise.at(-1) as Span).end = end;
+      if (pragma === 0) pragma = undefined;
+      commented = true;
+      continue;
+    }
+    if (use !== undefined) {
+      use += Number(text === "(") - Number(text === ")");
+      if (use === 0) use = undefined;
+    } else if (text === "_Pragma" || macro?.isPragma() || macro?.isNothing()) {
+      if (!macro?.isNothing()) pragma = null;
+      noise.push({ start, end });
+      commented = true;
+      continue;
+    } else if (macro?.isFunctionLike()) use = 0;
     // `>>` may close two template argument lists.
     if (text === ">>") {
       list.push({ text: ">", kind, start, end: start + 1, gap }, { text: ">", kind, start: start + 1, end, gap: false });
     } else list.push({ text, kind, start, end, gap });
   }
-  return new Lexemes(list);
+  return { lexemes: new Lexemes(list), noise };
 }

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AstroConfig, AstroIntegration } from "astro";
@@ -6,7 +6,7 @@ import { parseOptions } from "../core/options.ts";
 import type { VardeOptions } from "../core/options.ts";
 import { contrastWarnings, resolveTheme, themeCss } from "../core/theme.ts";
 import { examplePaths } from "../load/examples.ts";
-import { resolveFonts } from "./fonts.ts";
+import { findPackage, resolveFonts } from "./fonts.ts";
 import type { GuideSettings } from "./guides/backlinks.ts";
 import { FORMAT } from "./guides/marks.ts";
 import { cppLinks, PLUGIN } from "./guides/plugin.ts";
@@ -67,7 +67,7 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
           flexible: [],
           guides: [],
           guideSettings: guides ?? null,
-          readGuide: async (body, path) => (await import("./guides/files.ts")).readGuide(body, resolve(run.root, path), options.math.guides),
+          readGuide: async (body, path, links) => (await import("./guides/files.ts")).readGuide(body, resolve(run.root, path), options.math.guides, links),
           readExample: async (path) => {
             run.live?.watchExamples(examplePaths(options, run.root, path));
             const headers = Object.keys(run.loaded?.sources ?? {});
@@ -97,7 +97,9 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
         // Astro keeps rendered Markdown until its configuration changes, and Expressive Code writes the name of its
         // style sheet, which depends on the colours, into it. Astro ignores this key, but notices the change.
         updateConfig({ varde: { theme, math: options.math, format: FORMAT } } as object);
-        updateConfig({ vite: { plugins: [virtualModules(modules)] } });
+        const katex = findPackage("katex", [import.meta.url]);
+        const folders = [beside("."), ...fonts.folders, ...(katex === null ? [] : [realpathSync(katex)])];
+        updateConfig({ vite: { plugins: [virtualModules(modules), servedFolders(folders)] } });
         // At the end of the list: Starlight's sitemap comes after its plugins.
         updateConfig({ integrations: [check] });
         injectRoute({ pattern: `${options.route}/[...path]`, entrypoint: new URL("./Route.astro", import.meta.url) });
@@ -110,6 +112,9 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
         addMiddleware({ entrypoint: beside(`guides/middleware.${extension}`), order: "post" });
         // For formulas in guides that are too wide.
         if (options.math.guides) injectScript("page", `import ${importable(beside(`client.${extension}`))};`);
+      },
+      "astro:config:done": ({ config }) => {
+        if (config.experimental.parallelPrerender) throw new Error("varde does not work with `experimental.parallelPrerender`: problems that are found while pages are made would get lost, and the lists of guides too. Remove it from the Astro configuration");
       },
       "astro:routes:resolved": ({ routes }) => {
         run.flexible = routes.filter(({ isPrerendered, type }) => !isPrerendered || type === "redirect").map(({ patternRegex }) => patternRegex);
@@ -135,6 +140,7 @@ const check: AstroIntegration = {
     "astro:build:done": async ({ dir, logger }) => {
       const run = currentRun();
       if (!run?.loaded) throw new Error('The C++ pages have no content. Add `cpp: defineCollection({ loader: cppLoader() })` to src/content.config.ts, with cppLoader from "varde/loader"');
+      if (!run.hasRendered) throw new Error("The API pages were made in another process, as some adapters and prerenderers do. varde can't check them then, because the problems that they report, and the guides that mention them, are missing. With Cloudflare's adapter, write `cloudflare({ prerenderEnvironment: \"node\" })`");
       // Loaded only now: a development server has no use for it.
       const { checkBuild, finishBuild } = await import("./report.ts");
       const started = performance.now();
@@ -176,6 +182,16 @@ interface ModulePlugin {
   resolveId(id: string): string | undefined;
   load(id: string): string | undefined;
 }
+
+/**
+ * Lets the development server send files from these folders. By default it sends only those of the project, and varde and
+ * its fonts are somewhere else when `node_modules` has a link to them, as after `npm install ../varde`.
+ */
+const servedFolders = (folders: string[]) => ({
+  name: "varde:folders",
+  // Not as a setting: that would replace the default.
+  configResolved: ({ server }: { server: { fs: { allow: string[] } } }) => void server.fs.allow.push(...folders.map((path) => path.replaceAll("\\", "/"))),
+});
 
 const importable = (path: string): string => JSON.stringify(path.replaceAll("\\", "/"));
 

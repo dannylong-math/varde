@@ -6,8 +6,8 @@
  * does not move: browsers scroll to where a sticky element is now, not to where it belongs. The heading takes no
  * room, so a hidden copy of the name (`data-spacer`, shown by CSS) keeps the room for the bar.
  */
-import type { PageSection } from "../../core/model.ts";
-import { membersOf, searchNames, splitName, subjectsOf } from "../outline.ts";
+import type { PageSection, Symbol } from "../../core/model.ts";
+import { blocksOfMembers, commonInclude, membersOf, searchNames, splitName, subjectsOf } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Documentation from "./Documentation.astro";
 import MemberTable from "./MemberTable.astro";
@@ -20,8 +20,10 @@ interface Props {
   section: PageSection;
   /** Level of the heading. */
   level: 2 | 3;
+  /** Whether to say what to include. */
+  hasInclude?: boolean;
 }
-const { site, section, level } = Astro.props;
+const { site, section, level, hasInclude = false } = Astro.props;
 const Heading = `h${level}` as "h2" | "h3";
 const symbols = subjectsOf(site.model, section);
 const documented = symbols.filter(({ docs }) => docs !== null);
@@ -31,7 +33,10 @@ const anchorOf = (id: string) => {
   return anchor === section.anchor ? undefined : (anchor ?? undefined);
 };
 const isMixed = new Set(symbols.map(({ access }) => access)).size > 1;
-const members = symbols.flatMap((symbol) => membersOf(site.model, symbol));
+const lists = blocksOfMembers(site.model, symbols.flatMap((symbol) => membersOf(site.model, symbol)), symbols);
+const include = hasInclude ? commonInclude(symbols) : null;
+/** Overloads can come from different headers. */
+const ownInclude = ({ include: own }: Symbol) => (hasInclude && include === null ? own : null);
 const access = symbols[0]?.access ?? "public";
 ---
 
@@ -40,8 +45,10 @@ const access = symbols[0]?.access ?? "public";
     <span class="varde-symbol__bar"><Name name={section.title} /></span>
   </Heading>
   <div class="varde-symbol__body" data-names={searchNames(symbols[0], "short")} data-pagefind-index-attrs="data-names">
+    {include !== null && <p class="varde-include"><code>#include &lt;{include}&gt;</code></p>}
     {documented.map((symbol) => (
       <div class="varde-overload" id={anchorOf(symbol.id)}>
+        {ownInclude(symbol) !== null && <p class="varde-include"><code>#include &lt;{ownInclude(symbol)}&gt;</code></p>}
         <Signature site={site} symbol={symbol} />
         {isMixed && symbol.access !== "public" && <p class="varde-access">This overload is {symbol.access}.</p>}
         {symbol.docs && <Documentation site={site} docs={symbol.docs} level={level} />}
@@ -55,6 +62,7 @@ const access = symbols[0]?.access ?? "public";
         </p>
         {others.map((symbol) => (
           <div id={anchorOf(symbol.id)}>
+            {ownInclude(symbol) !== null && <p class="varde-include"><code>#include &lt;{ownInclude(symbol)}&gt;</code></p>}
             <Signature site={site} symbol={symbol} />
             {isMixed && symbol.access !== "public" && <p class="varde-access">This overload is {symbol.access}.</p>}
             <Source site={site} symbol={symbol} />
@@ -62,6 +70,12 @@ const access = symbols[0]?.access ?? "public";
         ))}
       </div>
     )}
-    {members.length > 0 && <MemberTable site={site} symbols={members} label={`Members of ${section.title}`} level={level} access={access} />}
+    {lists.map(({ block, members }) => (
+      <Fragment>
+        {block && <p class="varde-block-title">{block.title}</p>}
+        {block?.docs && <Documentation site={site} docs={block.docs} level={level} />}
+        <MemberTable site={site} symbols={members} label={block?.title ?? `Members of ${section.title}`} level={level} access={access} />
+      </Fragment>
+    ))}
   </div>
 </section>

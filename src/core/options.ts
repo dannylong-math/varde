@@ -28,6 +28,7 @@
  * Relative paths are relative to the folder of the config file, which is also Astro's project root.
  */
 import { z } from "zod";
+import { explainOptions } from "./option-errors.ts";
 
 const path = z.string().min(1);
 /** A CSS colour. What would end the CSS declaration is refused here, before it can break the whole style sheet. */
@@ -58,7 +59,7 @@ const include = z.strictObject({
   protected: z.boolean().default(true),
   /** Show private members. Default: true. */
   private: z.boolean().default(true),
-  /** Names of namespaces to hide, at any depth. Default: `detail` and `impl`. */
+  /** Namespaces to hide: by name, at any depth, or by full name such as `a::detail`. Default: `detail` and `impl`. */
   internalNamespaces: z.array(z.string().min(1)).default(["detail", "impl"]),
 });
 
@@ -73,7 +74,7 @@ const units = z.strictObject({
   /** Recognise `[unit]` at the end of a description. Default: true. */
   enabled: z.boolean().default(true),
   /** Unit symbols to accept besides the built-in ones. Default: none. */
-  extraSymbols: z.array(z.string().min(1)).default([]),
+  extraSymbols: z.array(z.string().regex(/^[^\s\d^*·/()⁻⁰¹²³⁴⁵⁶⁷⁸⁹][^\s^*·/()⁻⁰¹²³⁴⁵⁶⁷⁸⁹]*$/, "Expected a single symbol such as bar, without powers, products or fractions")).default([]),
 });
 
 const math = z.strictObject({
@@ -131,9 +132,14 @@ export const optionsSchema = z.strictObject({
   /** Where the API pages are, below Astro's `base`. Default: `/api`. */
   route: z.string().regex(/^(\/[\w.~-]+)+$/, "Expected a path such as /api").default("/api"),
   /** Web address of the repository, for links to the source. Default: no such links. */
-  repo: z.url({ protocol: /^https?$/ }).optional(),
+  repo: z.url({ protocol: /^https?$/, error: "Expected an address such as https://github.com/me/library" }).optional(),
   /** Branch, tag or commit that these links lead to. Default: the commit that is checked out. */
   ref: z.string().regex(/^[^\s?#]+$/, "Expected a branch, tag or commit").optional(),
+  /**
+   * The folder that corresponds to the root of the repository, for headers outside git, such as a downloaded release.
+   * It needs `ref`. Default: the folder with `.git` above the headers.
+   */
+  repoRoot: path.optional(),
   include: include.prefault({}),
   families: families.prefault({}),
   units: units.prefault({}),
@@ -165,7 +171,7 @@ export class OptionsError extends Error {
 /** Checks the options and fills in the defaults. Throws an `OptionsError` that lists every mistake. */
 export function parseOptions(input: unknown): ResolvedOptions {
   const result = optionsSchema.safeParse(input);
-  if (!result.success) throw new OptionsError(`Invalid varde options:\n${z.prettifyError(result.error)}`);
+  if (!result.success) throw new OptionsError(`Invalid varde options:\n${explainOptions(result.error, optionsSchema, input).map((line) => `- ${line}`).join("\n")}`);
   return result.data;
 }
 

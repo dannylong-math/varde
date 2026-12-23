@@ -20,12 +20,12 @@ function plain(path: string): string {
  *
  * @param locale Of the page. Starlight puts it into links of the sidebar, but the API has only one language.
  */
-export function placeSidebar(sidebar: Entry[], item: SidebarItem, urlOf: (path: string) => string, pathname: string, locale?: string): Entry[] {
+export function placeSidebar(sidebar: Entry[], item: SidebarItem, urlOf: (path: string, anchor?: string) => string, pathname: string, locale?: string): Entry[] {
   const here = plain(pathname);
   const entry = (one: SidebarItem): Entry =>
     "items" in one
       ? { type: "group", label: one.label, entries: one.items.map(entry), collapsed: one.collapsed, badge: undefined }
-      : { type: "link", label: one.label, href: urlOf(one.path), isCurrent: plain(urlOf(one.path)) === here, badge: undefined, attrs: {} };
+      : { type: "link", label: one.label, href: urlOf(one.path, one.anchor), isCurrent: one.anchor === undefined && plain(urlOf(one.path)) === here, badge: undefined, attrs: {} };
   const first = plain(urlOf(""));
   const isFirst = (href: string): boolean => plain(href) === first || (locale !== undefined && plain(href.replace(`/${locale}/`, "/")) === first);
   const placedAt: Entry[] = [];

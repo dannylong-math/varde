@@ -34,7 +34,7 @@ The same goes for thrown exceptions, ownership, thread safety and valid ranges: 
 3. Look for groups that exist already: search for `defgroup` and `addtogroup`, also in `.dox` files. Add `@ingroup` when similar symbols are in a group,
    or when its description clearly fits. Propose new groups instead of adding them unasked.
 4. Write the comments. The files in `examples/` show one good comment for each kind of symbol.
-5. Run the linter in the folder with `varde.config.mjs`: `npx --no varde lint <header>`, with the path from there, such as `../include/a.hpp`. "is not among the `headers`"
+5. Run the linter in the folder with `varde.config.mjs`: `npx --no -- varde lint <header>`, with the path from there, such as `../include/a.hpp`. "is not among the `headers`"
    means that it did not check the file. Correct the comments until only problems are left that comments can't solve, or that need
    an answer; report those. After a change with the tools Edit or Write, the hook of this plugin runs the linter too, but not after a change
    through the shell.

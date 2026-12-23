@@ -1,5 +1,5 @@
 // The parts of the hand-written pages that need no Astro.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -20,7 +20,7 @@ import { embedSnippet, embedSymbol } from "./embed.ts";
 import { readExample, readGuide } from "./files.ts";
 import { fillGuide, isMarked } from "./fill.ts";
 import { linesBefore } from "./lines.ts";
-import { readPlace, writeLink, writePlace, writeProblem } from "./marks.ts";
+import { readPlace, writeLink, writePlace, writeProblems } from "./marks.ts";
 import { cppLinks } from "./plugin.ts";
 
 const site = createSite({ model: demoModel, base: "/docs", route: "/api", namespaces: ["fugacity"] });
@@ -60,6 +60,16 @@ describe("links to names", () => {
     expect(problems).toEqual(["a.md:6: fugacity::Pen matches nothing (unresolved-link)", "a.md:7: fugacity::Pen matches nothing (unresolved-link)"]);
   });
 
+  it("are reported when Markdown takes them for text", () => {
+    const { html, problems } = show("Text\n[a](cpp:fugacity::f(int, double)) and [b](<cpp:PengRobinson<N>>) and `fugacity::PengRobinson`", { before: "---\ntitle: A\n---\n" });
+    expect(html).toContain("Text\n[a](cpp:fugacity::f(int, double)) and [b](&lt;cpp:PengRobinson<N>&gt;) and <a");
+    const problem = "a.md:5: This link to a C++ name is shown as text, because Markdown does not take it for a link (unresolved-link)";
+    expect(problems).toEqual([problem, problem]);
+    expect(show("[a](<cpp:fugacity::Pen\\<N\\>>)").problems).toEqual(["a.md:1: fugacity::Pen<N> matches nothing (unresolved-link)"]);
+    const { code } = mdxToJs("[b](cpp:f(int, double))", { mdastPlugins: [cppLinks()], fileURL: pathToFileURL(join(root, "none.mdx")) }) as { code: string };
+    expect(code).toMatch(/"data-varde-problem": "[^\n]*none\.mdx/);
+  });
+
   it("can be in raw HTML, whose place isn't known", () => {
     const { html, problems } = show('<a class="x" href="cpp:fugacity::PengRobinson">a</a> <a href=\'cpp:nope\'>b</a>');
     expect(html).toBe(`<p><a class="x" href="${PR}">a</a> b</p>`);
@@ -92,7 +102,7 @@ describe("links to names", () => {
 
   it("and problems without a place are reported with the page", () => {
     const problems: string[] = [];
-    const problem = writeProblem({ rule: "unresolved-link", severity: "error", message: "f::A matches nothing", suggestion: null, file: null, line: 0, column: 0 });
+    const problem = writeProblems({ rule: "unresolved-link", severity: "error", message: "f::A matches nothing", suggestion: null, file: null, line: 0, column: 0 });
     fillGuide(`<code class="x" data-varde-problem="${problem.replaceAll('"', "&quot;")}">a</code>`, site, "/docs/a/", (one) => problems.push(one.message));
     expect(problems).toEqual(["On the page /docs/a/, f::A matches nothing"]);
   });
@@ -174,6 +184,11 @@ describe("the place in a guide", () => {
     expect(readGuide('<CppSymbol name="a" />', join(root, "c.mdx"), true)).toEqual([{ kind: "symbol", name: "a", overload: null, line: 4, column: 1 }]);
     // Astro reports that.
     expect(readGuide("<a", join(root, "c.mdx"), true)).toEqual([]);
+    writeFileSync(join(root, "h.md"), "---\ntitle: x\nhero:\n  actions:\n    - link: /a/\n    - link: cpp:f::a\n---\n[b](/b/)\n");
+    expect(readGuide("[b](/b/)", join(root, "h.md"), true, ["/a/", "cpp:f::a", "/made-elsewhere/"])).toEqual([
+      { kind: "url", url: "/a/", line: 5, column: 13 }, { kind: "link", name: "f::a", line: 6, column: 13 }, { kind: "url", url: "/made-elsewhere/", line: 0, column: 0 },
+      { kind: "url", url: "/b/", line: 8, column: 1 },
+    ]);
   });
 });
 
@@ -265,6 +280,7 @@ describe("example files", () => {
     expect(embedSnippet({ file: "x.cpp", tag: 1 } as never, example, at).problem).toMatchObject({ severity: "error", message: "The tag 1 of <CppSnippet> is no text" });
     expect(embedSnippet({ file: "x.cpp", lang: true } as never, example, at).problem).toMatchObject({ severity: "error", message: "The lang true of <CppSnippet> is no text" });
     expect(embedSnippet({ file: "n.cpp" }, null, at).problem).toMatchObject({ rule: "missing-snippet", severity: "error", message: "There is no example file n.cpp" });
+    expect(embedSnippet({ file: "../n.cpp" }, { outside: ".." }, at).problem).toMatchObject({ rule: "missing-snippet", severity: "error", message: "The example file ../n.cpp exists, but its folder is not among `examples`" });
     expect(embedSnippet({ file: "x.cpp", tag: "w" }, example, at).problem).toMatchObject({ rule: "missing-snippet", severity: "error", message: "x.cpp has no region [w]" });
     expect(embedSnippet({ file: "x.cpp", tag: "z" }, example, at).problem).toMatchObject({ severity: "warning", message: expect.stringContaining("has the mark [z] 3 times") as string });
   });
@@ -274,6 +290,8 @@ describe("example files", () => {
     const options = parseOptions({ headers: ["a.hpp"], namespaces: ["a"], examples: ["."] });
     expect(readExample("x.cpp", { options, root, headers: [] })).toEqual({ text, url: null });
     expect(readExample("y.cpp", { options, root, headers: [] })).toBeNull();
+    mkdirSync(join(root, "site"));
+    expect(readExample("../x.cpp", { options, root: join(root, "site"), headers: [] })).toEqual({ outside: ".." });
   });
 });
 
@@ -281,5 +299,5 @@ it("says what is missing when the plugin is used without the integration", () =>
   startRun(undefined as never);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   expect(() => markdownToHtml("a", { mdastPlugins: [cppLinks()] })).toThrow(/cppLinks\(\) needs the options of varde/);
-  expect(writeProblem({ rule: "invariant", severity: "error", message: "m", suggestion: null, file: null, line: 0, column: 0 })).toContain('"m"');
+  expect(writeProblems({ rule: "invariant", severity: "error", message: "m", suggestion: null, file: null, line: 0, column: 0 })).toContain('"m"');
 });

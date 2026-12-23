@@ -10,6 +10,7 @@ import { formatProblem } from "../core/format.ts";
 import { isFailure, isStrict } from "../core/severity.ts";
 import type { Guide, GuideSettings } from "./guides/backlinks.ts";
 import type { Example, GuideMention } from "./guides/files.ts";
+import type { OutsideExample } from "../load/examples.ts";
 import type { Live } from "./live.ts";
 import type { Loaded } from "./loader.ts";
 import type { Ending } from "./urls.ts";
@@ -68,10 +69,14 @@ export interface Run {
   guideSettings: GuideSettings | null;
   /** Addresses that need no file: redirects, and pages that a server makes. */
   flexible: readonly RegExp[];
-  /** What a guide says about C++. `body` is without front matter, and `file` relative to `root`. */
-  readGuide: (body: string, file: string) => Promise<GuideMention[]>;
-  /** An example file for `<CppSnippet>`, or null if there is none. It is read again each time. */
-  readExample: (file: string) => Promise<Example | null>;
+  /** What a guide says about C++. `body` is without front matter, of which `links` has the addresses, and `file` relative to `root`. */
+  readGuide: (body: string, file: string, links: readonly string[]) => Promise<GuideMention[]>;
+  /** An example file for `<CppSnippet>`, or why there is none. It is read again each time. */
+  readExample: (file: string) => Promise<Example | OutsideExample | null>;
+  /** Whether the site has Pagefind, so that the check misses its index. Set by Starlight's pages, which know it. */
+  hasSearch?: boolean;
+  /** Set by the pages. Without it, they were made in another process, and nothing that they report arrives. */
+  hasRendered?: boolean;
   /** Reads the headers again. In here, so that Vite never sees the code that calls libclang. */
   load: (context: LoadContext) => Promise<void>;
 }
@@ -113,8 +118,7 @@ export function showModel(run: Run, loaded: Loaded): void {
   run.problems.set("model", loaded.model.problems);
 }
 
-/** CI services set `CI`, usually to `true`. */
-export const isCI = (env: Record<string, string | undefined>): boolean => ![undefined, "", "0", "false"].includes(env["CI"]);
+export { isCI } from "../core/severity.ts";
 
 /** Writes problems to the log. Those that stop a build are errors. */
 export function logProblems(problems: readonly Problem[], strict: ResolvedOptions["strict"], ci: boolean, logger: Log): void {

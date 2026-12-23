@@ -38,3 +38,11 @@ it("ends addresses as the site does", () => {
 it("works with a longer route", () => {
   expect(createUrls("/", "/reference/cpp").page("a")).toBe("/reference/cpp/a/");
 });
+
+it("leaves an address that is not valid as it is, also when it has to be relative to a page", () => {
+  const urls = createUrls("/", "/api");
+  for (const url of ["http://localhost:PORT/", "https://", "\\\\[bad"]) {
+    expect(urls.written(url)).toBe(url);
+    expect(urls.written(url, "/api/lib/")).toBe(url);
+  }
+});

@@ -2,7 +2,7 @@
 /** Something in a guide that can't be shown. The middleware reports the problem and takes it out of the HTML. */
 import "./varde.css";
 import type { Problem } from "../../core/model.ts";
-import { PROBLEM, writeProblem } from "../guides/marks.ts";
+import { PROBLEM, writeProblems } from "../guides/marks.ts";
 
 interface Props {
   problem: Problem;
@@ -10,4 +10,4 @@ interface Props {
 const { problem } = Astro.props;
 ---
 
-<code class="varde-invalid" {...{ [PROBLEM]: writeProblem(problem) }}>{problem.message}</code>
+<code class="varde-invalid" {...{ [PROBLEM]: writeProblems(problem) }}>{problem.message}</code>

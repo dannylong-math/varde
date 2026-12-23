@@ -1,5 +1,5 @@
 /** Decides what is on a page and in which order. The contents list uses the same data, so that both agree. */
-import type { Block, Documentation, Model, NamedSection, Page, PageSection, Symbol } from "../core/model.ts";
+import type { Block, Documentation, Model, NamedSection, Page, PageSection, Placement, Symbol } from "../core/model.ts";
 import type { Access, SymbolKind, Token } from "../core/raw.ts";
 
 export interface Heading {
@@ -48,6 +48,13 @@ export function membersOf(model: Model, symbol: Symbol): Symbol[] {
 export function subjectsOf(model: Model, { symbols }: PageSection): Symbol[] {
   const all = symbols.map((id) => symbolOf(model, id));
   return all.filter((symbol) => !all.some((other) => other.id === symbol.parent && membersOf(model, other).includes(symbol)));
+}
+
+/** What has no box of its own, by the `@name` block around it in the enum or class. That around the whole is no such block. */
+export function blocksOfMembers(model: Model, members: Symbol[], subjects: Symbol[]): { block: NamedSection | null; members: Symbol[] }[] {
+  const outer = new Set(subjects.map(({ section }) => section));
+  const idOf = ({ section }: Symbol) => (outer.has(section) ? null : section);
+  return [...new Set(members.map(idOf))].map((id) => ({ block: id === null ? null : (model.namedSections[id] ?? null), members: members.filter((member) => idOf(member) === id) }));
 }
 
 const PARTS = [
@@ -209,6 +216,36 @@ export function derivedFrom(model: Model, id: string): Symbol[] {
   return placed(model).filter(({ bases }) => bases.some(({ target }) => target === id));
 }
 
+const isClass = ({ kind }: Symbol) => kind === "class" || kind === "struct" || kind === "union";
+const isOperator = ({ name }: Symbol) => /^operator(?!\w)/.test(name);
+
+/** The class that a parameter is, or refers to. Not one that is only an argument of a template, as in `vector<Tree>`. */
+function classOf(model: Model, type: Token[]): string | null {
+  let depth = 0;
+  for (const token of type) {
+    if (depth === 0 && token.kind === "symbol" && model.symbols[token.target] && isClass(symbolOf(model, token.target))) return token.target;
+    depth += token.text.split("<").length - token.text.split(">").length;
+  }
+  return null;
+}
+
+/**
+ * Functions that belong to a class, but are no members and so on pages of their own: its friends, and the operators
+ * that take it. One for each name: the first overload with a comment.
+ */
+export function operatorsAndFriends(model: Model, id: string): Symbol[] {
+  const found = new Map<string, Symbol>();
+  for (const symbol of placed(model)) {
+    if (symbol.kind !== "function") continue;
+    const classes = new Set(symbol.params.map(({ type }) => classOf(model, type)).filter((one) => one !== null));
+    if (!symbol.friendOf?.includes(id) && !(isOperator(symbol) && classes.has(id))) continue;
+    const { page, section } = model.placements[symbol.id] as Placement;
+    const key = `${page}#${section ?? ""}`;
+    if (!found.get(key)?.docs) found.set(key, symbol.docs || !found.has(key) ? symbol : (found.get(key) as Symbol));
+  }
+  return [...found.values()];
+}
+
 /** The pages that a topic or namespace lists. */
 export const childrenOf = (model: Model, page: Page): Page[] =>
   page.children.map((key) => {
@@ -220,29 +257,43 @@ export const childrenOf = (model: Model, page: Page): Page[] =>
 export interface IndexPart {
   id: string;
   title: string;
-  pages: Page[];
+  items: (Page | Symbol)[];
 }
 
 /** Pages under the heading that their kind has in an index. */
 export const indexOf = (model: Model, page: Page): IndexPart[] => byKind(childrenOf(model, page));
 
-function byKind(pages: Page[]): IndexPart[] {
-  const titles: [Page["kind"][], string][] = [
-    [["topic"], "Topics"],
-    [["namespace"], "Namespaces"],
-    [["concept"], "Concepts"],
-    [["class"], "Classes"],
-    [["family"], "Function families"],
-    [["function"], "Functions"],
+/** @param symbols Those without a page of their own. */
+function byKind(pages: Page[], symbols: Symbol[] = []): IndexPart[] {
+  const small = smallKinds(symbols);
+  const parts: [string, (Page | Symbol)[]][] = [
+    ...([["topic", "Topics"], ["namespace", "Namespaces"], ["concept", "Concepts"], ["class", "Classes"]] as const).map(([kind, title]): [string, Page[]] => [title, pages.filter((page) => page.kind === kind)]),
+    ...small.types,
+    ...([["family", "Function families"], ["function", "Functions"]] as const).map(([kind, title]): [string, Page[]] => [title, pages.filter((page) => page.kind === kind)]),
+    ...small.values,
   ];
-  return titles
-    .map(([kinds, title]) => ({ id: partId(`index-${slug(title)}`), title, pages: pages.filter(({ kind }) => kinds.includes(kind)) }))
-    .filter(({ pages }) => pages.length > 0);
+  return parts.filter(([, items]) => items.length > 0).map(([title, items]) => ({ id: partId(`index-${slug(title)}`), title, items }));
+}
+
+/** What is only a section on the page of a topic or namespace, such as an enum. */
+export const smallSymbols = (model: Model, page: Page): Symbol[] =>
+  (page.kind === "topic" || page.kind === "namespace" ? outline(model, page).flatMap(({ sections }) => sections.flatMap((section) => subjectsOf(model, section).slice(0, 1))) : []);
+
+const isConstant = ({ signature }: Symbol) => signature.some(({ kind, text }) => kind === "text" && /\bconst(expr)?\b/.test(text));
+
+/** Those of `smallSymbols` by what they are, with the titles for lists of them. */
+export function smallKinds(symbols: Symbol[]): Record<"types" | "values", [string, Symbol[]][]> {
+  const of = (kind: SymbolKind) => symbols.filter((symbol) => symbol.kind === kind);
+  const variables = of("variable");
+  return {
+    types: [["Enums", of("enum").filter(({ isAnonymous }) => !isAnonymous)], ["Type aliases", of("type-alias")]],
+    values: [[variables.every(isConstant) ? "Constants" : "Variables", variables], ["Macros", of("macro")]],
+  };
 }
 
 /** Title of the page that lists everything, and of its part in the sidebar. */
 export const INDEX_TITLE = "API reference";
-/** With more pages than this, the first page lists only topics, namespaces and files. */
+/** With more entries than this, the first page lists only topics, namespaces and files. */
 const INDEX_LIMIT = 500;
 
 export const isGlobal = ({ kind, symbol }: Page) => kind === "namespace" && symbol === null;
@@ -274,7 +325,8 @@ export function fullIndex(model: Model): IndexPart[] {
   const top = pages.filter((page) => page.kind !== "topic" || first.includes(page));
   // The global scope has only what is in no namespace, such as macros.
   top.sort((a, b) => Number(isGlobal(a)) - Number(isGlobal(b)));
-  return byKind(top.length > INDEX_LIMIT ? top.filter(({ kind }) => kind === "topic" || kind === "namespace") : top);
+  const symbols = pages.flatMap((page) => smallSymbols(model, page));
+  return top.length + symbols.length > INDEX_LIMIT ? byKind(top.filter(({ kind }) => kind === "topic" || kind === "namespace")) : byKind(top, symbols);
 }
 
 /** The headers whose comment about the file says something. */
@@ -294,10 +346,12 @@ function subjectOf(model: Model, page: Page): Symbol | null {
   return id === undefined ? null : symbolOf(model, id);
 }
 
-/** `a::b::` if all of these pages with a C++ name are in there. In a list of them it would only be noise. */
-export function commonScope(model: Model, pages: Page[]): string {
-  const scopes = pages.flatMap((page) => {
-    const symbol = page.kind === "namespace" ? null : subjectOf(model, page);
+/** `a::b::` if everything here with a C++ name is in there. In a list it would only be noise. Macros are in no scope. */
+export function commonScope(model: Model, items: (Page | Symbol)[]): string {
+  const scopes = items.flatMap((item) => {
+    const symbol = "id" in item ? item : item.kind === "namespace" ? null : subjectOf(model, item);
+    // The qualified name of something without a name is that of the scope around it.
+    if (symbol?.kind === "macro" || symbol?.isAnonymous) return [];
     return symbol ? [symbol.qualifiedName.slice(0, symbol.qualifiedName.length - symbol.name.length)] : [];
   });
   const [first = "", ...others] = scopes;
@@ -322,10 +376,28 @@ export function searchNames(symbol: Symbol | null | undefined, heading: "full" |
 export const topicsOf = (model: Model, page: Page): Page[] =>
   Object.values(model.pages).filter(({ kind, children }) => kind === "topic" && children.includes(page.key));
 
+/** The innermost scope that all of a family is in. */
+function familyScope(model: Model, { sections }: Page): string | null {
+  const outside = (id: string | null): string[] => (id === null ? [] : [id, ...outside(model.symbols[id]?.parent ?? null)]);
+  const [first = [], ...others] = sections.flatMap(({ symbols }) => symbols).map((id) => symbolOf(model, id)).filter(({ kind }) => kind !== "macro").map(({ parent }) => outside(parent));
+  return first.find((id) => others.every((ids) => ids.includes(id))) ?? null;
+}
+
+/** The header to include for all of these, or null if there is none or more than one. */
+export function commonInclude(symbols: Symbol[]): string | null {
+  const [first = null, ...others] = new Set(symbols.map(({ include }) => include));
+  return others.length === 0 ? first : null;
+}
+
+/** The same for the page of a function or family. Other pages have things from many headers. */
+export const pageInclude = (model: Model, page: Page): string | null =>
+  page.kind === "function" || page.kind === "family" ? commonInclude(page.sections.flatMap((section) => subjectsOf(model, section))) : null;
+
 /** What a page is about in a word, and the page of the class or namespace that this is in. */
 export function contextOf(model: Model, page: Page): { kind: string; scope: Page | null; topics: Page[] } {
   const symbol = subjectOf(model, page);
-  const outer = symbol?.parent ? model.placements[symbol.parent] : undefined;
+  const parent = page.kind === "family" ? familyScope(model, page) : (symbol?.parent ?? null);
+  const outer = parent === null ? undefined : model.placements[parent];
   const scope = outer && outer.anchor === null ? (model.pages[outer.page] ?? null) : null;
   const words: Partial<Record<Page["kind"], string>> = { family: "function family", class: symbol?.kind ?? "class" };
   if (isGlobal(page)) return { kind: "Everything that is in no namespace", scope: null, topics: [] };
@@ -394,6 +466,7 @@ export function headings(model: Model, page: Page): Heading[] {
     for (const { anchor, title } of group.sections) add(group.title === null ? 2 : 3, anchor, title);
   }
   if (page.kind === "class" && page.symbol !== null) {
+    if (operatorsAndFriends(model, page.symbol).length > 0) add(2, partId("operators-and-friends"), "Operators and friends");
     if (specializationsOf(model, page.symbol).length > 0) add(2, partId("specializations"), "Specializations");
     if (derivedFrom(model, page.symbol).length > 0) add(2, partId("derived"), "Derived classes");
   }

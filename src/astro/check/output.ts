@@ -1,20 +1,24 @@
 /** Reads a finished build from disk, for the check. */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { Fragment, Output } from "./check.ts";
 
-/** Only this much of a site is read: its HTML, the names of its files, and Pagefind's index. */
-export function readOutput(folder: string): Pick<Output, "html" | "files" | "fragments"> {
+/** Only this much of a site is read: its HTML and CSS, the names of its files, and Pagefind's index. */
+export function readOutput(folder: string): Required<Pick<Output, "html" | "files" | "fragments" | "styles">> {
   // Not with a pattern: those leave out `.well-known`.
   const files = readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name).slice(join(folder, "x").length - 1).replaceAll(sep, "/"));
   const html = files.filter((path) => path.endsWith(".html"));
+  // Only the index of this site: others can be further down, such as in the pages of an old version.
+  const fragments = files.filter((path) => path.startsWith("pagefind/") && path.endsWith(".pf_fragment")).map((path) => readFragment(join(folder, path)));
+  const read = (path: string): [string, string] => [path, readFileSync(join(folder, path), "utf8")];
   return {
     files,
-    html: html.map((path): [string, string] => [path, readFileSync(join(folder, path), "utf8")]),
-    fragments: existsSync(join(folder, "pagefind")) ? files.filter((path) => path.endsWith(".pf_fragment")).map((path) => readFragment(join(folder, path))) : null,
+    html: html.map(read),
+    styles: new Map(files.filter((path) => path.endsWith(".css")).map(read)),
+    fragments: fragments.length === 0 ? null : fragments,
   };
 }
 

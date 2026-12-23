@@ -7,6 +7,7 @@ import type { Block, Page, Problem, Symbol } from "../../core/model.ts";
 import { constrainedBy, derivedFrom, headings, outline } from "../outline.ts";
 import { createSite } from "../site.ts";
 import type { SiteOptions } from "../site.ts";
+import ApiIndex from "./ApiIndex.astro";
 import ApiPage from "./ApiPage.astro";
 import Blocks from "./Blocks.astro";
 import Documentation from "./Documentation.astro";
@@ -238,6 +239,38 @@ describe("blocks", () => {
   });
 });
 
+describe("what each symbol says", () => {
+  // Written out, because a test that takes the text from the model would not notice when it is beside another name.
+  const at: [string, number] = ["a.hpp", 1];
+  const Kind = symbol({ id: "lib::Kind", kind: "enum", name: "Kind", parent: "lib", signature: "enum {Kind|lib::Kind}", at, docs: { brief: "What there is." } });
+  const [apple, pear] = [["apple", "Red and round."], ["pear", "Green and long."]].map(([name = "", brief = ""]) =>
+    symbol({ id: `lib::Kind::${name}`, kind: "enumerator", name, parent: "lib::Kind", signature: `{${name}|lib::Kind::${name}}`, at, docs: { brief }, ...(name === "pear" ? { value: "4" } : {}) })) as [Symbol, Symbol];
+  const pick = symbol({
+    id: "lib::pick", kind: "function", name: "pick", parent: "lib", signature: "{Kind|lib::Kind} {pick|lib::pick}({Kind|lib::Kind} <<k>> = {pear|lib::Kind::pear})", at,
+    docs: { brief: "Picks one.", body: [note("pre", "it is ripe"), note("post", "the tree is lighter"), note("invariant", "the tree stands")] },
+  });
+  const page = makePage({ kind: "namespace", path: "lib", title: "lib", sections: [{ anchor: "Kind", title: "Kind", symbols: [Kind.id, apple.id, pear.id] }, { anchor: "pick", title: "pick", symbols: [pick.id] }] });
+  const made = makeModel({ symbols: [Kind, apple, pear, pick], pages: [page] }, Object.fromEntries([apple, pear].map(({ id, name }) => [id, { page: "lib", anchor: `Kind-${name}`, section: "Kind" }])));
+  const show = () => render(ApiPage, { site: siteWith({ model: made }), page });
+  const rowsOf = (html: string) => [...html.matchAll(/<tr[^]*?<\/tr>/g)].map(([row]) => visible(row.replace(/<\/(?:t[hd]|p)>/g, "$& ")).replace(/\s+/g, " ").trim());
+
+  it("is beside its own name", async () => {
+    const rows = rowsOf(await show());
+    expect(rows).toContain("apple Red and round. apple");
+    expect(rows).toContain("pear Green and long. pear = 4");
+  });
+
+  it("has the right word for each kind of condition", async () => {
+    const rows = rowsOf(await show());
+    expect(rows).toEqual(expect.arrayContaining(["Requires it is ripe", "Ensures the tree is lighter", "Invariant the tree stands"]));
+  });
+
+  it("links from a declaration to the place of a name, not only to its page", async () => {
+    const signature = /<pre class="varde-signature">(?:(?!<\/pre>)[^])*pick[^]*?<\/pre>/.exec((await show()).split('id="pick"')[1] ?? "")?.[0] ?? "";
+    expect([...signature.matchAll(/<a href="([^"]*)">([^<]*)</g)].map(([, url, name]) => `${name ?? ""} ${url ?? ""}`)).toEqual(["Kind /api/lib/#Kind", "Kind /api/lib/#Kind", "pear /api/lib/#Kind-pear"]);
+  });
+});
+
 describe("a function's section", () => {
   const pressure = pageAt("fugacity/pressure");
 
@@ -390,12 +423,142 @@ describe("what is where on a class page", () => {
     expect(visible(await render(ApiPage, { site: siteWith({ model: made }), page: home }))).toMatch(/Limits[^]*All in SI units\.[^]*The limit\./);
   });
 
+  it("shows the blocks inside an enum, but not again the one around it", async () => {
+    const block = namedBlock("b", "Warm ones", "Seen from afar.");
+    const around = namedBlock("o", "Paint", "All of it.");
+    const list = [
+      symbol({ id: "E", kind: "enum", name: "E", section: "o", signature: "enum {E|E}", at: [FILE, 1] }),
+      ...[["blue", "o"], ["red", "b"], ["pink", "b"]].map(([name = "", section = ""]) => symbol({ id: name, kind: "enumerator", name, parent: "E", section, signature: `{${name}|${name}}`, at: [FILE, 2] })),
+    ];
+    const home = makePage({ kind: "namespace", path: "n", title: "n", sections: [{ anchor: "E", title: "E", symbols: list.map(({ id }) => id) }] });
+    const made = makeModel({ symbols: list, pages: [home], namedSections: [around, block] });
+    const shown = visible(await render(ApiPage, { site: siteWith({ model: made }), page: home }));
+    expect(shown).toMatch(/Paint[^]*All of it\.[^]*blue[^]*Warm ones[^]*Seen from afar\.[^]*red[^]*pink/);
+    expect(shown.split("All of it.")).toHaveLength(2);
+  });
+
   it("finds every way to use a concept, and leaves out what has no page", () => {
     const uses = (id: string, signature: string) => symbol({ id, kind: "function", name: id, signature, at: [FILE, 1], bases: [{ access: "public", isVirtual: false, type: [], target: "C" }] });
     const list = [uses("a", "void a(const {C|C} auto& x)"), uses("b", "template<{C|C} T> void b()"), uses("c", "void c()"), uses("hidden", "template<{C|C} T> void hidden()")];
     const made = makeModel({ symbols: list, pages: [makePage({ kind: "namespace", path: "n", title: "n", sections: ["a", "b", "c"].map((id) => ({ anchor: id, title: id, symbols: [id] })) })] });
     expect(constrainedBy(made, "C").map(({ id }) => id)).toEqual(["a", "b"]);
     expect(derivedFrom(made, "C").map(({ id }) => id)).not.toContain("hidden");
+  });
+});
+
+describe("operators and friends", () => {
+  const wall = symbol({ id: "lib::Wall", kind: "class", name: "Wall", parent: "lib", signature: "class {Wall|lib::Wall}", at: ["a.hpp", 1] });
+  const layer = symbol({ id: "lib::Layer", kind: "class", name: "Layer", parent: "lib", signature: "class {Layer|lib::Layer}", at: ["a.hpp", 1] });
+  const lib = symbol({ id: "lib", kind: "namespace", name: "lib", signature: "namespace {lib|lib}", at: ["a.hpp", 1] });
+  const fn = (id: string, types: string[], extra: Partial<Symbol> = {}, brief?: string): Symbol => ({
+    ...symbol({ id, kind: "function", name: id.replace(/^lib::|~.*$/g, ""), parent: "lib", signature: `void {x|${id}}()`, at: ["a.hpp", 9], ...(brief === undefined ? {} : { docs: { brief } }) }),
+    params: types.map((type) => ({ name: null, type: cpp(type), default: null, isPack: false }) as unknown as Symbol["params"][number]), ...extra,
+  });
+  const W = "const {Wall|lib::Wall}<T>&";
+  const L = "{Layer|lib::Layer}";
+  const listed = async (functions: Symbol[], of = "lib/Wall") => {
+    const names = [...new Set(functions.map(({ name }) => name))];
+    const pages = [
+      makePage({ kind: "namespace", path: "lib", title: "lib", symbol: "lib", children: names.map((name) => `lib/${name}`) }),
+      ...[wall, layer].map(({ id, name }) => makePage({ kind: "class", path: `lib/${name}`, title: id, symbol: id })),
+      ...names.map((name) => makePage({ kind: "function", path: `lib/${name}`, title: name, sections: [{ anchor: "x", title: name, symbols: functions.filter((one) => one.name === name).map(({ id }) => id) }] })),
+    ];
+    const made = makeModel({ symbols: [lib, wall, layer, ...functions], pages });
+    const page = made.pages[of] as Page;
+    const html = await render(ApiPage, { site: siteWith({ model: made }), page });
+    const [, list = ""] = /Operators and friends<\/h2>([^]*?<\/table>)/.exec(html) ?? [];
+    expect(headings(made, page).some(({ text: title }) => title === "Operators and friends")).toBe(list !== "");
+    return [...list.matchAll(/<tr[^]*?href="([^"]*)"[^]*?<\/tr>/g)].map((row) => `${visible(row[0]).trim().replace(/\s+/g, " ")} > ${row[1] ?? ""}`);
+  };
+
+  it("are listed on the page of the class", async () => {
+    expect(await listed([fn("lib::operator+", [W, W], {}, "Joins two walls."), fn("lib::swap", [W, W], { friendOf: ["lib::Wall"] }), fn("lib::area", [W])]))
+      .toEqual(["operator+ Joins two walls. > /api/lib/operator%2B/#x", "swap > /api/lib/swap/#x"]);
+  });
+
+  it("have one row for all overloads, with a summary if there is one", async () => {
+    expect(await listed([fn("lib::operator+~1", [W, W]), fn("lib::operator+~2", [W, L], {}, "Adds a layer.")])).toEqual(["operator+ Adds a layer. > /api/lib/operator%2B/#x"]);
+  });
+
+  it("are not those of other classes", async () => {
+    // A friend of Wall that takes a layer is none of Layer.
+    expect(await listed([fn("lib::cut", [L, "int"], { friendOf: ["lib::Wall"] })])).toEqual(["cut > /api/lib/cut/#x"]);
+    expect(await listed([fn("lib::cut", [L, "int"], { friendOf: ["lib::Wall"] })], "lib/Layer")).toEqual([]);
+    expect(await listed([fn("lib::operator<<", ["std::vector<{Wall|lib::Wall}>&"]), fn("lib::operators", [W])])).toEqual([]);
+    expect(await listed([fn("lib::operator<<", ["std::ostream&", L])], "lib/Layer")).toEqual(["operator<< > /api/lib/operator%3C%3C/#x"]);
+  });
+});
+
+describe("the #include line", () => {
+  const fn = (id: string, include: string | null) => ({ ...symbol({ id, kind: "function", name: id.replace(/~.*/, ""), signature: `void {x|${id}}()`, at: ["a.hpp", 1] }), include });
+  const lines = async (kind: Page["kind"], sections: [string, Symbol[]][]) => {
+    const page = makePage({ kind, path: "p", title: "p", sections: sections.map(([anchor, list]) => ({ anchor, title: anchor, symbols: list.map(({ id }) => id) })) });
+    const html = await render(ApiPage, { site: siteWith({ model: makeModel({ symbols: sections.flatMap(([, list]) => list), pages: [page] }) }), page });
+    // Each with the box that it is in, if any.
+    return [...html.matchAll(/<section[^>]*aria-labelledby="([^"]*)"|<\/section>|class="varde-include"><code>([^]*?)<\/code>/g)]
+      .reduce<{ list: string[]; box: string }>(({ list, box }, [all, id, line]) => (line === undefined ? { list, box: all.startsWith("</") ? "" : (id ?? "") } : { box, list: [...list, `${box}: ${visible(line)}`] }), { list: [], box: "" }).list;
+  };
+
+  it("is once on the page of a function or family, if all come from one header", async () => {
+    expect(await lines("function", [["f", [fn("f~1", "a.hpp"), fn("f~2", "a.hpp")]]])).toEqual([": #include <a.hpp>"]);
+    expect(await lines("family", [["f", [fn("f", "a.hpp")]], ["g", [fn("g", "a.hpp")]]])).toEqual([": #include <a.hpp>"]);
+  });
+
+  it("is in each box, or at each overload, if they come from several", async () => {
+    expect(await lines("family", [["f", [fn("f", "a.hpp")]], ["g", [fn("g", "b.hpp")]]])).toEqual(["f: #include <a.hpp>", "g: #include <b.hpp>"]);
+    expect(await lines("function", [["f", [fn("f~1", "a.hpp"), fn("f~2", "b.hpp"), fn("f~3", null)]]])).toEqual(["f: #include <a.hpp>", "f: #include <b.hpp>"]);
+    expect(await lines("function", [["f", [fn("f", null)]]])).toEqual([]);
+  });
+
+  it("is in each box of a namespace, which has things from many headers, and not in those of a class", async () => {
+    expect(await lines("namespace", [["f", [fn("f", "a.hpp")]]])).toEqual(["f: #include <a.hpp>"]);
+    expect(await lines("class", [["f", [fn("f", "a.hpp")]]])).toEqual([]);
+  });
+});
+
+describe("the page of a family", () => {
+  it("names the namespace that all of it is in", async () => {
+    const [lib, inner] = ["lib", "lib::io"].map((id, i) => symbol({ id, kind: "namespace", name: id, parent: i === 0 ? null : "lib", signature: `namespace {x|${id}}`, at: ["a.hpp", 1] })) as [Symbol, Symbol];
+    const fn = (id: string, parent: string | null) => symbol({ id, kind: "function", name: id, parent, signature: `void {x|${id}}()`, at: ["a.hpp", 1] });
+    const context = async (functions: Symbol[]) => {
+      const page = makePage({ kind: "family", path: "p", title: "p", sections: functions.map(({ id }) => ({ anchor: id, title: id, symbols: [id] })) });
+      const spaces = [lib, inner].map(({ id }) => makePage({ kind: "namespace", path: id.replace("::", "/"), title: id, symbol: id }));
+      const html = await render(ApiPage, { site: siteWith({ model: makeModel({ symbols: [lib, inner, ...functions], pages: [page, ...spaces] }) }), page });
+      return visible(/<p class="varde-context"[^]*?<\/p>/.exec(html)?.[0] ?? "").trim();
+    };
+    expect(await context([fn("a", "lib::io"), fn("b", "lib::io")])).toBe("Function family in lib::io");
+    expect(await context([fn("a", "lib::io"), fn("b", "lib")])).toBe("Function family in lib");
+    expect(await context([fn("a", "lib::io"), fn("b", null)])).toBe("Function family");
+  });
+});
+
+describe("the first page", () => {
+  const one = (id: string, kind: Symbol["kind"], signature = `${kind} {x|${id}}`, brief = `About ${id}.`) => symbol({ id, kind, name: id.split("::").at(-1) ?? "", parent: id.includes("::") ? "lib" : null, signature, at: ["a.hpp", 1], docs: { brief } });
+  const listed = async (symbols: Symbol[]) => {
+    const inLib = symbols.filter(({ parent }) => parent === "lib");
+    const others = symbols.filter(({ parent }) => parent === null);
+    const sections = (list: Symbol[]) => list.map(({ id, name }) => ({ anchor: name, title: name, symbols: [id] }));
+    const pages = [
+      makePage({ kind: "namespace", path: "lib", title: "lib", symbol: "lib", children: ["lib/Tree"], sections: sections(inLib) }),
+      makePage({ kind: "namespace", path: "global", title: "Global scope", sections: sections(others) }),
+      makePage({ kind: "class", path: "lib/Tree", title: "lib::Tree", symbol: "lib::Tree" }),
+    ];
+    const made = makeModel({ symbols: [one("lib", "namespace"), one("lib::Tree", "class"), ...symbols], pages });
+    const html = await render(ApiIndex, { site: siteWith({ model: made }) });
+    return html.split("<h2").slice(1).map((part) => [...part.matchAll(/>([^<>]*)<\/h2>|<tr[^]*?href="([^"]*)"[^]*?<\/tr>/g)].map(([row, title, url]) => title ?? `${visible(row).trim().replace(/\s+/g, " ")} > ${url ?? ""}`));
+  };
+
+  it("also lists what has no page of its own", async () => {
+    expect(await listed([one("lib::Kind", "enum"), one("lib::pi", "variable", "inline constexpr double {pi|lib::pi}"), one("lib::Row", "type-alias"), one("LIMIT", "macro")])).toEqual([
+      ["Namespaces", "lib About lib. > /api/lib/", "Global scope > /api/global/"],
+      ["Classes", "Tree About lib::Tree. > /api/lib/Tree/"],
+      ["Enums", "Kind About lib::Kind. > /api/lib/#Kind"],
+      ["Type aliases", "Row About lib::Row. > /api/lib/#Row"],
+      ["Constants", "pi About lib::pi. > /api/lib/#pi"],
+      ["Macros", "LIMIT About LIMIT. > /api/global/#LIMIT"],
+    ]);
+    // Only when all of them are.
+    expect((await listed([one("lib::pi", "variable", "const double {pi|lib::pi}"), one("lib::count", "variable", "int {count|lib::count}")])).map(([title]) => title)).toContain("Variables");
   });
 });
 

@@ -1,9 +1,14 @@
 import { expect, it } from "vitest";
-import { isFailure, isStrict } from "./severity.ts";
+import { isCI, isFailure, isStrict } from "./severity.ts";
 
 it("is strict always, never, or in CI only", () => {
   const table = (["always", "ci", "never"] as const).map((strict) => [isStrict({ strict }, false), isStrict({ strict }, true)]);
   expect(table).toEqual([[true, true], [false, true], [false, false]]);
+});
+
+it("knows what CI is", () => {
+  expect([undefined, "", "0", "false", "False", "FALSE"].map((CI) => isCI({ CI }))).toEqual(Array(6).fill(false));
+  expect(["true", "True", "1", "yes"].map((CI) => isCI({ CI }))).toEqual(Array(4).fill(true));
 });
 
 it("fails on errors, and on warnings when strict", () => {

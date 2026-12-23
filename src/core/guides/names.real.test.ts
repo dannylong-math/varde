@@ -77,14 +77,14 @@ describe("links by name", () => {
   });
 
   it("say what is wrong, and what could be meant", () => {
-    expect(link("f::Bx")).toBe("f::Bx matches nothing. Correct the name, or put it in backticks if it needs no link");
+    expect(link("f::Bx")).toBe("f::Bx matches nothing. Correct the name, or write it without a link");
     expect(link("f::Node")).toBe("f::Node matches nothing. Write the full name, such as f::Box::Node");
     expect(link("f::detail::Hidden")).toContain("f::detail::Hidden is hidden, so nothing can link to it");
     expect(link("f::Base::secret")).toContain("is hidden");
     expect(link("f::area(int)")).toBe("f::area(int) matches nothing. Write one of these: f::area(double), f::area(double, double)");
     expect(link("f::Box::at(char)")).toContain("Write one of these: f::Box::at(int), f::Box::at(int) const");
     expect(link("f::nope(int)")).toContain("Correct the name");
-    expect(link("out::Other")).toContain("is hidden");
+    expect(link("out::Other")).toContain("is not in one of `namespaces`");
     // As if it were written in each of the documented namespaces.
     const both = new Names(model, ["f::g", "f::h"]);
     expect(both.link("deep")).toMatchObject({ kind: "missing", message: "deep means several things: f::g::deep, f::h::deep" });
@@ -133,6 +133,42 @@ describe("embedded names", () => {
     expect(signatures("f::area", 3)).toBe("f::area has no overload 3. Choose one from 1 to 2");
     expect(signatures("f::Color", 2)).toBe("f::Color has no overload 2. Leave the number out");
     expect(signatures("f::nope")).toContain("matches nothing");
+  });
+});
+
+describe("where nobody knows what is hidden", () => {
+  const CODE = `
+namespace f {
+struct Tree { int visible; private: struct Leaf { int x; }; };
+struct Leaf { int y; };
+template <class T> struct Box { void add(int); private: void add(double); };
+namespace detail { struct Root { int z; }; }
+}
+namespace g { struct Root { int z; }; struct Sub : f::Tree {}; }
+`;
+  it("only full names are found, so that no link leads past something hidden", () => {
+    const all = modelOf(CODE, { namespaces: ["f", "g"], include: { private: false } });
+    const [known, strict] = [new Names(all, ["f::detail", "f", "g"]), new Names({ ...all, suppressed: [] }, ["f::detail", "f", "g"], true)];
+    const pageOf = (found: ReturnType<Names["guess"]>) => (found?.kind === "found" ? `${found.place.page}#${found.place.anchor ?? ""}` : null);
+    const NAMES = ["f::Tree", "::f::Tree", "f::Tree::visible", "f::Leaf", "g::Root::z", "f::Box", "f::Box::add", "f::Box::add(int)", "f::Box::add(double)", "Leaf", "Root", "Tree", "f::Box<int>", "f::Tree::Leaf", "f::detail::Root", "g::Sub::visible"];
+    const found = NAMES.filter((name) => pageOf(strict.link(name)) !== null);
+    expect(found).toEqual(NAMES.slice(0, 8));
+    for (const name of found) expect(pageOf(strict.link(name)), name).toBe(pageOf(known.link(name)));
+    for (const name of NAMES) expect([null, pageOf(known.guess(name))], name).toContain(pageOf(strict.guess(name)));
+    expect(strict.link("Leaf")).toEqual({ kind: "missing", message: "Leaf is not a full name, and a page that a server makes can only link to those", suggestion: "Write f::Leaf" });
+    expect(strict.guess("f::Tree")).toMatchObject({ kind: "found" });
+    expect(strict.guess("f::nope")).toBeNull();
+    expect(strict.guess("f::Box<int>")).toBeNull();
+  });
+
+  it("full names can have spaces, and be with or without inline namespaces", () => {
+    const code = "namespace f { inline namespace v1 { struct Tree { operator bool() const; struct Leaf {}; }; template <class T> struct Box {}; template <> struct Box<const char*> { int size; }; } }";
+    const strict = new Names({ ...modelOf(code), suppressed: [] }, ["f"], true);
+    const names = ["f::Tree", "f::v1::Tree", "f::Tree::Leaf", "f::v1::Tree::Leaf", "f::Tree::operator bool", "f::Box<const char*>", "f::Box<const char *>::size"];
+    expect(names.filter((name) => strict.link(name).kind !== "found")).toEqual([]);
+    expect(names.filter((name) => strict.guess(name)?.kind !== "found")).toEqual([]);
+    expect(strict.link("Tree")).toMatchObject({ kind: "missing", suggestion: "Write f::Tree" });
+    expect(strict.link("v1::Tree").kind).toBe("missing");
   });
 });
 

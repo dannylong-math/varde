@@ -6,6 +6,7 @@
  * | `source` | Finds the comments and the code of a file |
  * | `attach` | Finds out what each comment is about |
  * | `entities` | Merges declarations and decides what is hidden |
+ * | `inline` | Leaves inline namespaces out of names |
  * | `families`, `names`, `pages` | Give everything a page, an address and an anchor |
  * | `lookup`, `documents` | Turn names into links, copy and join documentation |
  * | `checks`, `invariants` | Report mistakes in the headers, and in varde itself |
@@ -15,16 +16,18 @@
 import type { Documentation, Group, Model, NamedSection, Problem, SourceFile, Symbol } from "../model.ts";
 import { MODEL_VERSION } from "../model.ts";
 import type { ResolvedOptions } from "../options.ts";
-import type { RawProgram, Requirement, Token } from "../raw.ts";
+import type { RawDecl, RawProgram, Requirement, Token } from "../raw.ts";
 import { parseComment } from "../comments/parse.ts";
 import { type AnnotatedFile, type Attachments, attachComments, type GroupDraft, type Membership, type Part, redirectTypedefs, type SectionDraft } from "./attach.ts";
 import { checkMath, checkParams, checkReading, checkUndocumented, sortProblems } from "./checks.ts";
 import { Documents, type Label } from "./documents.ts";
-import { type Entity, listSuppressed, mergeDeclarations, suppress } from "./entities.ts";
+import { type Entity, isCallable, listSuppressed, mergeDeclarations, suppress } from "./entities.ts";
 import { findFamilies } from "./families.ts";
-import { checkInvariants } from "./invariants.ts";
+import { isInline, leaveOutInline, type NamespaceNames, namespaceNames, namespacesCalled, shownScope } from "./inline.ts";
+import { checkInvariants, type Evidence } from "./invariants.ts";
 import { Lookup } from "./lookup.ts";
-import { anchorsIn, type PagePlan, planPages } from "./pages.ts";
+import { listNames } from "./misses.ts";
+import { anchorsIn, type PageInput, type PagePlan, planPages } from "./pages.ts";
 import { SourceText } from "./source.ts";
 import { push } from "./tree.ts";
 
@@ -43,9 +46,18 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
 
   const attached = attachComments(files);
   redirectTypedefs(program.decls, attached.decls);
-  const entities = mergeDeclarations(program, attached);
-  const rules = suppress(entities, options);
-  const isVisible = ({ id }: Entity): boolean => !rules.has(id);
+  const names = namespaceNames(program.decls);
+  const namespaces = options.namespaces.flatMap((name) => {
+    const called = namespacesCalled(name, names);
+    // `::`, or one that only other headers open, as for `void g::go();`.
+    return called.length > 0 ? called : [name];
+  });
+  redirectNamespaces(attached.namespaces, names);
+  const entities = mergeDeclarations(program, attached, sources);
+  const internalNamespaces = options.include.internalNamespaces.flatMap((name) => [name, ...namespacesCalled(name, names)]);
+  const rules = suppress(entities, { namespaces, include: { ...options.include, internalNamespaces } });
+  leaveOutInline(entities, rules, namespaces);
+  const isVisible = ({ id, isLeftOut }: Entity): boolean => !rules.has(id) && !isLeftOut;
   const visible = [...entities.values()].filter(isVisible);
 
   const groupsOf = ({ groups }: Entity): string[] => [...new Set(groups.map(({ id }) => id))].filter((id) => attached.groups.has(id));
@@ -54,9 +66,9 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   const sections = attached.sections.filter(isSectionShown(visible));
   const plan = planPages({ visible, entities, groupsOf, partsOf, groups: attached.groups, sections, families });
 
-  const isListed = ({ main }: Entity): boolean => main.kind === "namespace" && options.namespaces.includes(main.qualifiedName);
+  const isListed = ({ main, id }: Entity): boolean => main.kind === "namespace" && namespaces.includes(names.get(id)?.full as string);
   const documents = new Documents({
-    entities, isVisible, sources, labels: labelsOf(plan, visible, partsOf, { groups: attached.groups, sections }),
+    entities, isVisible, sources, labels: labelsOf(plan, { visible, entities, partsOf }, { groups: attached.groups, sections }),
     lookup: new Lookup(entities, plan.placements), namespaces: visible.filter(isListed),
   });
 
@@ -72,7 +84,7 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
     if (!isVisible(entity)) return [];
     const include = sources.get(entity.included.range.file)?.include ?? null;
     const section = shownSections.has(entity.section) ? entity.section : null;
-    return [[entity.id, toSymbol(entity, { section, docs: documents.ofSymbol(entity), requirements, groups: groupsOf(entity), include, clean, plan })]];
+    return [[entity.id, toSymbol(entity, { section, docs: documents.ofSymbol(entity), requirements, groups: groupsOf(entity), include, clean, plan, entities })]];
   }));
 
   const groups: Record<string, Group> = Object.fromEntries([...attached.groups.values()].map(({ id, title, parts, parents, location }) => [id, {
@@ -97,7 +109,8 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
     ...checkReading(program, sources.values()),
     ...files.flatMap(({ parsed }) => parsed.flatMap((comment) => comment.problems)),
     ...attached.problems,
-    ...checkNamespaces(attached.namespaces, entities, options),
+    ...checkNamespaces(attached.namespaces, { names, entities, isVisible }, options),
+    ...checkBlocks(attached, { program, sources, isVisible, entities }),
     ...checkGroups(entities, attached.groups),
     ...families.problems,
     ...documents.problems,
@@ -105,11 +118,23 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
     ...visible.flatMap((entity) => checkParams(entity, documents.ofSymbol(entity), sources)),
     ...checkUndocumented(entities, rules, options),
   ];
+  const leftOut = [...entities.values()].filter(({ isLeftOut }) => isLeftOut).map(({ id, decls }) => ({ id, qualifiedName: (decls[0] as RawDecl).qualifiedName }));
   const model: Model = {
     version: MODEL_VERSION, files: sourceFiles, symbols, groups, namedSections, pages,
     placements: Object.fromEntries(plan.placements), suppressed: listSuppressed(entities, rules), problems: sortProblems(problems, [...sources.keys()]),
+    ...(leftOut.length > 0 ? { inlineNamespaces: leftOut } : {}),
   };
-  const evidence = { program, sources, parsed: files.flatMap(({ parsed }) => parsed), used: documents.used };
+  const at = (parts: readonly Part[], ...docs: (Documentation | null | undefined)[]): Evidence["shown"] =>
+    parts.map(({ entry, param }) => ({ entry, isAboutParam: param !== undefined, docs: docs.map((one) => one ?? null) }));
+  const shown = [
+    ...visible.flatMap((entity) => {
+      const { docs, requirements } = symbols[entity.id] as Symbol;
+      return at(partsOf(entity), docs, ...requirements.map((one) => one.docs));
+    }),
+    ...[...attached.groups.values()].flatMap(({ id, parts }) => at(parts, groups[id]?.docs)), ...sections.flatMap(({ id, part }) => at([part], namedSections[id]?.docs)),
+    ...[...attached.files].flatMap(([path, parts]) => at(parts, sourceFiles[path]?.docs)),
+  ];
+  const evidence = { program, sources, parsed: files.flatMap(({ parsed }) => parsed), used: documents.used, shown };
   return { ...model, problems: [...checkInvariants(model, evidence), ...model.problems] };
 }
 
@@ -123,14 +148,16 @@ function isSectionShown(visible: readonly Entity[]): (section: SectionDraft) => 
 interface SymbolParts extends Pick<Symbol, "docs" | "requirements" | "groups" | "include" | "section"> {
   clean: (tokens: Token[]) => Token[];
   plan: PagePlan;
+  entities: ReadonlyMap<string, Entity>;
 }
 
-function toSymbol({ id, main, location }: Entity, { docs, requirements, groups, include, section, clean, plan }: SymbolParts): Symbol {
+function toSymbol({ id, main, location, scope, friendOf }: Entity, { docs, requirements, groups, include, section, clean, plan, entities }: SymbolParts): Symbol {
   const maybe = (tokens: Token[] | null): Token[] | null => tokens && clean(tokens);
   const visibleOrNull = (target: string | null): string | null => (target !== null && plan.placements.has(target) ? target : null);
-  const { kind, name, specializationArgs, qualifiedName, parent, access, attributes, qualifiers, isFriend, isAnonymous } = main;
+  const friends = isCallable(main.kind) ? friendOf.filter((one) => plan.placements.has(one)) : [];
+  const { kind, name, specializationArgs, qualifiedName, access, attributes, qualifiers, isFriend, isAnonymous, value } = main;
   return {
-    id, library: "main", kind, name, specializationArgs, qualifiedName, parent, access,
+    id, library: "main", kind, name, specializationArgs, qualifiedName, ...scopeIds(main, scope, entities), access,
     signature: clean(main.signature),
     templateParams: main.templateParams.map((param) => ({ ...param, introducer: clean(param.introducer), default: maybe(param.default) })),
     constraints: main.constraints.map(clean),
@@ -141,8 +168,14 @@ function toSymbol({ id, main, location }: Entity, { docs, requirements, groups, 
     bases: main.bases.map((base) => ({ ...base, type: clean(base.type), target: visibleOrNull(base.target) })),
     requirements,
     specializationOf: visibleOrNull(main.specializationOf),
-    docs, location, include, groups, section, isFriend, isAnonymous,
+    docs, location, include, groups, section, isFriend, ...(friends.length > 0 ? { friendOf: friends } : {}), isAnonymous, ...(value === undefined ? {} : { value }),
   };
+}
+
+function scopeIds({ parent }: Entity["main"], scope: Entity | null, entities: ReadonlyMap<string, Entity>): Pick<Symbol, "parent" | "inlineNamespace"> {
+  // The second is for something in a namespace that is not in the headers, of which only the id is known.
+  if (parent === null || !entities.has(parent) || parent === scope?.id) return { parent };
+  return { parent: scope?.id ?? null, inlineNamespace: parent };
 }
 
 /** Turns names of what is hidden or in another library into text. */
@@ -165,7 +198,7 @@ type Labels = Map<string, Label[]>;
 
 /** Where `@ref` leads when it names a group, or an anchor that is on some page. */
 function labelsOf(
-  { placements, groupPages, sectionPages }: PagePlan, visible: readonly Entity[], partsOf: (entity: Entity) => Part[],
+  { placements, groupPages, sectionPages }: PagePlan, { visible, entities, partsOf }: Pick<PageInput, "visible" | "entities" | "partsOf">,
   { groups, sections }: Pick<Attachments, "groups" | "sections">,
 ): Labels {
   const labels: Labels = new Map();
@@ -180,10 +213,37 @@ function labelsOf(
   }
   for (const { id, part, scope } of sections) {
     // A block that is no family is on the page of the class or namespace around it.
-    const page = sectionPages.get(id) ?? placements.get(scope?.id ?? "")?.page;
+    const page = sectionPages.get(id) ?? placements.get(shownScope(entities.get(scope?.id ?? "") ?? null)?.id ?? "")?.page;
     if (page !== undefined) addAnchors([part], page);
   }
   return labels;
+}
+
+interface BlockContext {
+  program: RawProgram;
+  sources: ReadonlyMap<string, SourceText>;
+  isVisible: (entity: Entity) => boolean;
+  entities: ReadonlyMap<string, Entity>;
+}
+
+/** An `@name` block that nothing is in has no place on any page. One whose members are hidden is hidden too. */
+function checkBlocks({ sections, memberships }: Attachments, { program, sources, isVisible, entities }: BlockContext): Problem[] {
+  const used = new Set([...memberships.values()].map(({ section }) => section));
+  const isShown = (scope: SectionDraft["scope"]): boolean => {
+    const around = shownScope(entities.get(scope?.id ?? "") ?? null);
+    return around === null || isVisible(around);
+  };
+  // Code that isn't shown has its own message, or none on purpose.
+  const hasOther = ({ block: { start, end }, scope, location: { file } }: SectionDraft): boolean => {
+    const source = sources.get(file) as SourceText;
+    const last = Math.min(end, scope?.range.end ?? end);
+    const isWithin = (line: number): boolean => source.startOfLine(line) >= start && source.startOfLine(line) < last;
+    return source.skipped.some(({ startLine }) => isWithin(startLine)) || program.unhandled.some((one) => one.file === file && isWithin(one.line));
+  };
+  return sections.filter((section) => !used.has(section.id) && isShown(section.scope) && !hasOther(section)).map(({ title, location: { file, line, column } }) => ({
+    rule: "orphan-comment", severity: "warning", message: `The block @name ${title} has no members`,
+    suggestion: "Put it right before what belongs to it, in the same scope, or remove it", file, line, column,
+  }));
 }
 
 function checkGroups(entities: ReadonlyMap<string, Entity>, groups: ReadonlyMap<string, GroupDraft>): Problem[] {
@@ -199,15 +259,54 @@ function checkGroups(entities: ReadonlyMap<string, Entity>, groups: ReadonlyMap<
   return [...problems.values()];
 }
 
-function checkNamespaces(named: ReadonlyMap<string, Part[]>, entities: ReadonlyMap<string, Entity>, { namespaces }: ModelOptions): Problem[] {
-  const existing = new Set([...entities.values()].filter(({ main }) => main.kind === "namespace").map(({ main }) => main.qualifiedName));
-  const missing = namespaces.filter((name) => name !== "::" && !existing.has(name)).map((name): Problem => ({
-    rule: "unresolved-link", severity: "warning", message: `There is no namespace ${name} in the headers`,
-    suggestion: "Correct `namespaces` or `headers` in the options", file: null, line: 0, column: 0,
-  }));
+/** `@namespace a::b` can mean `a::v1::b`. */
+function redirectNamespaces(named: Map<string, Part[]>, names: NamespaceNames): void {
+  for (const [name, parts] of [...named]) {
+    const [found, other] = namespacesCalled(name, names);
+    if (found === undefined || other !== undefined || found === name) continue;
+    named.delete(name);
+    named.set(found, [...(named.get(found) ?? []), ...parts]);
+  }
+}
+
+function checkNamespaces(
+  named: ReadonlyMap<string, Part[]>,
+  { names, entities, isVisible }: { names: NamespaceNames; entities: ReadonlyMap<string, Entity>; isVisible: (entity: Entity) => boolean },
+  { namespaces, include }: ModelOptions,
+): Problem[] {
+  const existing = new Set([...names.values()].map(({ full }) => full));
+  const others = [...new Set([...names].flatMap(([id, { short }]) => {
+    const { main } = entities.get(id) as Entity;
+    const isInternal = main.isAnonymous || isInline(main) || short.split("::").some((name) => include.internalNamespaces.includes(name));
+    return isInternal ? [] : [short];
+  }))];
+  const about = (severity: Problem["severity"], message: string, suggestion: string): Problem => ({ rule: "unresolved-link", severity, message, suggestion, file: null, line: 0, column: 0 });
+  // Of a namespace that only headers without documentation open, nothing but its members is known.
+  const isElsewhere = (name: string): boolean =>
+    [...entities.values()].some(({ decls: [first] }) => first?.parent !== null && !entities.has(first?.parent as string) && first?.qualifiedName.startsWith(`${name}::`));
+  const isMissing = (name: string): boolean => name !== "::" && namespacesCalled(name, names).length === 0 && !isElsewhere(name);
+  const missing = namespaces.flatMap((name): Problem[] => {
+    if (isMissing(name)) {
+      // Whatever its author wanted to show is not there, so no page can be trusted to be complete.
+      return [about("error", `There is no namespace ${name} in the headers`, others.length > 0
+        ? `Correct \`namespaces\`: the headers have ${listNames(others, 8)}` : 'Write "::" in `namespaces` for what is in no namespace')];
+    }
+    const called = [name, ...namespacesCalled(name, names)];
+    const isUseful = name === "::" || [...entities.values()].some((entity) => isVisible(entity) && isIn(entity, called) &&
+      (entity.main.kind !== "namespace" || entity.isDocumented));
+    return isUseful ? [] : [about("warning", `The namespace ${name} has nothing to document`, "Correct `namespaces`, or `include` if what it has is hidden")];
+  });
+  const internal = include.internalNamespaces.filter((name) => name.includes("::") && isMissing(name))
+    .map((name) => about("warning", `There is no namespace ${name} in the headers`, "Correct `include.internalNamespaces`"));
   const orphans = [...named].filter(([name]) => !existing.has(name)).flatMap(([name, parts]) => parts.map(({ entry }): Problem => ({
     rule: "orphan-comment", severity: "warning", message: `There is no namespace ${name} in the headers`,
     suggestion: "Write its full name after @namespace", file: entry.range.file, line: entry.range.line, column: entry.range.column,
   })));
-  return [...missing, ...orphans];
+  return [...missing, ...internal, ...orphans];
+}
+
+/** Whether something is one of these namespaces, or in one. */
+function isIn({ decls }: Entity, namespaces: readonly string[]): boolean {
+  const { qualifiedName, kind } = decls[0] as RawDecl;
+  return namespaces.some((name) => qualifiedName.startsWith(`${name}::`) || (kind === "namespace" && qualifiedName === name));
 }

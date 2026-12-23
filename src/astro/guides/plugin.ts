@@ -5,10 +5,11 @@ import type { MdastPluginDefinition } from "satteri";
 import { guideParser } from "../../core/comments/markdown.ts";
 import type { Features } from "../../core/comments/markdown.ts";
 import { type GuideNode, type Mention, mentionsIn, readSource } from "../../core/guides/mentions.ts";
+import type { Problem } from "../../core/model.ts";
 import { formulaHtml } from "../formula.ts";
 import { currentRun } from "../run.ts";
 import { linesBefore } from "./lines.ts";
-import { LINK, PLACE, PROBLEM, writeLink, writePlace, writeProblem } from "./marks.ts";
+import { LINK, PLACE, PROBLEM, writeLink, writePlace, writeProblems } from "./marks.ts";
 import type { Position } from "./marks.ts";
 
 export const PLUGIN = "varde-cpp-links";
@@ -94,6 +95,21 @@ export function cppLinks(): GuidePlugin {
               context.wrapNode(node, link);
               break;
             }
+            case "lost": {
+              // One piece of text can have several.
+              const all = mentions.flatMap((one, j) => (one.kind === "lost" && one.node === node ? [known?.[j] ?? one] : [])).filter((one) => one.kind === "lost" && !one.isMeant);
+              if (all.length === 0 || mentions.findIndex((one) => one.node === node) !== i) break;
+              const problem = writeProblems(...all.map((one): Problem => ({
+                rule: "unresolved-link", severity: "warning", message: "This link to a C++ name is shown as text, because Markdown does not take it for a link",
+                suggestion: "Write [text](<cpp:name(types)>), with \\< and \\> for each < and > in the name", ...at(one),
+              })));
+              // It is gone when the middleware has read it.
+              const link = isMdx
+                ? { type: "mdxJsxTextElement", name: "a", attributes: attributesOf({ [PROBLEM]: problem }), children: [] }
+                : { type: "link", url: "", data: { hProperties: { href: null, [PROBLEM]: problem } }, children: [] };
+              context.wrapNode(node, link);
+              break;
+            }
             case "symbol":
             case "snippet":
               context.setAttribute(node as never, PLACE, writePlace(at(mention)));
@@ -106,7 +122,7 @@ export function cppLinks(): GuidePlugin {
               if (html === null) {
                 const attributes = {
                   class: "varde-invalid", title: "KaTeX can't read this formula",
-                  [PROBLEM]: writeProblem({ rule: "math-invalid", severity: "warning", message: error, suggestion: null, ...at(mention) }),
+                  [PROBLEM]: writeProblems({ rule: "math-invalid", severity: "warning", message: error, suggestion: null, ...at(mention) }),
                 };
                 const code = isMdx
                   ? { type: "mdxJsxTextElement", name: "code", attributes: attributesOf(attributes), children: [{ type: "text", value: tex }] }

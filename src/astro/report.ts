@@ -16,11 +16,11 @@ import { createUrls } from "./urls.ts";
  * @param folder Astro's output folder.
  * @param loaded What the pages were made from.
  */
-export function checkBuild(folder: string, { model }: Loaded, { settings, options, guides, guideSettings, flexible }: Pick<Run, "settings" | "options" | "guides" | "guideSettings" | "flexible">): Problem[] {
+export function checkBuild(folder: string, { model }: Loaded, { settings, options, guides, guideSettings, flexible, hasSearch }: Pick<Run, "settings" | "options" | "guides" | "guideSettings" | "flexible" | "hasSearch">): Problem[] {
   const { base, route, ending } = settings;
   const urls = createUrls(base, route, ending);
   const backlinks = guideSettings ? backlinksOf(guides, guideSettings, { model, urls, names: new Names(model, options.namespaces) }) : new Map<string, Backlink[]>();
-  return checkOutput({ model, base, urls, guides, backlinks, flexible, ...readOutput(folder) });
+  return checkOutput({ model, base, urls, guides, backlinks, flexible, hasSearch: hasSearch ?? false, ...readOutput(folder) });
 }
 
 /** Lists all problems, and throws if one of them stops the build. That message has only those. */

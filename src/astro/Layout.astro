@@ -56,6 +56,8 @@ const { title, isName, headings, indexUrl } = Astro.props;
     font-weight: 600;
     line-height: 1.2;
     overflow-wrap: anywhere;
+    /* `<=>` is no arrow. */
+    font-variant-ligatures: none;
   }
   a {
     color: var(--varde-color-accent);
@@ -63,6 +65,7 @@ const { title, isName, headings, indexUrl } = Astro.props;
   .varde-contents {
     margin-block-end: 1.5rem;
     font-size: 0.875rem;
+    font-variant-ligatures: none;
   }
   .varde-contents li {
     overflow-wrap: anywhere;

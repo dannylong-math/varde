@@ -56,7 +56,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.js",
-    "check": "tsc && astro check --root playground && astro check --tsconfig tsconfig.astro.json && eslint . --max-warnings 0",
+    "check": "tsc && node --conditions=varde-source node_modules/astro/bin/astro.mjs check --root playground && astro check --tsconfig tsconfig.astro.json && eslint . --max-warnings 0",
     "test": "vitest run --project unit --project components",
     "test:real": "vitest run --project real --project site",
     "test:browser": "bun run playground:build && node scripts/build-demo.js && node scripts/build-fugacity.js && playwright test",
@@ -84,8 +84,8 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@astrojs/starlight": "0.43.4",
-    "astro": "7.5.3"
+    "@astrojs/starlight": "~0.43.4",
+    "astro": "~7.5.3"
   },
   "peerDependenciesMeta": {
     "@astrojs/starlight": {

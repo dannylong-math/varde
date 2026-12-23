@@ -1,10 +1,10 @@
 /** Each invariant is broken on purpose, in a model that is right otherwise. */
 import { describe, expect, it } from "vitest";
 import { code, docs, text } from "../../../test/doxygen/hand-written.ts";
-import type { Model, Symbol, SymbolRef } from "../model.ts";
+import type { Documentation, Model, Symbol, SymbolRef } from "../model.ts";
 import type { RawDecl, RawProgram } from "../raw.ts";
 import { parseOptions } from "../options.ts";
-import { parseComment } from "../comments/parse.ts";
+import { type DocsEntry, parseComment } from "../comments/parse.ts";
 import { buildModel } from "./build.ts";
 import { checkInvariants, type Evidence } from "./invariants.ts";
 import { SourceText } from "./source.ts";
@@ -15,15 +15,16 @@ function decl(kind: RawDecl["kind"], name: string, written: string): RawDecl {
   const start = SOURCE.indexOf(written);
   const line = SOURCE.slice(0, start).split("\n").length;
   const range = { file: "a.hpp", start, end: start + written.length, line, column: 1, endLine: line };
+  const nameStart = SOURCE.indexOf(name, start);
   return {
-    id: `id ${name}`, kind, name, specializationArgs: null, qualifiedName: name, parent: null, access: "public", range, nameRange: range,
+    id: `id ${name}`, kind, name, specializationArgs: null, qualifiedName: name, parent: null, access: "public", range, nameRange: { ...range, start: nameStart, end: nameStart + name.length },
     isDefinition: true, signature: code(written.replace(/[;{}]/g, "")), templateParams: [], constraints: [], params: [], returnType: null, type: null,
     attributes: [], qualifiers: [], bases: [], requirements: [], specializationOf: null, isFriend: false, isAnonymous: false,
   };
 }
 
 const program: RawProgram = {
-  files: [{ path: "a.hpp", text: SOURCE, include: "a.hpp", skipped: [] }],
+  files: [{ path: "a.hpp", text: SOURCE, include: "a.hpp", skipped: [], noise: [] }],
   decls: [
     decl("variable", "a", "int a;"), decl("function", "f", "void f(int x);"), decl("variable", "b", "int b,"),
     { ...decl("variable", "c", "int b, *c;"), signature: code("int *c") }, decl("namespace", "detail", "namespace detail { }"),
@@ -36,7 +37,7 @@ function evidence(changes: Partial<Evidence> = {}): Evidence {
   const source = new SourceText(program.files[0] as RawProgram["files"][number]);
   const parsed = source.comments.map((comment) => parseComment(comment, options));
   const used = new Set(parsed.flatMap(({ entries }) => entries.flatMap((entry) => (entry.type === "docs" ? [entry] : []))));
-  return { program, sources: new Map([["a.hpp", source]]), parsed, used, ...changes };
+  return { program, sources: new Map([["a.hpp", source]]), parsed, used, shown: [], ...changes };
 }
 
 /** What is wrong after a change to a good model. */
@@ -46,6 +47,7 @@ function violations(change: (model: Model) => void, changes: Partial<Evidence> =
   return checkInvariants(model, evidence(changes)).map(({ message }) => message);
 }
 const symbolOf = (model: Model, name: string): Symbol => model.symbols[`id ${name}`] as Symbol;
+const code2 = (value: string) => ({ type: "code" as const, text: value, ref: null });
 const ref = (parts: Partial<SymbolRef>): SymbolRef => ({ query: "q", target: null, status: "unresolved", ...parts });
 
 it("finds nothing wrong in a good model", () => {
@@ -122,6 +124,60 @@ describe("finds", () => {
       ({ ...program, decls: program.decls.map((one) => (one.name === name ? { ...one, signature: code(signature) } : one)) });
     expect(violations(() => undefined, { program: wrong("a", "int z") })).toEqual(["The signature of a is not what the header says: intz"]);
     expect(violations(() => undefined, { program: wrong("c", "int & c") })).toEqual(["The signature of c is not what the header says: int&c"]);
+  });
+
+  it("a signature that lacks something", () => {
+    const text = "int f(int x) const noexcept;\nint b[2] = {}, *c;\n#define M(x) x\nstruct A final : B {};\nvoid g() try {} catch (...) {}\n";
+    const wrong = (kind: RawDecl["kind"], name: string, written: string, signature: string): string[] => {
+      const start = text.indexOf(written);
+      const nameStart = text.indexOf(name, start);
+      const place = { file: "a.hpp", line: 1, column: 1, endLine: 1 };
+      const one = { ...decl(kind, name, ""), range: { ...place, start, end: start + written.length }, nameRange: { ...place, start: nameStart, end: nameStart + name.length }, signature: [{ kind: "text" as const, text: signature }] };
+      const other = { ...one, id: "other" };
+      const file = { path: "a.hpp", text, include: null, skipped: [], noise: [] };
+      const decls = written.includes("*c") ? [one, other] : [one];
+      const changed = { ...program, files: [file], decls };
+      return checkInvariants(buildModel(program, options), { ...evidence(), program: changed, sources: new Map([["a.hpp", new SourceText(file)]]) })
+        .map(({ message }) => message).filter((message) => message.startsWith("The signature")).slice(0, 1);
+    };
+    for (const [kind, name, written, whole, ...parts] of [
+      ["function", "f", "int f(int x) const noexcept;", "int f(int x) const noexcept", "int f(int x) const", "int f(int x)", "int f", ""],
+      ["variable", "b", "int b[2] = {}, *c;", "int b[2]", "int b", "int", ""],
+      ["variable", "c", "int b[2] = {}, *c;", "int *c", "*", "int"],
+      ["macro", "M", "#define M(x) x", "#define M(x)", "#define M(x) x", "#define M", ""],
+      ["struct", "A", "struct A final : B {};", "struct A final : B", "struct A final", "struct A", "struct"],
+      ["function", "g", "void g() try {} catch (...) {}", "void g()", "void g"],
+    ] as const) {
+      expect(wrong(kind, name, written, whole), whole).toEqual([]);
+      for (const part of parts) expect(wrong(kind, name, written, part), `${name}: ${part}`).toHaveLength(1);
+    }
+    // Something else than a definition stands there.
+    for (const part of ["int f", ""]) expect(wrong("macro", "f", "int f(int x) const noexcept;", part)).toHaveLength(1);
+  });
+
+  it("words of a comment that are nowhere", () => {
+    const [parsed] = evidence().parsed;
+    const [first] = parsed?.entries ?? [];
+    const written = docs({
+      brief: [text("One two."), { type: "symbol", ref: ref({ query: "group" }), children: [text("group")] }], body: [{ type: "paragraph", children: [code2("three")] }],
+      params: [{ names: ["x"], direction: null, description: [{ type: "paragraph", children: [text("four")] }], unit: null, line: 1 }],
+    });
+    const entry = { ...(first as DocsEntry), docs: written };
+    const lost = (kept: Documentation | null, change: (model: Model) => void = () => undefined): string[] => violations(change, { shown: [{ entry, isAboutParam: false, docs: [kept] }] });
+    expect(lost(written)).toEqual([]);
+    expect(lost(docs({ brief: written.brief }))).toEqual(["The documentation lacks words of this comment: three, four"]);
+    expect(lost(null)).toEqual(["The documentation lacks words of this comment: One, two, three, four"]);
+    // Which has been reported.
+    const report = (model: Model): unknown => model.problems.push({ rule: "param-mismatch", severity: "warning", message: "", suggestion: null, file: "a.hpp", line: 1, column: 1 });
+    expect(lost({ ...written, params: [] }, report)).toEqual([]);
+    expect(violations(report, { shown: [{ entry, isAboutParam: true, docs: [null] }] })).toEqual([]);
+  });
+
+  it("something in a signature that is left out and is no macro", () => {
+    const at = (text: string): { start: number; end: number } => ({ start: SOURCE.indexOf(text), end: SOURCE.indexOf(text) + text.length });
+    const without = (...noise: { start: number; end: number }[]): RawProgram => ({ ...program, files: program.files.map((file) => ({ ...file, noise })) });
+    expect(violations(() => undefined, { program: without(at("f(int x)"), at("detail")) })).toEqual([]);
+    expect(violations(() => undefined, { program: without(at("int x);")) })).toEqual(["Signatures leave out something that is no macro: int x);"]);
   });
 });
 

@@ -389,15 +389,18 @@ const QUALIFIERS = ["const", "volatile", "&", "&&"];
 
 /**
  * The symbol's name built from its parents: in full, and as `qualifiedName` must be, which is without the arguments
- * of specialisations and without anonymous scopes. Null if a parent is missing.
+ * of specialisations, and without anonymous scopes and the inline namespaces that are left out. Null if a parent is
+ * missing.
  */
 function names(symbol: Symbol, symbols: Model["symbols"]): { full: string; plain: string } | null {
   const full = (symbol.name === "" ? ANONYMOUS : symbol.name) + (symbol.specializationArgs ?? "");
-  if (symbol.parent === null) return { full, plain: symbol.name };
-  const parent = symbols[symbol.parent];
-  const outer = parent && names(parent, symbols);
-  if (!outer) return null;
-  return { full: `${outer.full}::${full}`, plain: [outer.plain, symbol.name].filter((name) => name !== "").join("::") };
+  const inline = symbol.inlineNamespace === undefined ? null : symbols[symbol.inlineNamespace];
+  if (symbol.parent === null && inline === null) return { full, plain: symbol.name };
+  const parent = symbol.parent === null ? null : symbols[symbol.parent];
+  const outer = parent === null ? { full: "", plain: "" } : parent && names(parent, symbols);
+  const around = inline === null ? outer : inline && names(inline, symbols);
+  if (!outer || !around) return null;
+  return { full: `${around.full}::${full}`, plain: [outer.plain, symbol.name].filter((name) => name !== "").join("::") };
 }
 
 /** If the name and the parents contradict each other, both are in the result, so that it can't equal Doxygen's. */
@@ -462,22 +465,39 @@ function toSymbol(symbol: Symbol, model: Model): ComparableSymbol {
 
 const locationOf = ({ file, line }: SourceRange): ComparableSymbol["location"] => ({ file, line });
 
+/** Adds the inline namespaces that the model leaves out, for which it has nothing but the name. */
+function withInline(model: Model): Model["symbols"] {
+  const added = (model.inlineNamespaces ?? []).map(({ id, qualifiedName }): Symbol => {
+    const at = qualifiedName.lastIndexOf("::");
+    const outer = qualifiedName.slice(0, Math.max(at, 0));
+    const around = [...Object.values(model.symbols), ...(model.inlineNamespaces ?? [])].find((one) => !("kind" in one && one.kind !== "namespace") && one.qualifiedName === outer);
+    return {
+      id, library: "main", kind: "namespace", name: at < 0 ? qualifiedName : qualifiedName.slice(at + 2), specializationArgs: null, qualifiedName,
+      parent: around?.id ?? null, access: "public", signature: [], templateParams: [], constraints: [], params: [], returnType: null, type: null,
+      attributes: ["inline"], qualifiers: [], bases: [], requirements: [], specializationOf: null, docs: null,
+      location: { file: "", start: 0, end: 0, line: 0, column: 0, endLine: 0 }, include: null, groups: [], section: null, isFriend: false, isAnonymous: false,
+    };
+  });
+  return { ...model.symbols, ...Object.fromEntries(added.map((one) => [one.id, one])) };
+}
+
 /**
- * Our model in the form for comparing. `suppressed`, `problems`, pages and placements are not part of it: build the
+ * Our model in the form for comparing, where inline namespaces are in every name. `suppressed`, `problems`, pages and placements are not part of it: build the
  * model with everything visible, because what is only listed as suppressed counts as missing.
  */
 export function toComparable(model: Model): Comparable {
   const both = model.suppressed.find(({ id }) => id in model.symbols);
   if (both) throw new Error(`${both.qualifiedName} is suppressed, but also one of the model's symbols`);
+  const symbols = withInline(model);
   return {
-    symbols: Object.values(model.symbols).map((symbol) => toSymbol(symbol, model)),
+    symbols: Object.values(symbols).map((symbol) => toSymbol(symbol, { ...model, symbols })),
     groups: Object.values(model.groups).map(({ id, title, parents, docs }) => ({
       id,
       title: normaliseTitle(title),
       parents: parents.map((parent) => model.groups[parent]?.id ?? parent).sort(),
       docs: toDocs(docs),
     })),
-    sections: Object.values(model.namedSections).map((section) => toSection(section, model)),
+    sections: Object.values(model.namedSections).map((section) => toSection(section, { ...model, symbols })),
     files: Object.values(model.files).flatMap((file) => {
       const docs = toDocs(file.docs);
       return docs ? [{ path: file.path, docs }] : [];

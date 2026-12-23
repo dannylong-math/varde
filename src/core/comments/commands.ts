@@ -3,6 +3,7 @@
  * except that commands inside code are not commands.
  */
 import type { Block, DocParam, Inline, NoteKind, RuleName, SymbolRef } from "../model.ts";
+import { adviseUnsupported, UNSUPPORTED } from "./doxygen.ts";
 import { countWhere, startsOfLines } from "./scan.ts";
 
 /** A stretch of the comment's text. */
@@ -121,7 +122,9 @@ const PATTERNS = {
     "uy",
   ),
   /** Belongs to the name of a member function. */
-  constant: /([ \t]+const)(?!\w)/y,
+  constant: /((?:[ \t]+const(?!\w))?(?:(?<=const)[ \t]*&&?(?!\w)|[ \t]*&&?(?=[ \t]*(?:[.,;:!?)|]|\n|$)))?)/y,
+  /** The type in the name of a conversion, such as `operator const a::B<int>*`. */
+  conversion: /([ \t]+(?:(?:const|volatile|unsigned|signed|long|short)[ \t]+)*(?!(?:const|volatile)\b)(?:::)?[\p{L}_][\p{L}\p{N}_]*(?:<(?:[^<>\n]|<[^<>\n]*>)*>)?(?:::[\p{L}_][\p{L}\p{N}_]*(?:<(?:[^<>\n]|<[^<>\n]*>)*>)?)*(?:[ \t]*const(?!\w))?(?:[ \t]*[*&]+)?(?:\(\))?)/uy,
   qualifiers: /((?:[ \t]*(?:const(?!\w)|&&?))+)/y,
   label: new RegExp(`[ \\t]+(${LABEL})(?=\\s|$)`, "uy"),
   labels: new RegExp(`[ \\t]+(${LABEL}(?:[ \\t]+${LABEL})*)(?=[ \\t]*(?:\\n|$|[@\\\\]))`, "uy"),
@@ -330,6 +333,7 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
       }
       const note = NOTES.find((kind) => kind === name);
       if (note) return section({ type: "note", kind: note });
+      if (!SYNONYMS.has(name) && UNSUPPORTED.has(name)) return reject("unknown-command", `varde does not support ${match[0]}`, adviseUnsupported(name));
       const known = SYNONYMS.get(name) ?? COMMANDS.find((candidate) => isTypo(name, candidate));
       return reject("unknown-command", `Unknown command ${match[0]}`, known === undefined ? "Correct the name, or put it in backticks if it is only text" : `Write @${known}`);
     };
@@ -411,7 +415,8 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
 
   /** The next word as the name of a symbol, with what may stand after its parameters. */
   function takeName(rest: RegExp): string | null {
-    const word = takeWord();
+    const first = takeWord();
+    const word = first !== null && /(?:^|::)operator$/.test(first) ? first + (take(PATTERNS.conversion) ?? "") : first;
     return word?.endsWith(")") ? word + (take(rest) ?? "") : word;
   }
 

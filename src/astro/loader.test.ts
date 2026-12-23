@@ -30,7 +30,7 @@ describe("the loader", () => {
     await loadPages(context, run, read);
     const { model, sources } = read();
     // Astro puts the store into the files of a server. Names that are hidden have no business there.
-    expect(JSON.parse(String(context.entries.get(ENTRY)?.data["json"]))).toEqual(JSON.parse(JSON.stringify({ model: { ...model, suppressed: [], problems: [] }, sources })));
+    expect(JSON.parse(String(context.entries.get(ENTRY)?.data["json"]))).toEqual(JSON.parse(JSON.stringify({ model: { ...model, suppressed: [], problems: [] }, sources, hasHidden: true })));
     expect(run.loaded?.model.suppressed).toHaveLength(1);
     expect(run.loaded?.model.pages).toBe(demoModel.pages);
     expect(run.problems.all()).toEqual([problem("param-missing")]);

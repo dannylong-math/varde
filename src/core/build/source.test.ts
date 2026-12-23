@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { SourceText } from "./source.ts";
 
 const read = (text: string, skipped: { startLine: number; endLine: number }[] = []): SourceText =>
-  new SourceText({ path: "a.hpp", text, include: null, skipped });
+  new SourceText({ path: "a.hpp", text, include: null, skipped, noise: [] });
 
 it("leaves skipped code out, also at the end of the file", () => {
   const source = read("int a;\n#if 0\n/// B.\nint b;", [{ startLine: 3, endLine: 4 }]);

@@ -1,4 +1,4 @@
-/** One file: its comments, and what is code when comments, directives and skipped lines are taken away. */
+/** One file: its comments, and what is code when comments, directives, skipped lines and noise are taken away. */
 import { type Comment, type DocComment, type Position, positionAt, scanComments, startsOfLines, countWhere } from "../comments/scan.ts";
 import type { RawFile, SourceRange } from "../raw.ts";
 
@@ -24,13 +24,14 @@ export class SourceText {
   readonly skipped: { startLine: number; endLine: number; comments: DocComment[] }[];
   /** The text with spaces in place of comments. */
   readonly uncommented: string;
-  /** The text with spaces in place of comments, directives and what the preprocessor skipped. */
+  /** The text with spaces in place of comments, directives, `RawFile.noise` and what the preprocessor skipped. */
   readonly code: string;
   /** Where the `#define` of the include guard is; null if there is none. */
   readonly guard: Stretch | null;
   readonly #lineStarts: number[];
+  readonly #directives: readonly Stretch[];
 
-  constructor({ path, text, include, skipped }: RawFile) {
+  constructor({ path, text, include, skipped, noise }: RawFile) {
     this.path = path;
     this.text = text;
     this.include = include;
@@ -41,11 +42,12 @@ export class SourceText {
       start: this.#lineStarts[startLine - 1] as number, end: this.#lineStarts[endLine] ?? text.length,
     }));
     const directives: Stretch[] = [];
-    this.code = blankAll(this.uncommented, lines).replace(DIRECTIVE, (found, directive: string | undefined, _mark, start: number) => {
+    this.code = blankAll(blankAll(this.uncommented, lines), noise).replace(DIRECTIVE, (found, directive: string | undefined, _mark, start: number) => {
       if (directive === undefined) return found;
       directives.push({ start, end: start + found.length });
       return blank(found);
     });
+    this.#directives = directives;
     this.guard = this.#findGuard(directives);
     const docs = comments.filter((comment: Comment) => comment.kind === "doc");
     this.skipped = skipped.map((range) => ({
@@ -70,6 +72,35 @@ export class SourceText {
     if (!last || this.nextCode(0) < own.end || this.nextCode(last.end) < this.text.length) return null;
     // Without anything in it, it is a macro with a default.
     return end > 2 || this.nextCode(own.end) < last.start ? own : null;
+  }
+
+  /**
+   * The condition that decides about the lines from here on. For an `#else`, that is the one before it, and `words` say
+   * so. Skipped directives are no directives for the preprocessor, but this counts them, to find the right one.
+   */
+  conditionBefore(line: number): { condition: string; words: string } {
+    const end = this.startOfLine(line);
+    const open: string[][] = [];
+    for (const { 0: found, index } of this.uncommented.matchAll(/^[ \t]*#[ \t]*(?:if|el|endif)(?:\\\r?\n|[^\n])*/gm)) {
+      if (index >= end) break;
+      const text = found.replace(/\\\r?\n/g, " ").replace(/\s+/g, " ").replace(/^ ?# ?/, "#").trim();
+      if (text.startsWith("#if")) open.push([text]);
+      else if (text.startsWith("#endif")) open.pop();
+      else open.at(-1)?.push(text);
+    }
+    // An `#endif` in a string can end one too early.
+    const all = open.at(-1) ?? ["#if"];
+    const last = all.at(-1) as string;
+    if (!/^#else\b/.test(last)) return { condition: last, words: last };
+    // To get into the other half, the condition must not hold, so there is nothing to define.
+    const condition = all.at(-2) as string;
+    return { condition: `not ${condition}`, words: `the #else of ${condition}` };
+  }
+
+  /** The preprocessor directive that a comment is a part of; null if it is before one, or on another line. */
+  directiveAt(offset: number): Stretch | null {
+    const { start, end } = this.#directives[countWhere(this.#directives, (one) => one.start <= offset) - 1] ?? { start: 0, end: 0 };
+    return this.uncommented.indexOf("#", start) < offset && offset < end ? { start, end } : null;
   }
 
   /** Index of the first piece of code from here on; the length of the text if there is none. */

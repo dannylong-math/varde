@@ -15,7 +15,7 @@ export const PROBLEM = "data-varde-problem";
 export const PLACE = "data-varde-at";
 
 /** Changes when what the plugin makes of the same guide does, so that Astro reads all guides again. */
-export const FORMAT = 2;
+export const FORMAT = 3;
 
 export interface Position {
   file: string | null;
@@ -35,8 +35,8 @@ export function readLink(text: string): LinkMark {
   return { name, isGuess, file, line, column };
 }
 
-export const writeProblem = (problem: Problem): string => JSON.stringify(problem);
-export const readProblem = (text: string): Problem => JSON.parse(text) as Problem;
+export const writeProblems = (...problems: Problem[]): string => JSON.stringify(problems);
+export const readProblems = (text: string): Problem[] => JSON.parse(text) as Problem[];
 
 export const writePlace = ({ file, line, column }: Position): string => `${line}:${column}:${file ?? ""}`;
 export function readPlace(text: string | undefined): Position {

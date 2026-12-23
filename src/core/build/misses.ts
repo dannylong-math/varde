@@ -2,17 +2,44 @@
 import type { Entity } from "./entities.ts";
 import type { Resolution } from "./lookup.ts";
 
-export const MISSES: Readonly<Record<Exclude<Resolution["kind"], "found" | "ambiguous">, string>> = {
+type Miss = Exclude<Resolution, { kind: "found" }>;
+
+/** More names than these don't help to choose one. */
+const [MOST_NAMES, MOST_SUGGESTIONS] = [6, 3];
+
+const MISSES: Readonly<Record<Exclude<Miss["kind"], "ambiguous">, string>> = {
   none: "matches nothing",
   parameter: "is a parameter, and those are not linked",
   hidden: "is hidden, so nothing can link to it",
+  outside: "is not in one of `namespaces`, so nothing can link to it",
+  macro: "is a macro without documentation, so nothing can link to it",
 };
 
-/** Names of visible symbols that someone may have meant. */
-export function suggestName(query: string, visible: readonly Entity[]): string {
+export const describeMiss = (query: string, miss: Miss): string =>
+  miss.kind === "ambiguous" ? `${query} means several things: ${miss.names.slice(0, MOST_NAMES).join(", ")}${miss.names.length > MOST_NAMES ? ` and ${miss.names.length - MOST_NAMES} more` : ""}` : `${query} ${MISSES[miss.kind]}`;
+
+/** `a, b and c`, or the first ones and how many others there are. */
+export function listNames(names: readonly string[], most: number): string {
+  const shown = names.length > most ? [...names.slice(0, most), `${names.length - most} more`] : names;
+  return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1) as string}`;
+}
+
+/**
+ * What to do about it: write the full name of something visible that its author may have meant, or else `otherwise`.
+ * @param resolve Says where a name leads that is written in the same place. Only what works is suggested.
+ */
+export function suggestName(query: string, miss: Miss, visible: readonly Entity[], resolve: (name: string) => Resolution, otherwise: string): string {
   const [last] = /[\p{L}_][\p{L}\p{N}_]*(?=\W*(?:\(.*)?$)/su.exec(query) ?? [];
-  const similar = visible.filter(({ main }) => main.name === last);
-  const names = [...new Set(similar.map(({ main }) => main.qualifiedName))].filter((name) => name !== query).slice(0, 3);
-  if (names.length > 0) return `Write the full name, such as ${names.join(" or ")}`;
-  return "Correct the name, or put it in backticks if it needs no link";
+  const names = new Set<string>();
+  for (const { main: { name, kind, qualifiedName, specializationArgs } } of visible) {
+    if (name !== last || kind === "constructor" || names.size === MOST_SUGGESTIONS) continue;
+    const full = qualifiedName + (specializationArgs ?? "");
+    // Something further in can have the same name as the first part.
+    const works = [full, `::${full}`].find((written) => written !== query && resolve(written).kind === "found");
+    if (works !== undefined) names.add(works);
+  }
+  if (names.size > 0) return `Write the full name, such as ${[...names].join(" or ")}`;
+  if (miss.kind === "outside") return `Add its namespace to \`namespaces\` in the options, or ${otherwise}`;
+  if (miss.kind === "macro") return `Write a documentation comment before it, or ${otherwise}`;
+  return `Correct the name, or ${otherwise}`;
 }

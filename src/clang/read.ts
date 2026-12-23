@@ -3,7 +3,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { ResolvedOptions } from "../core/options.ts";
 import type { RawDiagnostic, RawFile, RawProgram } from "../core/raw.ts";
-import { compileArguments, findFiles } from "./compile.ts";
+import { compileArguments, findDeadLinks, findFiles } from "./compile.ts";
 import type { Diagnostic } from "./ffi.ts";
 import type { Span } from "./lexer.ts";
 import { openClang } from "./locate.ts";
@@ -45,18 +45,24 @@ export function readProgram(
     const bytes = readFileSync(path);
     const text = bytes.toString("utf8");
     const source = new Source(relative(root, path).replaceAll(sep, "/"), text);
-    if (!bytes.equals(Buffer.from(text))) problems.push(problem("warning", "The file is not valid UTF-8", source.path));
+    if (!bytes.equals(Buffer.from(text))) problems.push(problem("warning", "The file is not valid UTF-8", source.path, "Save it as UTF-8"));
     return { path, source };
   };
-  for (const pattern of [...options.headers, ...options.docs]) {
-    if (findFiles([pattern], root).length === 0) problems.push(problem("error", `No files match ${pattern}`, null));
+  for (const name of ["headers", "docs"] as const) {
+    for (const pattern of options[name]) {
+      if (findFiles([pattern], root).length > 0) continue;
+      problems.push(problem("error", `No files match ${pattern}`, null, `Correct \`${name}\`: patterns are relative to ${root}`));
+    }
+  }
+  for (const path of findDeadLinks([...options.headers, ...options.docs], root)) {
+    problems.push(problem("warning", "This link leads to a file that does not exist", relative(root, path).replaceAll(sep, "/"), "Repair or remove the link"));
   }
   const headerPaths = findFiles(options.headers, root);
   const headers = headerPaths.map(load);
   const docs = findFiles(options.docs, root).filter((path) => !headerPaths.includes(path)).map(load);
 
   const args = compileArguments(options.compile, root, clang.resourceDir);
-  const { decls, unhandled, skipped, diagnostics, includes } = readHeaders(headers, args, root, clang);
+  const { decls, unhandled, skipped, noise, diagnostics, includes } = readHeaders(headers, args, root, clang);
   const order = new Map(headers.map(({ source }, i) => [source.path, i]));
   const files: RawFile[] = [
     ...headers.map(({ path, source }) => ({
@@ -64,8 +70,9 @@ export function readProgram(
       text: source.text,
       include: includeName(path, args),
       skipped: skippedLines(source, skipped.get(source.path) as Span[]),
+      noise: noise.get(source.path) as Span[],
     })),
-    ...docs.map(({ source }) => ({ path: source.path, text: source.text, include: null, skipped: [] })),
+    ...docs.map(({ source }) => ({ path: source.path, text: source.text, include: null, skipped: [], noise: [] })),
   ];
   return {
     files,
@@ -94,6 +101,7 @@ function readHeaders(headers: readonly Header[], args: readonly string[], root: 
     decls: own((result) => result.decls, (decl) => decl.range.file),
     unhandled: own((result) => result.unhandled, (kind) => kind.file),
     skipped: new Map(apart.flatMap(({ header, skipped }) => [...skipped].filter(([path]) => path === header.source.path))),
+    noise: new Map(apart.flatMap(({ header, noise }) => [...noise].filter(([path]) => path === header.source.path))),
     diagnostics: unique(apart.flatMap(({ diagnostics }) => diagnostics)),
     includes: apart.flatMap(({ includes }) => includes),
   };
@@ -149,8 +157,8 @@ function convertDiagnostic(
   return { severity, message, file, line, column };
 }
 
-const problem = (severity: RawDiagnostic["severity"], message: string, file: string | null): RawDiagnostic => ({
-  severity, message, file, line: 0, column: 0,
+const problem = (severity: RawDiagnostic["severity"], message: string, file: string | null, suggestion?: string): RawDiagnostic => ({
+  severity, message, file, line: 0, column: 0, ...(suggestion === undefined ? {} : { suggestion }),
 });
 
 const countErrors = ({ diagnostics }: Reading): number => diagnostics.filter(({ severity }) => severity !== "warning").length;

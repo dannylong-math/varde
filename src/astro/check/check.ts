@@ -7,7 +7,7 @@ import type { Backlink, Guide } from "../guides/backlinks.ts";
 import { documentedFiles, INDEX_TITLE, partId } from "../outline.ts";
 import type { Urls } from "../urls.ts";
 import { docsByPage, said, symbolsByPage } from "./expected.ts";
-import { scanHtml } from "./html.ts";
+import { attributesOf, scanHtml } from "./html.ts";
 import type { Scan } from "./html.ts";
 
 /** A page of Pagefind's index. */
@@ -28,8 +28,12 @@ export interface Output {
   html: Iterable<[path: string, html: string]>;
   /** Paths of all files in the output folder. */
   files: Iterable<string>;
-  /** Null for a site without Pagefind. */
+  /** Null if there are none. */
   fragments: Fragment[] | null;
+  /** Whether there have to be some. */
+  hasSearch?: boolean;
+  /** The style sheets, by their paths in the output folder. */
+  styles?: ReadonlyMap<string, string>;
   /** The hand-written pages. */
   guides?: readonly Guide[];
   /** By the keys of pages, what they list below "Mentioned in". */
@@ -75,16 +79,20 @@ function normal(path: string): string {
   }
 }
 
-export function checkOutput({ model, base, urls, html, files, fragments, guides = [], backlinks = new Map(), flexible = [] }: Output): Problem[] {
+export function checkOutput({ model, base, urls, html, files, fragments, hasSearch = false, styles, guides = [], backlinks = new Map(), flexible = [] }: Output): Problem[] {
   const problems: Problem[] = [];
   const start = base.replace(/\/$/, "");
   const known = new Set([...files].flatMap((path) => addressesOf(path, start).map(normal)));
   const scans = new Map<string, Scan>();
   const byAddress = new Map<string, Scan>();
+  const sheets = new Map([...styles ?? []].flatMap(([path, text]) => addressesOf(path, start).map((address): [string, string] => [normal(address), text])));
+  const unstyled: string[] = [];
   for (const [path, text] of html) {
     const scan = scanHtml(text);
     scans.set(path, scan);
-    for (const address of addressesOf(path, start)) byAddress.set(normal(address), scan);
+    const addresses = addressesOf(path, start);
+    for (const address of addresses) byAddress.set(normal(address), scan);
+    if (styles && scan.hasFormula && !hasFormulaStyles(text, addresses[1] ?? "", sheets)) unstyled.push(addresses[1] ?? path);
   }
 
   const docs = docsByPage(model);
@@ -111,8 +119,52 @@ export function checkOutput({ model, base, urls, html, files, fragments, guides 
     for (const [id, count] of countOf(scan.ids)) if (count > 1) problems.push(mistake(`${address} has ${count} elements with the id ${id}`));
   }
   problems.push(...checkLinks({ byAddress, known, scans, own, index, start, urls, guides, flexible, listed: new Set([...backlinks.values()].flat().map(({ url }) => urls.written(url))) }));
+  problems.push(...checkBlocks(model, docs, own, urls));
+  if (hasSearch && fragments === null) problems.push(mistake("The site has no search index, but it should have one: there are no .pf_fragment files"));
+  const [first] = unstyled;
+  if (first !== undefined) {
+    const others = unstyled.length === 1 ? "" : ` and ${unstyled.length - 1} ${unstyled.length === 2 ? "other" : "others"}`;
+    problems.push({
+      rule: "math-invalid", severity: "warning", message: `The formulas on the page ${first}${others} have no styles`,
+      suggestion: 'Write `import "virtual:varde/theme";` in the layout, or with `math: { guides: false }`, `import "katex/dist/katex.min.css";`', file: null, line: 0, column: 0,
+    });
+  }
   problems.push(...checkHidden(model, own, fragments, start, urls));
   return problems;
+}
+
+/** Whether a page loads the styles of KaTeX. True if that can't be known. */
+function hasFormulaStyles(html: string, address: string, sheets: ReadonlyMap<string, string>): boolean {
+  // Sites and varde itself have rules for `.katex` too, but not for this.
+  const isTheirs = (css: string): boolean => css.includes(".katex-mathml");
+  if ([...html.matchAll(/<style\b[^>]*>([^]*?)<\/style/gi)].some(([, css = ""]) => isTheirs(css))) return true;
+  const links = [...html.matchAll(/<link\b((?:[^"'>]|"[^"]*"|'[^']*')*)>/gi)].map(([, attributes = ""]) => attributesOf(attributes));
+  // A style sheet can also start as a `preload`, which a script changes when it has arrived.
+  const isStyle = (link: ReadonlyMap<string, string>): boolean =>
+    (link.get("rel") ?? "").toLowerCase().split(/\s+/).some((rel) => rel === "stylesheet" || (rel === "preload" && link.get("as") === "style"));
+  return links.filter(isStyle).some((link) => {
+    const href = link.get("href") ?? "";
+    const url = URL.canParse(href, ORIGIN + address) ? new URL(href, ORIGIN + address) : null;
+    const css = url?.origin === ORIGIN ? sheets.get(normal(url.pathname)) : undefined;
+    return css === undefined || isTheirs(css);
+  });
+}
+
+/** What the header says about a block of members is on some page, with its title. */
+function checkBlocks(model: Model, docs: ReadonlyMap<string, Documentation[]>, own: Pages["own"], urls: Urls): Problem[] {
+  const pages = Object.values(model.pages);
+  // Not from the pages: those would not know what they lack.
+  const used = new Set(Object.values(model.symbols).map(({ section }) => section));
+  return Object.values(model.namedSections).filter(({ id }) => used.has(id)).flatMap((block) => {
+    // A family has its title at the top.
+    if (block.docs === null || pages.some(({ namedSection }) => namedSection === block.id)) return [];
+    const { docs: comment, title } = block;
+    const page = pages.find(({ key }) => docs.get(key)?.includes(comment));
+    if (!page) return [mistake(`No page describes the block ${title}`, comment.range)];
+    const address = normal(urls.page(page.path));
+    const text = own.get(address)?.scan.content;
+    return text === undefined || compact(text).includes(compact(title)) ? [] : [mistake(`${address} does not show the title of the block ${title}`, comment.range)];
+  });
 }
 
 /** Every word, unit and formula of the comments is there. */
@@ -138,7 +190,8 @@ function checkSymbols(address: string, scan: Scan, model: Model, key: string, id
   const visible = ids.flatMap((id) => model.symbols[id] ?? []);
   const isNamespace = model.pages[key]?.kind === "namespace";
   const isDeclared = ({ kind }: { kind: string }): boolean => !(isNamespace && kind === "namespace");
-  const signatureOf = (symbol: Model["symbols"][string]): string => compact(symbol.signature.map((token) => token.text).join(""));
+  const signatureOf = (symbol: Model["symbols"][string]): string =>
+    compact(symbol.signature.map((token) => token.text).join("") + (symbol.value === undefined ? "" : `=${symbol.value}`));
   const countIn = (all: string, part: string): number => (part === "" ? 0 : all.split(part).length - 1);
   // Declarations can be the same, and `void f()` is also the start of `void f() const`: each counts.
   const declared = visible.filter(isDeclared).map(signatureOf);

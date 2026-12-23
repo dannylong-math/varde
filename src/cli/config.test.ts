@@ -26,7 +26,7 @@ it.each([
   ["export default {", "does not run"],
   ['throw new Error("own mistake")', "own mistake"],
   ["export const config = {};", "no default export"],
-  ['export default { header: ["a.hpp"], namespaces: ["a"] };', '"header"'],
+  ['export default { header: ["a.hpp"], namespaces: ["a"] };', "Did you mean `headers`?"],
 ])("explains what is wrong with %j", async (text, message) => {
   if (text !== null) writeFileSync(join(root, "varde.config.mjs"), text);
   const loading = loadConfig(root);

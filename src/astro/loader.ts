@@ -14,6 +14,8 @@ export interface Loaded {
   model: Model;
   /** Address of each header in the repository, with `{line}` in it. */
   sources: Record<string, string>;
+  /** Set in the store, which doesn't say what has been left out, when something has been. */
+  hasHidden?: boolean;
 }
 
 /** Reads everything from disk. A missing link to the source is one more problem in the model. */
@@ -54,7 +56,7 @@ export async function loadPages(context: LoadContext, run: Run, read: typeof rea
   // Also when it is the old one: Astro empties the store when the configuration has changed.
   if (!run.loaded) return;
   // Without what only this process needs: the names of hidden symbols, which would get into the files of a server.
-  const stored: Loaded = { ...run.loaded, model: { ...run.loaded.model, suppressed: [], problems: [] } };
+  const stored: Loaded = { ...run.loaded, model: { ...run.loaded.model, suppressed: [], problems: [] }, hasHidden: run.loaded.model.suppressed.length > 0 };
   // As text: Astro looks for images in every value of an entry, each time that a page asks for it.
   const json = JSON.stringify(stored);
   context.store.set({ id: ENTRY, data: { json }, digest: context.generateDigest(json) });

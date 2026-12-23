@@ -22,7 +22,7 @@ function build(pages: Page[], functions: string[] = [], classes: ReturnType<type
 }
 /** `Label > path`, with two spaces for each level, and `+` for a closed group. */
 const show = (item: SidebarItem, indent = ""): string[] =>
-  "items" in item ? [`${indent}${item.collapsed ? "+" : "-"} ${item.label}`, ...item.items.flatMap((one) => show(one, `${indent}  `))] : [`${indent}${item.label} > ${item.path}`];
+  "items" in item ? [`${indent}${item.collapsed ? "+" : "-"} ${item.label}`, ...item.items.flatMap((one) => show(one, `${indent}  `))] : [`${indent}${item.label} > ${item.path}${item.anchor === undefined ? "" : `#${item.anchor}`}`];
 
 const classes = [cls("lib::Tree"), cls("lib::Tree::Node", "lib::Tree"), cls("lib::Rest")];
 const model = build(
@@ -53,7 +53,40 @@ describe("the sidebar", () => {
   it("has topics that are in each other, although none is the first", () => {
     const circle = build([topic("A", ["topics/B", "lib/Tree"]), topic("B", ["topics/A"]), classPage("lib::Tree")], [], [cls("lib::Tree")]);
     expect(show(apiSidebar(circle)).slice(0, 7)).toEqual(["- API reference", "  Overview > ", "  + A", "    Overview > topics/A", "    B > topics/B", "    Tree > lib/Tree", "  lib > lib"]);
-    expect(fullIndex(circle)[0]?.pages.map(({ title }) => title)).toEqual(["A"]);
+    expect(fullIndex(circle)[0]?.items.map((item) => "title" in item && item.title)).toEqual(["A"]);
+  });
+
+  it("leaves the namespace out of names also beside an enum without a name", () => {
+    const inside = (id: string, kind: "enum" | "variable", parent: string, name: string) => symbol({ id, kind, name, parent, qualifiedName: name === "" ? parent : `${parent}::${name}`, isAnonymous: name === "", signature: `const {x|${id}}`, at });
+    const of = (symbols: ReturnType<typeof inside>[]) => makeModel({ symbols: [lib, ...symbols], pages: [
+      page({ kind: "namespace", path: "lib", title: "lib", symbol: "lib" }),
+      page({ kind: "topic", path: "topics/A", title: "A", group: "A", sections: symbols.map(({ id }) => ({ anchor: id, title: id, symbols: [id] })) }),
+    ] });
+    expect(show(apiSidebar(of([inside("e", "enum", "lib", ""), inside("v", "variable", "lib", "limit")])))).toContain("    limit > topics/A#v");
+    // It once looked forever for what these have in common.
+    expect(show(apiSidebar(of([inside("e", "enum", "a", ""), inside("v", "variable", "b", "limit")])))).toContain("    limit > topics/A#v");
+  });
+
+  it("has enums, constants and others without a page of their own, which lead to their place", () => {
+    const one = (id: string, kind: "enum" | "variable" | "type-alias" | "macro", parent: string | null = "lib") => symbol({ id, kind, name: id.split("::").at(-1) ?? "", parent, signature: `const {x|${id}}`, at });
+    const small = [one("lib::Kind", "enum"), one("lib::Row", "type-alias"), one("lib::pi", "variable"), one("MAX", "macro", null)];
+    const made = build([classPage("lib::Tree"), functionPage("lib::cut")], ["lib::cut"], [cls("lib::Tree")]);
+    for (const { id, name, ...rest } of small) {
+      made.symbols[id] = { id, name, ...rest };
+      const home = rest.parent === null ? "global" : "lib";
+      made.pages[home]?.sections.push({ anchor: name, title: name, symbols: [id] });
+      made.placements[id] = { page: home, anchor: name, section: name };
+    }
+    expect(show(apiSidebar(made))).toEqual([
+      "- API reference", "  Overview > ",
+      "  + lib", "    Overview > lib", "    Tree > lib/Tree", "    Kind > lib#Kind", "    Row > lib#Row", "    cut > lib/cut", "    pi > lib#pi",
+      "  + Global scope", "    Overview > global", "    MAX > global#MAX",
+    ]);
+    // Without functions when it is long, but types stay as long as classes do.
+    expect(show(apiSidebar(made, 6)).slice(2)).toEqual(["  + lib", "    Overview > lib", "    Tree > lib/Tree", "    Kind > lib#Kind", "    Row > lib#Row", "  Global scope > global"]);
+    const placed = placeSidebar([], apiSidebar(made), (path, anchor) => createUrls("/docs", "/api").page(path, anchor), "/docs/api/lib/");
+    expect(JSON.stringify(placed)).toContain('"label":"Kind","href":"/docs/api/lib/#Kind","isCurrent":false');
+    expect(JSON.stringify(placed)).toContain('"label":"Overview","href":"/docs/api/lib/","isCurrent":true');
   });
 
   it("leaves out functions, and then everything but topics and namespaces, when it gets too long", () => {

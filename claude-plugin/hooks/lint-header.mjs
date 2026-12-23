@@ -1,7 +1,7 @@
 /**
  * After Claude edits a C++ header, runs `varde lint` and tells Claude what is wrong in that file.
  *
- * It says nothing when there is nothing wrong, when the project does not use varde, and when the file is not one of
+ * It says nothing when there is nothing wrong, here or as an error elsewhere, when the project does not use varde, and when the file is not one of
  * the documented headers. It never stops an edit: when it fails itself, it says so and exits normally.
  */
 import { spawnSync } from "node:child_process";
@@ -17,7 +17,7 @@ const DEADLINE = Date.now() + TIME_LIMIT;
 const [MOST_PROBLEMS, MOST_CHARACTERS] = [20, 9_000];
 
 /** @typedef {{ rule: string, message: string, suggestion: string | null, line: number, column: number }} Problem */
-/** @typedef {{ version: number, problems: Problem[], unknownFiles: string[] }} Report */
+/** @typedef {{ version: number, problems: Problem[], errorsElsewhere?: number, unknownFiles: string[] }} Report */
 
 /** @param {{ context: string, user?: string }} message */
 function say({ context, user }) {
@@ -191,9 +191,13 @@ function main() {
   const failures = [];
   for (const config of configs) {
     try {
-      const { problems, unknownFiles } = lint(file, config);
+      const { problems, errorsElsewhere = 0, unknownFiles } = lint(file, config);
       if (unknownFiles.length > 0) continue;
-      if (problems.length > 0) say({ context: describe(name, problems) });
+      const texts = [
+        ...(problems.length > 0 ? [describe(name, problems)] : []),
+        ...(errorsElsewhere > 0 ? [`varde lint found ${errorsElsewhere === 1 ? "an error" : `${errorsElsewhere} errors`} in other headers or in the options, which can make its result for ${name} wrong. Run varde lint without file names to see ${errorsElsewhere === 1 ? "it" : "them"}.`] : []),
+      ];
+      if (texts.length > 0) say({ context: texts.join("\n") });
       return;
     } catch (error) {
       // Another config may be the one for this header.

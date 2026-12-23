@@ -11,8 +11,10 @@ import SymbolSection from "./SymbolSection.astro";
 interface Props {
   site: Site;
   group: PageGroup;
+  /** Whether each box says what to include, because the page doesn't. */
+  hasIncludes?: boolean;
 }
-const { site, group } = Astro.props;
+const { site, group, hasIncludes = false } = Astro.props;
 const level = group.title === null ? 2 : 3;
 const { model } = site;
 const members = group.rows.flatMap((section) => subjectsOf(model, section));
@@ -24,4 +26,4 @@ const anchors = Object.fromEntries(group.rows.map((section) => [subjectsOf(model
 {group.named?.docs && <Documentation site={site} docs={group.named.docs} level={2} />}
 {group.pages.length > 0 && <SymbolList site={site} items={group.pages} label={group.title ?? ""} scope={commonScope(model, group.pages)} />}
 {members.length > 0 && <MemberTable site={site} symbols={members} anchors={anchors} label={group.title ?? "Members"} level={level - 1} access={group.access} />}
-{group.sections.map((section) => <SymbolSection site={site} section={section} level={level} />)}
+{group.sections.map((section) => <SymbolSection site={site} section={section} level={level} hasInclude={hasIncludes} />)}

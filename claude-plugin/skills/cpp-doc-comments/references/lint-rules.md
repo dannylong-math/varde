@@ -1,6 +1,6 @@
 # Lint rules
 
-`npx --no varde lint` checks everything, and `npx --no varde lint a.hpp b.hpp` reports only what is in those files. `--json` gives the same as data.
+`npx --no -- varde lint` checks everything, and `npx --no -- varde lint a.hpp b.hpp` reports only what is in those files. `--json` gives the same as data.
 
 | Rule | Resolve it by |
 | --- | --- |
@@ -12,12 +12,12 @@
 | `family-conflict` | Keeping one of the two *family* markers, and marking all overloads. An `@ingroup` of an ordinary topic is not a conflict |
 | `unit-suspect` | Writing the unit as in `[J/(mol K)]`, or putting text that is no unit in backticks. For a real unit that varde doesn't know, propose `units.extraSymbols` in the config |
 | `math-invalid` | Correcting the formula. Own commands belong in the option `math.macros` |
-| `unknown-command` | Correcting the name, or removing the command. For a plain `@`, write `@@` |
+| `unknown-command` | Correcting the name. If varde does not support a command of Doxygen, saying it with one that is supported, or in Markdown. For a plain `@`, write `@@` |
 | `malformed-command` | Adding what is missing, such as a name or `@endcode` |
 | `orphan-comment` | Moving the comment to its declaration. Add `@file` if it is about the file. If it documents nothing, ask before removing it or making it an ordinary comment |
 | `undocumented` | Writing a comment. Only when the project has turned this rule on |
 | `missing-snippet` | Correcting the file or the region after `@snippet`, or proposing its folder for the option `examples` |
-| `skipped-code` | Nothing in the comments: tell the user that `compile.defines` in the config lacks a macro |
+| `skipped-code` | Nothing in the comments: tell the user which condition the message names. If it is a macro of the project, `compile.defines` in the config may lack it |
 | `clang-error` | Nothing in the comments: the code or the `compile` options are wrong. Tell the user |
 | `unhandled-declaration` | Mentioning the inherited member in the comment of the class, if readers need it. A comment before the using declaration itself is not shown. This warning may stay. An *error* about another kind of declaration is a gap in varde: tell the user |
 | `invariant` | Nothing: this is a mistake in varde. Tell the user |

@@ -10,6 +10,7 @@ import type { Param, RawDecl, Requirement, SourceRange, SymbolKind, TemplatePara
 import type { DocsEntry, ParsedComment } from "../comments/parse.ts";
 import { countWhere, type DocComment, type Position } from "../comments/scan.ts";
 import { hasDocs } from "./entities.ts";
+import { isInline } from "./inline.ts";
 import { push } from "./tree.ts";
 import type { SourceText } from "./source.ts";
 
@@ -39,6 +40,8 @@ export interface SectionDraft {
   part: Part;
   scope: RawDecl | null;
   location: SourceRange;
+  /** What belongs to it, unless the scope ends before. */
+  block: Pick<Block, "start" | "end">;
 }
 
 export interface Membership {
@@ -47,6 +50,8 @@ export interface Membership {
   section: string | null;
   /** Whether it stands in the class or namespace that it belongs to, unlike `void A::f() {}`. */
   isHome: boolean;
+  /** Id of the class that a friend is declared in. */
+  friendOf: string | null;
 }
 
 export interface Attachments {
@@ -197,10 +202,11 @@ class FileAttacher {
 
   // -------------------------------------------------------------- blocks
 
-  #openBlock(block: Omit<Block, "end">): void {
+  #openBlock(block: Omit<Block, "end">): Block {
     const opened = { ...block, end: this.#file.source.text.length };
     this.#blocks.push(opened);
     this.#open.push(opened);
+    return opened;
   }
 
   /** Ends the blocks of `@name` without braces whose scope ended before this place. */
@@ -241,10 +247,10 @@ class FileAttacher {
     const base = `${scope?.qualifiedName ?? ""}@${title}`;
     const count = sections.filter(({ id }) => id === base || id.startsWith(`${base}~`)).length;
     const id = count === 0 ? base : `${base}~${count + 1}`;
-    sections.push({ id, title, part, scope, location: entry.range });
-    this.#openBlock({
+    const block = this.#openBlock({
       scope, start: part.comment.range.end, brace: null, group: null, groups: positioned(entry.groups, this.#file.source), section: id,
     });
+    sections.push({ id, title, part, scope, location: entry.range, block });
   }
 
   #group(part: Part, { command, id, title }: { command: string; id: string; title: string }): string {
@@ -280,6 +286,7 @@ class FileAttacher {
     return {
       isHome,
       groups: inner ? (inner.group === null ? inner.groups : [{ id: inner.group, position, file: decl.range.file }]) : [],
+      friendOf: decl.isFriend ? (scope as RawDecl).id : null,
       section: ((isHome || decl.isFriend) && around.findLast(({ section }) => section !== null)?.section) || null,
     };
   }
@@ -314,7 +321,7 @@ class FileAttacher {
   #isAboutFile(part: Part): boolean {
     const { trailing, range } = part.comment;
     const { source, parsed } = this.#file;
-    if (part.comment !== source.comments[0] || trailing || !hasDocs(part) || isAboutDeclaration(part.entry) || source.previousCode(range.start) > 0) return false;
+    if (part.comment !== source.comments[0] || trailing || source.directiveAt(range.start) || !hasDocs(part) || isAboutDeclaration(part.entry) || source.previousCode(range.start) > 0) return false;
     const next = Math.min(source.nextCode(range.end), this.#macroAfter(range.end)?.range.start ?? Infinity);
     const other = parsed.find(({ comment, entries }) => comment.range.start >= range.end && !entries.every(isAddition))?.comment.range;
     // Without an empty line, a `//` comment between two others doesn't separate them.
@@ -327,7 +334,7 @@ class FileAttacher {
 
   #declaration(part: Part): void {
     const { comment, entry } = part;
-    const target = comment.trailing ? this.#before(comment.range) : this.#after(comment.range);
+    const target = this.#onDirective(comment.range) ?? (comment.trailing ? this.#before(comment.range) : this.#after(comment.range));
     if ("decl" in target) add(this.#result.decls, target.decl, target.param ? { ...part, param: target.param } : part);
     else if ("requirement" in target) add(this.#result.requirements, target.requirement, part);
     else this.#problem(target.rule ?? "orphan-comment", target.orphan, target.suggestion, startOfEntry(entry));
@@ -339,6 +346,18 @@ class FileAttacher {
     const isGuard = ({ range }: RawDecl): boolean => guard !== null && guard.start <= range.start && range.start < guard.end;
     const index = countWhere(this.#macros, ({ range }) => range.start < offset);
     return this.#macros[index] && isGuard(this.#macros[index]) ? this.#macros[index + 1] : this.#macros[index];
+  }
+
+  /** For a comment on the line of a directive: the macro that this defines. Null for other comments. */
+  #onDirective({ start }: SourceRange): Target | null {
+    const directive = this.#file.source.directiveAt(start);
+    if (!directive) return null;
+    const macro = this.#macros[countWhere(this.#macros, ({ range }) => range.start < start) - 1];
+    if (macro && macro.range.start >= directive.start) return { decl: macro };
+    return {
+      orphan: "This comment is on the line of a preprocessor directive, which can't be documented",
+      suggestion: "Put it on a line of its own before the declaration that it documents, or write an ordinary comment with //",
+    };
   }
 
   /** What starts after a comment. */
@@ -377,8 +396,6 @@ class FileAttacher {
     const ended = this.#byEnd.slice(countWhere(this.#byEnd, ({ range }) => range.end < first), countWhere(this.#byEnd, ({ range }) => range.end <= previous));
     // Of several, the one that starts last: in `struct { int x; } point;`, that is not the class.
     const decl = ended.toSorted((a, b) => a.range.start - b.range.start).at(-1);
-    const macro = this.#macros[countWhere(this.#macros, ({ range }) => range.end <= start) - 1];
-    if (macro && macro.range.end > previous && macro.range.endLine === source.position(start).line) return { decl: macro };
     if (decl) return { decl };
     const around = this.#decls.around(start);
     const nearby = around && this.#inside(around, start, ({ range }) => isBetween(range.end, /^[\s,;]*$/));
@@ -398,7 +415,7 @@ class FileAttacher {
       if (param.name !== null) return { decl, param: { name: param.name, isTemplate: param === inTemplate } };
       return { orphan: "This comment is about a parameter without a name", suggestion: "Name the parameter" };
     }
-    if (isInBrackets(this.#file.source.code.slice(decl.range.start, offset))) {
+    if (isInBrackets(this.#file.source.code.slice(decl.range.start, offset)) || this.#isOpenedByMacro(decl, offset)) {
       if (decl.kind === "namespace") return null;
       const name = decl.name === "" ? `this ${decl.kind}` : decl.qualifiedName;
       return {
@@ -407,6 +424,16 @@ class FileAttacher {
       };
     }
     return { decl };
+  }
+
+  /** Whether a macro before this place has opened a scope or body, as in `BEGIN_NAMESPACE`, so that no bracket shows it. */
+  #isOpenedByMacro({ id, kind, range, nameRange, isAnonymous, signature }: RawDecl, offset: number): boolean {
+    if (offset < nameRange.end) return false;
+    // In `FIELD(int, x) /**< The size. */;`, nothing is open any more.
+    if (kind !== "namespace" && /^[\s;,]*$/.test(this.#file.source.code.slice(offset, range.end))) return false;
+    // Something without a name has its keyword there.
+    if (isAnonymous) return !SCOPES.has(this.#file.source.code.slice(nameRange.start, nameRange.end) as SymbolKind);
+    return !signature.some((token) => token.kind === "symbol" && token.target === id);
   }
 
   #problem(rule: RuleName, message: string, suggestion: string, { line, column }: { line: number; column: number }): void {
@@ -438,8 +465,8 @@ const positioned = (groups: DocsEntry["groups"], { path }: SourceText): Membersh
 /** Of declarations that start in one place, such as `struct A {} a, b;`, the one that a comment before them is about. */
 function choose(decls: readonly RawDecl[]): RawDecl | undefined {
   const [first] = decls;
-  // In `namespace a::b`, the innermost.
-  if (first?.kind === "namespace") return decls.at(-1);
+  // In `namespace a::b`, the innermost, but not an inline one: readers see `a` instead of that.
+  if (first?.kind === "namespace") return decls.findLast((decl) => !isInline(decl)) ?? decls.at(-1);
   // In `struct { int x; } point;`, the variable: the class has no name to look for.
   if (first?.isAnonymous) return decls[1] ?? first;
   return first;

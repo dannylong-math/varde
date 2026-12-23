@@ -1,9 +1,10 @@
 /** What `<CppSymbol>` and `<CppSnippet>` show, or what is wrong with them. The components only write the HTML. */
 import { languageOf } from "../../core/comments/commands.ts";
-import { findSnippet } from "../../core/build/snippets.ts";
+import { findSnippet, missingExample } from "../../core/build/snippets.ts";
 import type { Documentation, Problem, Symbol } from "../../core/model.ts";
 import { arrange } from "../outline.ts";
 import type { Site } from "../site.ts";
+import type { OutsideExample } from "../../load/examples.ts";
 import type { Example } from "./files.ts";
 import type { Position } from "./marks.ts";
 
@@ -93,12 +94,15 @@ export interface EmbeddedSnippet {
   url: string | null;
 }
 
-export function embedSnippet({ file, tag, lang }: SnippetProps, example: Example | null, position: Position): Embedded<EmbeddedSnippet> {
-  const fail = (rule: Problem["rule"], message: string, suggestion: string) => ({ shown: null, problem: problemAt(position, { rule, severity: "error", message, suggestion }) });
+export function embedSnippet({ file, tag, lang }: SnippetProps, example: Example | OutsideExample | null, position: Position): Embedded<EmbeddedSnippet> {
+  const fail = (rule: Problem["rule"], message: string, suggestion: string | null) => ({ shown: null, problem: problemAt(position, { rule, severity: "error", message, suggestion }) });
   if (typeof (file as unknown) !== "string" || file.trim() === "") return fail("malformed-command", "<CppSnippet> needs a file", 'Write <CppSnippet file="examples/start.cpp" tag="state" />');
   if (tag !== undefined && typeof (tag as unknown) !== "string") return fail("malformed-command", `The tag ${JSON.stringify(tag)} of <CppSnippet> is no text`, 'Write it as tag="state"');
   if (lang !== undefined && typeof (lang as unknown) !== "string") return fail("malformed-command", `The lang ${JSON.stringify(lang)} of <CppSnippet> is no text`, 'Write it as lang="cpp"');
-  if (example === null) return fail("missing-snippet", `There is no example file ${file}`, "Correct the name, or add its folder to `examples`");
+  if (example === null || "outside" in example) {
+    const { message, suggestion } = missingExample(file, example?.outside ?? null);
+    return fail("missing-snippet", message, suggestion);
+  }
   const found = findSnippet(example.text, tag ?? null);
   if (found === null) return fail("missing-snippet", `${file} has no region [${String(tag)}]`, "Mark the region with two lines //! [tag]");
   const { text, line, marks } = found;

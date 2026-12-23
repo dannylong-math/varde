@@ -1,8 +1,8 @@
 /** The API's part of the sidebar. It is the same on every page, because Starlight remembers by it what is open. */
-import type { Model, Page } from "../core/model.ts";
-import { INDEX_TITLE, childrenOf, commonScope, firstTopics, isGlobal } from "../astro/outline.ts";
+import type { Model, Page, Symbol } from "../core/model.ts";
+import { INDEX_TITLE, childrenOf, commonScope, firstTopics, isGlobal, smallKinds, smallSymbols } from "../astro/outline.ts";
 
-export type SidebarItem = { label: string; path: string } | { label: string; items: SidebarItem[]; collapsed: boolean };
+export type SidebarItem = { label: string; path: string; anchor?: string } | { label: string; items: SidebarItem[]; collapsed: boolean };
 
 /** Lists longer than this get a group of their own, which is closed until someone wants it. */
 const LONG = 12;
@@ -11,21 +11,28 @@ const LIMIT = 300;
 
 const count = (items: SidebarItem[]): number => items.reduce((sum, item) => sum + ("items" in item ? count(item.items) : 1), 0);
 
-const GROUPS: { title: string; kinds: Page["kind"][] }[] = [
-  { title: "Concepts", kinds: ["concept"] },
-  { title: "Classes", kinds: ["class"] },
-  { title: "Families", kinds: ["family"] },
-  { title: "Functions", kinds: ["function"] },
+interface Group {
+  kind: Page["kind"] | "types" | "values";
+  title: string;
+}
+const GROUPS: Group[] = [
+  { title: "Concepts", kind: "concept" },
+  { title: "Classes", kind: "class" },
+  // Enums and others without a page of their own have titles for each kind.
+  { title: "", kind: "types" },
+  { title: "Families", kind: "family" },
+  { title: "Functions", kind: "function" },
+  { title: "", kind: "values" },
 ];
 
 /**
  * Topics come first, as the author has arranged them, and then what is in none of them, by namespace. Inside each:
- * concepts, classes, families and functions. The page of the topic or namespace itself is the first link.
+ * concepts, types, families, functions and constants. The page of the topic or namespace itself is the first link.
  */
 export function apiSidebar(model: Model, limit: number = LIMIT): SidebarItem {
   const all = build(model, GROUPS);
   if (count(all) <= limit) return whole(all);
-  const withoutFunctions = build(model, GROUPS.filter(({ kinds }) => !kinds.includes("function")));
+  const withoutFunctions = build(model, GROUPS.filter(({ kind }) => kind !== "function" && kind !== "values"));
   return whole(count(withoutFunctions) <= limit ? withoutFunctions : build(model, []));
 }
 
@@ -37,7 +44,7 @@ const breakable = (name: string): string => {
 
 const whole = (items: SidebarItem[]): SidebarItem => ({ label: INDEX_TITLE, items: [{ label: "Overview", path: "" }, ...items], collapsed: false });
 
-function build(model: Model, groups: typeof GROUPS): SidebarItem[] {
+function build(model: Model, groups: Group[]): SidebarItem[] {
   const pages = Object.values(model.pages);
   const topics = pages.filter(({ kind }) => kind === "topic");
   const namespaces = pages.filter(({ kind }) => kind === "namespace").sort((a, b) => Number(isGlobal(a)) - Number(isGlobal(b)));
@@ -55,12 +62,22 @@ function build(model: Model, groups: typeof GROUPS): SidebarItem[] {
     return [...seen];
   };
 
-  const lists = (list: Page[]): SidebarItem[] => {
+  /** @param of The page of the topic or namespace. */
+  const lists = (list: Page[], of: Page): SidebarItem[] => {
     const shown = withNested(list);
-    const scope = commonScope(model, shown);
+    const symbols = smallSymbols(model, of);
+    const small = smallKinds(symbols);
+    const scope = commonScope(model, [...shown, ...symbols]);
+    const symbolLink = ({ id, qualifiedName, specializationArgs }: Symbol): SidebarItem[] => {
+      const anchor = model.placements[id]?.anchor;
+      const name = qualifiedName + (specializationArgs ?? "");
+      return anchor ? [{ label: breakable(name.startsWith(scope) ? name.slice(scope.length) : name), path: of.path, anchor }] : [];
+    };
     const link = ({ title, path }: Page): SidebarItem => ({ label: breakable(title.startsWith(scope) ? title.slice(scope.length) : title), path });
     const filled = groups
-      .map(({ title, kinds }) => ({ title, items: shown.filter(({ kind }) => kinds.includes(kind)).map(link) }))
+      .flatMap(({ title, kind }) => (kind === "types" || kind === "values"
+        ? small[kind].map(([name, list]) => ({ title: name, items: list.flatMap(symbolLink) }))
+        : [{ title, items: shown.filter((page) => page.kind === kind).map(link) }]))
       .filter(({ items }) => items.length > 0);
     // A heading only helps to skip a long list, so a long list that is alone needs none.
     return filled.flatMap(({ title, items }) => (items.length > LONG && filled.length > 1 ? [{ label: title, items, collapsed: true }] : items));
@@ -74,7 +91,7 @@ function build(model: Model, groups: typeof GROUPS): SidebarItem[] {
   const topic = (page: Page, above: Page[]): SidebarItem => {
     const children = childrenOf(model, page);
     const nested = children.filter((child) => child.kind === "topic" && !above.includes(child));
-    return group(page, [...nested.map((child) => topic(child, [...above, page])), ...lists(children.filter(({ kind }) => kind !== "topic"))]);
+    return group(page, [...nested.map((child) => topic(child, [...above, page])), ...lists(children.filter(({ kind }) => kind !== "topic"), page)]);
   };
 
   const covered = new Set(withNested(pages.filter(({ key }) => inner.has(key))));
@@ -82,6 +99,6 @@ function build(model: Model, groups: typeof GROUPS): SidebarItem[] {
   return [
     ...firstTopics(model).map((page) => topic(page, [])),
     ...namespaces.map((page) =>
-      group(page, lists(childrenOf(model, page).filter((child) => child.kind !== "namespace" && !covered.has(child) && !nestedClasses.has(child.key))))),
+      group(page, lists(childrenOf(model, page).filter((child) => child.kind !== "namespace" && !covered.has(child) && !nestedClasses.has(child.key)), page))),
   ];
 }

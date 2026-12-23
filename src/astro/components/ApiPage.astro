@@ -6,7 +6,7 @@
 import "virtual:varde/theme";
 import "./varde.css";
 import type { Page } from "../../core/model.ts";
-import { arrange, commonScope, constrainedBy, derivedFrom, documentedRequirements, indexOf, outline, partId, specializationsOf } from "../outline.ts";
+import { arrange, commonScope, constrainedBy, derivedFrom, documentedRequirements, indexOf, operatorsAndFriends, outline, pageInclude, partId, specializationsOf } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Blocks from "./Blocks.astro";
 import Context from "./Context.astro";
@@ -39,12 +39,16 @@ const { first } = docs ? arrange(docs) : { first: [] };
 const rest = docs && { ...docs, brief: [], body: docs.body.filter((block) => !first.some((note) => note === block)) };
 // A class lists its nested classes with its members, and its specialisations at the end.
 const index = page.kind === "topic" || page.kind === "namespace" ? indexOf(model, page) : [];
-const scope = commonScope(model, index.flatMap(({ pages }) => pages));
+const scope = commonScope(model, index.flatMap(({ items }) => items));
 const relations = [
   { id: partId("constrained-by"), title: "Used by", list: page.kind === "concept" && symbol ? constrainedBy(model, symbol.id) : [] },
+  { id: partId("operators-and-friends"), title: "Operators and friends", list: page.kind === "class" && symbol ? operatorsAndFriends(model, symbol.id) : [] },
   { id: partId("specializations"), title: "Specializations", list: page.kind === "class" && symbol ? specializationsOf(model, symbol.id) : [] },
   { id: partId("derived"), title: "Derived classes", list: page.kind === "class" && symbol ? derivedFrom(model, symbol.id) : [] },
 ].filter(({ list }) => list.length > 0);
+const include = pageInclude(model, page);
+// A class says it for its members.
+const hasIncludes = page.kind !== "class" && page.kind !== "concept" && include === null;
 ---
 
 <div class="varde not-content" data-kind={page.kind}>
@@ -52,6 +56,7 @@ const relations = [
   {docs && docs.brief.length > 0 && <p class="varde-lead"><Inlines site={place} inlines={docs.brief} /></p>}
   {!docs && isType && <p class="varde-undocumented">Not documented.</p>}
   {first.length > 0 && <div class="varde-text"><Blocks site={place} blocks={first} level={1} /></div>}
+  {include !== null && <p class="varde-include"><code>#include &lt;{include}&gt;</code></p>}
   {isType && symbol && (
     <div class="varde-declared">
       {symbol.include !== null && <p class="varde-include"><code>#include &lt;{symbol.include}&gt;</code></p>}
@@ -76,13 +81,13 @@ const relations = [
       </ol>
     </Fragment>
   )}
-  {index.map(({ id, title, pages }) => (
+  {index.map(({ id, title, items }) => (
     <Fragment>
       <h2 id={id} class="varde-group-heading">{title}</h2>
-      <SymbolList site={site} items={pages} label={title} scope={scope} />
+      <SymbolList site={site} items={items} label={title} scope={scope} />
     </Fragment>
   ))}
-  {open.map((group) => <Group site={site} group={group} />)}
+  {open.map((group) => <Group site={site} group={group} hasIncludes={hasIncludes} />)}
   {collapsed.map((group) => (
     <details class="varde-collapsed">
       <summary><h2 id={group.id} class="varde-group-heading">{group.title}</h2></summary>

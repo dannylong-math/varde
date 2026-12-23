@@ -21,3 +21,12 @@ test("the playground opens without errors, and its search works", async ({ page 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("orchard::Tree");
   expect(problems).toEqual([]);
 });
+
+test("shows the characters of C++ names as they are, without ligatures", async ({ page }) => {
+  await page.goto("/api/orchard/Tree/");
+  // Each has names of functions, and Inter makes an arrow of `<=>`.
+  for (const place of ["h1", "nav.sidebar a", "starlight-toc a", "mobile-starlight-toc a", ".varde-signature", ".varde-symbol__bar"]) {
+    await expect(page.locator(place).first(), place).toHaveCSS("font-variant-ligatures", "none");
+  }
+  await expect(page.locator(".varde-lead").first()).toHaveCSS("font-variant-ligatures", "normal");
+});

@@ -5,7 +5,8 @@ import { buildModel } from "../core/build/build.ts";
 import { fillSnippets } from "../core/build/snippets.ts";
 import type { Model } from "../core/model.ts";
 import type { ResolvedOptions } from "../core/options.ts";
-import { examplePaths, firstFile } from "./examples.ts";
+import { examplePaths, firstFile, outsideExample } from "./examples.ts";
+import type { OutsideExample } from "./examples.ts";
 
 export interface Project {
   model: Model;
@@ -23,11 +24,11 @@ export interface Project {
  */
 export function loadProject(options: ResolvedOptions, root: string): Project {
   const examples = new Set<string>();
-  const read = (file: string): string | null => {
+  const read = (file: string): string | OutsideExample | null => {
     const candidates = examplePaths(options, root, file);
     for (const candidate of candidates) examples.add(candidate);
     const path = firstFile(candidates);
-    return path === null ? null : readFileSync(path, "utf8");
+    return path === null ? outsideExample(options, root, file) : readFileSync(path, "utf8");
   };
   const program = readProgram(options, root);
   // Not through `read`: headers can be outside the folders that examples may come from.

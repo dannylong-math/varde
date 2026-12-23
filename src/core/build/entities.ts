@@ -11,13 +11,16 @@ import type { Suppressed, SuppressionRule } from "../model.ts";
 import type { ResolvedOptions } from "../options.ts";
 import type { RawDecl, RawProgram, SourceRange, SymbolKind, Token } from "../raw.ts";
 import type { Attachments, Membership, Part } from "./attach.ts";
+import { withDefaults } from "./defaults.ts";
+import { isInline } from "./inline.ts";
+import type { SourceText } from "./source.ts";
 import { push } from "./tree.ts";
 
 export interface Entity {
   id: string;
   /** In order of precedence. */
   decls: RawDecl[];
-  /** The declaration that is shown. */
+  /** The declaration that is shown. Its `qualifiedName` is the one to show, as in `Symbol`; those in `decls` have all. */
   main: RawDecl;
   parts: Part[];
   isDocumented: boolean;
@@ -27,8 +30,16 @@ export interface Entity {
   /** The declaration whose header people should include. */
   included: RawDecl;
   groups: Membership["groups"];
+  /** Ids of the classes that have it as a friend. */
+  friendOf: string[];
   section: string | null;
   children: Entity[];
+  /** The scope before its name: `parent`, or one further out when that is an inline namespace. See `inline.ts`. */
+  scope: Entity | null;
+  /** An inline namespace that has no page, because everything in it is shown in the scope around it. */
+  isLeftOut: boolean;
+  /** Why it is hidden; null when it isn't. */
+  rule: SuppressionRule | null;
   /** Names of its parameters, in any of its declarations. */
   params: Set<string>;
   /** Names of its template parameters. */
@@ -59,16 +70,29 @@ export const textOf = (tokens: readonly Token[]): string => tokens.map(({ text }
 export const squeeze = (code: string): string => code.replace(/\s+/g, " ").trim().replace(/(?<!\w) | (?!\w)/g, "");
 
 /** In the order of the program. */
-export function mergeDeclarations(program: RawProgram, attached: Attachments): Map<string, Entity> {
+export function mergeDeclarations(program: RawProgram, attached: Attachments, sources: ReadonlyMap<string, SourceText>): Map<string, Entity> {
   const byId = new Map<string, RawDecl[]>();
   for (const decl of program.decls) push(byId, decl.id, decl);
   const entities = new Map<string, Entity>();
-  for (const [id, decls] of byId) entities.set(id, merge(id, decls, attached));
-  for (const entity of entities.values()) entities.get(entity.main.parent ?? "")?.children.push(entity);
+  for (const [id, decls] of byId) entities.set(id, merge(id, decls, byId, attached, sources));
+  for (const entity of entities.values()) {
+    entity.scope = entities.get(entity.main.parent ?? "") ?? null;
+    entity.scope?.children.push(entity);
+  }
   return entities;
 }
 
-function merge(id: string, written: readonly RawDecl[], attached: Attachments): Entity {
+/** The names of the template parameters of the classes that a declaration stands in. */
+function outerNames(decl: RawDecl, byId: ReadonlyMap<string, RawDecl[]>): Set<string> {
+  const names = new Set<string>();
+  const isAround = ({ range: { file, start, end } }: RawDecl): boolean => file === decl.range.file && start <= decl.range.start && decl.range.end <= end;
+  for (let scope = byId.get(decl.parent ?? "")?.find(isAround); scope; scope = byId.get(scope.parent ?? "")?.find(isAround)) {
+    for (const { name } of scope.templateParams) if (name !== null) names.add(name);
+  }
+  return names;
+}
+
+function merge(id: string, written: readonly RawDecl[], byId: ReadonlyMap<string, RawDecl[]>, attached: Attachments, sources: ReadonlyMap<string, SourceText>): Entity {
   const membershipOf = (decl: RawDecl): Membership => attached.memberships.get(decl) as Membership;
   const partsOf = (decl: RawDecl): Part[] => attached.decls.get(decl) ?? [];
   const rank = (decl: RawDecl): number => (decl.isFriend ? 2 : membershipOf(decl).isHome ? 0 : 1);
@@ -77,11 +101,12 @@ function merge(id: string, written: readonly RawDecl[], attached: Attachments): 
   const documented = decls.find((decl) => partsOf(decl).some(hasDocs));
   const definition = written.find(({ isDefinition }) => isDefinition);
   const shown = isTag(first.kind) ? definition : decls.find((decl) => rank(decl) === rank(first) && partsOf(decl).some(hasDocs));
-  const main = withDefaults(shown ?? first, decls);
+  const own = shown ?? first;
+  const main = withDefaults(own, decls, outerNames(own, byId), sources);
 
   const named = first.kind === "namespace" ? (attached.namespaces.get(first.qualifiedName) ?? []) : [];
   const parts = [...decls.flatMap((decl) => partsOf(decl).map((part) => ({ ...part, names: namesIn([decl], main) }))), ...named];
-  const own = parts.flatMap(({ entry }) => entry.groups.map(({ id: group, ...position }) => ({ id: group, position, file: entry.range.file })));
+  const ownGroups = parts.flatMap(({ entry }) => entry.groups.map(({ id: group, ...position }) => ({ id: group, position, file: entry.range.file })));
   const isDocumented = parts.some(hasDocs);
   // One comment is enough to hide something, whatever others say. But a namespace is not hidden by a comment about
   // the part of it that is in one header.
@@ -92,9 +117,13 @@ function merge(id: string, written: readonly RawDecl[], attached: Attachments): 
     location: (documented ?? definition ?? main).range,
     // A definition with `inline` may be in a header of its own, which the one with the declaration includes.
     included: (isTag(first.kind) ? definition : decls.find((decl) => rank(decl) === rank(first) && !decl.isDefinition)) ?? first,
-    groups: own.length > 0 ? own : decls.flatMap((decl) => membershipOf(decl).groups),
+    groups: ownGroups.length > 0 ? ownGroups : decls.flatMap((decl) => membershipOf(decl).groups),
+    friendOf: [...new Set(decls.flatMap((decl) => membershipOf(decl).friendOf ?? []))],
     section: decls.map((decl) => membershipOf(decl).section).find((section) => section !== null) ?? null,
     children: [],
+    scope: null,
+    isLeftOut: false,
+    rule: null,
     params: new Set(decls.flatMap(({ params }) => params.flatMap(({ name }) => name ?? []))),
     tparams: new Set(decls.flatMap(({ templateParams }) => templateParams.flatMap(({ name }) => name ?? []))),
     names: namesIn([main, ...decls], main),
@@ -121,26 +150,6 @@ function namesIn(decls: readonly RawDecl[], main: RawDecl): Names {
   };
 }
 
-/** A default value or a name may be written in only one of the declarations. */
-function withDefaults(main: RawDecl, decls: readonly RawDecl[]): RawDecl {
-  const params = main.params.map((param, i) => ({
-    ...param, name: param.name ?? find(decls, (decl) => decl.params[i]?.name), default: param.default ?? find(decls, (decl) => decl.params[i]?.default),
-  }));
-  const templateParams = main.templateParams.map((param, i) => ({
-    ...param, name: param.name ?? find(decls, (decl) => decl.templateParams[i]?.name),
-    default: param.default ?? find(decls, (decl) => decl.templateParams[i]?.default),
-  }));
-  return { ...main, params, templateParams };
-}
-
-function find<T>(decls: readonly RawDecl[], get: (decl: RawDecl) => T | null | undefined): T | null {
-  for (const decl of decls) {
-    const value = get(decl);
-    if (value !== null && value !== undefined) return value;
-  }
-  return null;
-}
-
 // -------------------------------------------------------------- visibility
 
 type VisibilityOptions = Pick<ResolvedOptions, "namespaces" | "include">;
@@ -160,7 +169,7 @@ export function suppress(entities: ReadonlyMap<string, Entity>, { namespaces, in
     if (parent !== undefined && parent !== "outside-namespaces") return "hidden-parent";
     if (main.kind === "namespace") {
       if (main.isAnonymous) return "anonymous";
-      if (include.internalNamespaces.includes(main.name)) return "internal-namespace";
+      if (include.internalNamespaces.includes(main.name) || include.internalNamespaces.includes(main.qualifiedName)) return "internal-namespace";
     }
     if (isInternal) return "internal-command";
     if (main.access === "private" && !include.private) return "private";
@@ -200,6 +209,7 @@ export function suppress(entities: ReadonlyMap<string, Entity>, { namespaces, in
     top.forEach(keep);
     top.forEach(hideRest);
   }
+  for (const entity of entities.values()) entity.rule = rules.get(entity.id) ?? null;
   return rules;
 }
 
@@ -226,10 +236,11 @@ function hideVersions(entities: ReadonlyMap<string, Entity>, rules: Map<string, 
 }
 
 export function listSuppressed(entities: ReadonlyMap<string, Entity>, rules: ReadonlyMap<string, SuppressionRule>): Suppressed[] {
-  return [...entities.values()].flatMap(({ id, main }) => {
+  return [...entities.values()].flatMap(({ id, main, decls: [first] }) => {
     const rule = rules.get(id);
     if (!rule) return [];
-    const own = main.isAnonymous ? `${main.qualifiedName === "" ? "" : "::"}(${main.kind})` : (main.specializationArgs ?? "");
-    return [{ id, qualifiedName: main.qualifiedName + own, kind: main.kind, rule }];
+    const { qualifiedName } = first as RawDecl;
+    const own = main.isAnonymous ? `${qualifiedName === "" ? "" : "::"}(${main.kind})` : (main.specializationArgs ?? "");
+    return [{ id, qualifiedName: qualifiedName + own, kind: main.kind, rule, ...(isInline(main) ? { isInline: true as const } : {}) }];
   });
 }

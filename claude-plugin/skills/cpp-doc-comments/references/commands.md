@@ -56,7 +56,8 @@ blank line belongs to the description of the symbol. So write longer explanation
 int round_down(int value, int step);
 ```
 
-**Trap:** the comment at the top of a header goes to the next declaration, often the namespace, unless it contains `@file`.
+**Trap:** the comment at the top of a header is about the file only when it contains `@file`, or when an `#include` or another documentation comment comes before the first declaration. Otherwise it goes to
+that declaration, often the namespace. `@file` is always clear.
 
 **Trap:** `<T>` in text is HTML to Markdown. Put types in backticks: `` `std::vector<T>` ``.
 
