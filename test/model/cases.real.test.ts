@@ -203,7 +203,7 @@ void go();
   });
 
   it("are hidden by @internal, and keep a class that has nothing else with documentation", () => {
-    const model = modelOf(`namespace f {
+    const source = `namespace f {
 struct A { int x; int y; };
 struct B : A {
   /// @internal
@@ -214,7 +214,9 @@ struct B : A {
   using A::y;
 };
 struct C : A { /** @internal Not this. */ using A::x; };
-}`, { include: { undocumented: false } });
+}`;
+    expect(lines(modelOf(source), /^(using|:)/)).toEqual(["using y -> f::A::y", ": Shown."]);
+    const model = modelOf(source, { include: { undocumented: false } });
     expect(lines(model, /^(page class|using|:)/)).toEqual(['page class f/B "f::B"', "using y -> ?", ": Shown."]);
     expect(problems(model)).toEqual([]);
   });
