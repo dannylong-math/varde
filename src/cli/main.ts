@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { largeBanner, smallBanner } from "./banner.ts";
 import type { LintOptions } from "./lint.ts";
 import { checkNode, formatChecks } from "./node-version.ts";
 
@@ -18,6 +19,12 @@ Options:
   --version        Show the version
 `;
 
+function readVersion(): string {
+  // The same relative path from `src/cli` and `dist/cli`.
+  const manifest = readFileSync(new URL("../../package.json", import.meta.url), "utf8");
+  return (JSON.parse(manifest) as { version: string }).version;
+}
+
 /** Runs a command and returns the exit code: 0 for success, 1 for problems found, 2 for wrong use. */
 async function main(argv: string[]): Promise<number> {
   let parsed;
@@ -33,23 +40,25 @@ async function main(argv: string[]): Promise<number> {
   }
   const { values, positionals } = parsed;
   if (values.help) {
-    console.log(HELP);
+    console.log(largeBanner(process.stdout, readVersion()) + HELP);
     return 0;
   }
   if (values.version) {
-    // The same relative path from `src/cli` and `dist/cli`.
-    const manifest = readFileSync(new URL("../../package.json", import.meta.url), "utf8");
-    console.log((JSON.parse(manifest) as { version: string }).version);
+    console.log(readVersion());
     return 0;
   }
   const [command, ...files] = positionals;
   if ((command !== "doctor" && command !== "dump" && command !== "lint") || (files.length > 0 && command !== "lint")) {
-    console.error(command === undefined ? HELP : `Unknown command: ${positionals.join(" ")}\n\n${HELP}`);
+    console.error(command === undefined ? largeBanner(process.stderr, readVersion()) + HELP : `Unknown command: ${positionals.join(" ")}\n\n${HELP}`);
     return 2;
   }
   if (values.json && command !== "lint") {
     console.error(`--json is only for lint\n\n${HELP}`);
     return 2;
+  }
+  // The results of the others are for programs.
+  if (command === "doctor" || (command === "lint" && !values.json)) {
+    process.stdout.write(smallBanner(process.stdout, readVersion(), command));
   }
   const node = checkNode(process.versions.node);
   if (node.status === "failed") {
