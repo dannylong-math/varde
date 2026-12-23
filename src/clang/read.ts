@@ -26,6 +26,8 @@ interface Reading extends Omit<UnitResult, "repeated"> {
   diagnostics: RawDiagnostic[];
 }
 
+type Together = Reading & Pick<UnitResult, "repeated">;
+
 /**
  * Reads all configured headers and comment files. Problems in the C++ don't throw but are in `diagnostics`.
  *
@@ -90,10 +92,14 @@ export function readProgram(
 
 function readHeaders(headers: readonly Header[], args: readonly string[], root: string, clang: Clang): Reading {
   const together = readTogether(headers, headers, args, root, clang);
-  const isInRepeated = ({ severity, file }: RawDiagnostic): boolean => severity !== "warning" && file !== null && together.repeated.has(file);
-  if (!together.diagnostics.some(isInRepeated)) return together;
+  if (!hasErrorsOfRepeating(together)) return together;
   // A header without an include guard was read twice, which causes errors in it that say nothing about the code.
-  // So read each header by itself. That takes long, and does not help against errors elsewhere.
+  // Usually it is enough to leave it to the header that includes it.
+  const others = headers.filter(({ source }) => !together.repeated.has(source.path));
+  const once = others.length === 0 ? together : readTogether(others, headers, args, root, clang);
+  // Nothing may include it: code with mistakes can also say something twice.
+  if (!hasErrorsOfRepeating(once) && headers.every(({ source }) => once.skipped.has(source.path))) return once;
+  // Else read each header by itself. That takes long, and does not help against errors elsewhere.
   const apart = headers.map((header) => ({ header, ...readTogether([header], headers, args, root, clang) }));
   const own = <T>(list: (result: Reading) => T[], file: (item: T) => string): T[] =>
     apart.flatMap((result) => list(result).filter((item) => file(item) === result.header.source.path));
@@ -108,6 +114,10 @@ function readHeaders(headers: readonly Header[], args: readonly string[], root: 
   return countErrors(reading) < countErrors(together) ? reading : together;
 }
 
+/** Whether there are errors in a header that was read more than once. */
+const hasErrorsOfRepeating = ({ diagnostics, repeated }: Pick<Together, "diagnostics" | "repeated">): boolean =>
+  diagnostics.some(({ severity, file }) => severity !== "warning" && file !== null && repeated.has(file));
+
 /** Reads one translation unit that includes `included`. */
 function readTogether(
   included: readonly Header[],
@@ -115,7 +125,7 @@ function readTogether(
   args: readonly string[],
   root: string,
   { library }: Clang,
-): Reading & Pick<UnitResult, "repeated"> {
+): Together {
   const main = join(root, "varde-main.cpp");
   const unsaved: Record<string, string> = {
     [main]: included.map(({ path }) => `#include ${JSON.stringify(path)}\n`).join(""),

@@ -443,6 +443,51 @@ describe("problems in the C++", () => {
     expect(parse).toHaveBeenCalledTimes(1);
   });
 
+  it("does not take two declarations from one macro for a header that was read twice", () => {
+    const clang = openClang({});
+    const parse = vi.spyOn(clang.library, "parse");
+    const root = project({
+      "a.hpp": "#pragma once\n#define TRAIT(n) struct is_##n { using type = int; }; struct has_##n { using type = int; };\nTRAIT(a)\nUnknown x;\n",
+      "b.hpp": '#include "a.hpp"\nint b;\n',
+    });
+    const { decls, diagnostics } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), root, clang);
+    expect(diagnostics.map(({ message }) => message)).toEqual(["unknown type name 'Unknown'"]);
+    expect(decls.map(({ qualifiedName }) => qualifiedName)).toEqual(expect.arrayContaining(["is_a::type", "has_a::type", "b"]));
+    expect(parse).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds the variable templates that a macro declares, but not each use of them", () => {
+    const { decls, unhandled } = readText(`#define TRAIT(n) template <class T> constexpr int n##_a = 1; template <class T> constexpr int n##_b = 2; template <class T> constexpr int n##_b<T*> = 3;
+TRAIT(x)
+static_assert(x_a<int> == 1 && x_b<int> == 2 && x_b<int*> == 3);
+`);
+    expect(unhandled).toEqual([]);
+    expect(decls.filter(({ kind }) => kind !== "macro").map(({ kind, name }) => [kind, name])).toEqual([
+      ["variable", "x_a"], ["variable", "x_b"], ["variable", "x_b"],
+    ]);
+  });
+
+  it("leaves a header without an include guard to the one that includes it", () => {
+    const clang = openClang({});
+    const parse = vi.spyOn(clang.library, "parse");
+    const files = { "a.hpp": "struct A {};\n", "b.hpp": '#include "a.hpp"\nA b;\n', "c.hpp": "Unknown c;\n", "d.hpp": "int d;\n", "e.hpp": "int e;\n" };
+    const { decls, diagnostics } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project(files), clang);
+    // The error in `c.hpp` has nothing to do with it.
+    expect(diagnostics.map(({ file, message }) => [file, message])).toEqual([["c.hpp", "unknown type name 'Unknown'"]]);
+    expect(decls.map(({ qualifiedName }) => qualifiedName)).toEqual(["A", "b", "c", "d", "e"]);
+    expect(parse).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads each header by itself when two others include one without an include guard", () => {
+    const clang = openClang({});
+    const parse = vi.spyOn(clang.library, "parse");
+    const files = { "a.hpp": "struct A {};\n", "b.hpp": '#include "a.hpp"\nA b;\n', "c.hpp": '#include "a.hpp"\nA c;\n' };
+    const { decls, diagnostics } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project(files), clang);
+    expect(diagnostics).toEqual([]);
+    expect(decls.map(({ qualifiedName }) => qualifiedName)).toEqual(["A", "b", "c"]);
+    expect(parse).toHaveBeenCalledTimes(5);
+  });
+
   it("finishes with a header in which a class hides a namespace", () => {
     let program: ReturnType<typeof readText> | undefined;
     const time = processorTime(() => {

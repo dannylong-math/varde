@@ -1,7 +1,7 @@
 /** Turns one parsed translation unit into declarations. */
 import { createHash } from "node:crypto";
 import type { Param, RawDecl, SourceRange, SymbolKind, TemplateParam, Token, UnhandledKind } from "../core/raw.ts";
-import type { Cursor, Libclang, TranslationUnit, Type } from "./ffi.ts";
+import type { ClangToken, Cursor, Libclang, TranslationUnit, Type } from "./ffi.ts";
 import { HANDLED, IGNORED, IGNORED_STATEMENTS, TEMPLATES, TRANSPARENT } from "./kinds.ts";
 import { lex } from "./lexer.ts";
 import type { Span } from "./lexer.ts";
@@ -104,6 +104,8 @@ class UnitReader {
   /** How often each USR was used for a macro, and the ids by place. */
   readonly #macroCounts = new Map<string, number>();
   readonly #macroIds = new Map<string, string>();
+  /** By the place of the definition. Those of big libraries are asked for thousands of times. */
+  readonly #macroTokens = new Map<string, readonly ClangToken[]>();
   readonly #repeated = new Set<string>();
 
   constructor(unit: TranslationUnit, request: UnitRequest) {
@@ -206,20 +208,29 @@ class UnitReader {
     return result;
   }
 
+  /** The text of a macro's definition, from its name on. Null if it is not in a file. */
+  #definitionTokens(definition: Cursor): readonly ClangToken[] | null {
+    const { start, end } = this.#unit.extent(definition);
+    if (start.file === null) return null;
+    const place = `${start.file}:${start.offset}`;
+    const tokens = this.#macroTokens.get(place) ?? this.#unit.tokens({ file: start.file, start: start.offset, end: end.offset });
+    this.#macroTokens.set(place, tokens);
+    return tokens;
+  }
+
   /** Whether a macro has parameters. Clang itself says no for one that `#undef` removes later. */
   #isFunctionLike(definition: Cursor): boolean {
-    const unit = this.#unit;
-    const { start, end } = unit.extent(definition);
-    if (start.file === null) return unit.is(definition, "functionLikeMacro");
-    const [name, next] = unit.tokens({ file: start.file, start: start.offset, end: end.offset });
+    const tokens = this.#definitionTokens(definition);
+    if (tokens === null) return this.#unit.is(definition, "functionLikeMacro");
+    const [name, next] = tokens;
     return next?.text === "(" && next.extent.start.offset === name?.extent.end.offset;
   }
 
   /** The tokens in the definition of a macro. */
   #replacement(definition: Cursor): string[] {
     const unit = this.#unit;
-    const { start, end } = unit.extent(definition);
-    if (start.file === null) {
+    const tokens = this.#definitionTokens(definition);
+    if (tokens === null) {
       // From the command line, as `-DNAME=text` or `-D NAME=text`, or built in.
       // The name can have parameters: `NAME(x)=text`.
       const name = unit.spelling(definition);
@@ -229,7 +240,7 @@ class UnitReader {
       });
       return (texts.at(-1) ?? "1").split(/(\W)/).filter((text) => text.trim() !== "");
     }
-    const texts = unit.tokens({ file: start.file, start: start.offset, end: end.offset }).map(({ text }) => text);
+    const texts = tokens.map(({ text }) => text);
     return texts.slice(this.#isFunctionLike(definition) ? texts.indexOf(")") + 1 : 1);
   }
 
@@ -259,12 +270,13 @@ class UnitReader {
     if (kind === "UnexposedDecl" && index === expansion) {
       // Using a variable template makes libclang list each version of it as well, at the same place.
       const usr = unit.usr(cursor);
-      if (this.#hidden.get(place) !== undefined && this.#hidden.get(place) !== usr) return;
+      if (this.#hidden.get(place) !== undefined && this.#hidden.get(place) !== usr && !(facts.macros.has(index) && this.#isVariableTemplate(cursor))) return;
       this.#hidden.set(place, usr);
     }
     // Without the USR, because Clang takes the name away from something that it has seen before and can't have twice.
     const spot = `${place} ${kind}`;
-    if (index === expansion && kind !== "UnexposedDecl" && this.#spots.has(spot)) this.#repeated.add(facts.source.path);
+    // One use of a macro can declare the same name in two classes, at the same place.
+    if (index === expansion && !facts.macros.has(index) && kind !== "UnexposedDecl" && this.#spots.has(spot)) this.#repeated.add(facts.source.path);
     this.#spots.add(spot);
     // With it, because a header can be included in two namespaces.
     const key = `${spot} ${unit.usr(cursor)}`;
@@ -273,6 +285,12 @@ class UnitReader {
     if (isContainer || ["class", "struct", "union", "enum"].includes(this.#symbolKind(cursor, kind) ?? "")) {
       this.#visitChildren(cursor, false);
     }
+  }
+
+  /** For an `UnexposedDecl` out of a macro, where there is no `template` to see. Other kinds have a type or no name. */
+  #isVariableTemplate(cursor: Cursor): boolean {
+    const unit = this.#unit;
+    return unit.spelling(cursor) !== "" && (unit.type(cursor) === null || unit.usr(cursor).includes("@VP>"));
   }
 
   #addUnhandled(kind: string, { facts: { source }, index }: Pick<Entry, "facts" | "index">): void {
@@ -340,7 +358,7 @@ class UnitReader {
     if (symbol === null) {
       if (IGNORED_STATEMENTS.has(tokens.text(first))) return null;
       if (GUIDE.test(spelling)) symbol = "deduction-guide";
-      else if (kind === "UnexposedDecl" && tokens.text(template) === "template") symbol = "variable";
+      else if (kind === "UnexposedDecl" && (tokens.text(template) === "template" || (isGenerated(entry) && this.#isVariableTemplate(cursor)))) symbol = "variable";
       else {
         this.#addUnhandled(kind, entry);
         return null;

@@ -49,6 +49,20 @@ export const FAULTS = [
     from: "diagnostics: [...problems, ...diagnostics],",
     to: "diagnostics: problems,",
   },
+  {
+    name: "read each header by itself because of a macro that declares two things",
+    noticedBy: "does not take two declarations from one macro for a header that was read twice",
+    file: "src/clang/unit.ts",
+    from: "index === expansion && !facts.macros.has(index) && kind",
+    to: "index === expansion && kind",
+  },
+  {
+    name: "lose the second variable template of a macro",
+    noticedBy: "finds the variable templates that a macro declares",
+    file: "src/clang/unit.ts",
+    from: " && !(facts.macros.has(index) && this.#isVariableTemplate(cursor))",
+    to: "",
+  },
   // ------------------------------------------------------------ comments
   {
     name: "drop a formula",

@@ -60,7 +60,8 @@ export class Probes {
     };
     // Tokens such as `>` `>` may end up apart, which means the same.
     if (shape.templateParams.length > 0) copy(list([shape.range[0], shape.bodyStart]));
-    insertion.text += `void ${PROBE}${this.#count++}`;
+    // `auto`, because Clang reads the body of such a function even when it skips others.
+    insertion.text += `auto ${PROBE}${this.#count++}`;
     if (kind === "parameter") {
       insertion.text += "(";
       copy(list(range));
@@ -89,7 +90,7 @@ export class Probes {
     if (this.#insertions.size === 0) return false;
     const changed = new Map([...this.#insertions].map(([facts, insertions]) => [facts, applyInsertions(facts, insertions)]));
     const texts = Object.fromEntries([...changed].map(([facts, { source }]) => [facts.clangPath, source.text]));
-    library.parse({ file: main, args, unsaved: { ...unsaved, ...texts }, preprocessing: false }, (unit) => {
+    library.parse({ file: main, args, unsaved: { ...unsaved, ...texts }, preprocessing: false, skipFunctionBodies: true }, (unit) => {
       const locateOriginal = (location: Location): ReturnType<Locate> => {
         const found = locate(location);
         const copy = found && changed.get(found.facts);
