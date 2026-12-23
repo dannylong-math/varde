@@ -83,9 +83,13 @@ export function fillSnippets(model: Model, read: (file: string) => string | { ou
   const each = <T extends { docs: Documentation | null }>(items: Record<string, T>): Record<string, T> =>
     Object.fromEntries(Object.entries(items).map(([key, item]) => [key, { ...item, docs: fill(item.docs) }]));
   const symbols = Object.fromEntries(Object.entries(each(model.symbols)).map(([id, symbol]) =>
-    [id, { ...symbol, requirements: symbol.requirements.map((item) => ({ ...item, docs: fill(item.docs) })) }]));
+    [id, {
+      ...symbol, requirements: symbol.requirements.map((item) => ({ ...item, docs: fill(item.docs) })),
+      ...(symbol.usings ? { usings: symbol.usings.map((item) => ({ ...item, docs: fill(item.docs) })) } : {}),
+    }]));
   const filled = {
     ...model, symbols, files: each(model.files), groups: each(model.groups), namedSections: each(model.namedSections), pages: each(model.pages),
+    ...(model.mainPage ? { mainPage: { ...model.mainPage, docs: fill(model.mainPage.docs) } } : {}),
   };
   return { ...filled, problems: sortProblems([...model.problems, ...problems.values()], Object.keys(model.files)) };
 }

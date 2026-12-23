@@ -100,7 +100,7 @@ export function checkOutput({ model, base, urls, html, files, fragments, hasSear
   const index = normal(urls.page(""));
   const own = new Map<string, { scan: Scan; docs: Documentation[] }>();
   const expected = [
-    { address: index, comments: documentedFiles(model).map((file) => file.docs), key: null },
+    { address: index, comments: [...docs.get("") ?? [], ...documentedFiles(model).map((file) => file.docs)], key: null },
     ...Object.values(model.pages).map(({ key, path }) => ({ address: normal(urls.page(path)), comments: docs.get(key) ?? [], key })),
   ];
   for (const { address, comments, key } of expected) {
@@ -154,7 +154,7 @@ function hasFormulaStyles(html: string, address: string, sheets: ReadonlyMap<str
 function checkBlocks(model: Model, docs: ReadonlyMap<string, Documentation[]>, own: Pages["own"], urls: Urls): Problem[] {
   const pages = Object.values(model.pages);
   // Not from the pages: those would not know what they lack.
-  const used = new Set(Object.values(model.symbols).map(({ section }) => section));
+  const used = new Set(Object.values(model.symbols).flatMap(({ section, usings = [] }) => [section, ...usings.map((using) => using.section)]));
   return Object.values(model.namedSections).filter(({ id }) => used.has(id)).flatMap((block) => {
     // A family has its title at the top.
     if (block.docs === null || pages.some(({ namedSection }) => namedSection === block.id)) return [];
@@ -202,6 +202,8 @@ function checkSymbols(address: string, scan: Scan, model: Model, key: string, id
     const lost = [anchor, section].filter((id) => id !== null && !anchors.has(id));
     return [
       ...(isLost ? [mistake(`${address} does not show the declaration of ${symbol.qualifiedName}`, symbol.location)] : []),
+      ...(symbol.usings ?? []).filter((using) => !text.includes(compact(using.signature.map((token) => token.text).join(""))))
+        .map((using) => mistake(`${address} does not show the using declaration of ${using.name}`, using.location)),
       ...lost.map((id) => mistake(`${address} has no place #${id ?? ""} for ${symbol.qualifiedName}`, symbol.location)),
     ];
   });
@@ -325,7 +327,7 @@ function checkLinks({ byAddress, known, scans, own, index, start, urls, guides, 
 function checkHidden(model: Model, own: Pages["own"], fragments: Fragment[] | null, start: string, urls: Urls): Problem[] {
   const visible = Object.values(model.symbols);
   const names = new Set([
-    ...identifiersOf(`${INDEX_TITLE} Overview`),
+    ...identifiersOf(`${INDEX_TITLE} ${model.mainPage?.title ?? ""} Overview`),
     ...visible.flatMap(({ qualifiedName, specializationArgs }) => identifiersOf(`${qualifiedName} ${specializationArgs ?? ""}`)),
     ...Object.values(model.pages).flatMap(({ title, path }) => identifiersOf(`${title} ${path}`)),
     ...Object.values(model.namedSections).flatMap(({ title }) => identifiersOf(title)),
@@ -335,8 +337,8 @@ function checkHidden(model: Model, own: Pages["own"], fragments: Fragment[] | nu
   // Someone may mention a hidden name in a comment, and a declaration may contain one.
   const mentioned = new Set(names);
   const mention = (text: string): void => identifiersOf(text).forEach((name) => mentioned.add(name));
-  for (const { signature, requirements } of visible) {
-    for (const { text } of [...signature, ...requirements.flatMap(({ tokens }) => tokens)]) mention(text);
+  for (const { signature, requirements, usings = [] } of visible) {
+    for (const { text } of [...signature, ...usings.flatMap((using) => using.signature), ...requirements.flatMap(({ tokens }) => tokens)]) mention(text);
   }
   for (const { docs } of [...own.values()]) for (const one of docs) mention(said(one).text);
   const hidden = new Map<string, string>();
@@ -359,15 +361,13 @@ function checkHidden(model: Model, own: Pages["own"], fragments: Fragment[] | nu
   const api = index.replace(/(\/|\.html)$/, "");
   const isPart = (id: string): boolean => id.startsWith(partId(""));
   // Anchors have other words than names: `operator-index`, and hashes. Those of visible symbols are known.
-  const anchors = new Set([
-    ...visible.flatMap(({ id }) => [model.placements[id]?.anchor, model.placements[id]?.section]),
-    ...[...own.values()].flatMap(({ docs }) => docs.flatMap((one) => said(one).anchors)),
-  ]);
+  const written = new Set([...own.values()].flatMap(({ docs }) => docs.flatMap((one) => said(one).anchors)));
+  const anchors = new Set([...visible.flatMap(({ id }) => [model.placements[id]?.anchor, model.placements[id]?.section]), ...written]);
   const isKnown = (id: string): boolean => isPart(id) || anchors.has(id) || id === "_top";
   for (const [address, { scan }] of own) {
-    // The contents list, but not links to parts of a page. In the sidebar, labels can be those of the site: words.
+    // The contents list, but not links to parts of a page and to headings in comments, which are words. In the sidebar, labels can be those of the site: words.
     const around = scan.links.filter(({ isOwn }) => !isOwn);
-    const contents = around.filter(({ url }) => url.startsWith("#") && !isPart(url.slice(1)) && url !== "#_top").map(({ text }) => text);
+    const contents = around.filter(({ url }) => url.startsWith("#") && !isPart(url.slice(1)) && !written.has(normal(url.slice(1))) && url !== "#_top").map(({ text }) => text);
     const menu = around.filter(({ url }) => url.startsWith(`${api}/`) && url !== index).map(({ text }) => isCode(text));
     const paths = scan.links.filter(({ url }) => url.startsWith(`${api}/`)).flatMap(({ url }) => {
       const [path = "", id = ""] = url.slice(api.length).split("#").map(normal);

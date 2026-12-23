@@ -148,6 +148,22 @@ export class Lookup {
     return symbols([...others]);
   }
 
+  /**
+   * The members with this name that a base class such as `Box<T>` has, those that it inherits included. Only Clang could
+   * tell which specialisation that is, so there are none if it makes a difference.
+   */
+  membersOf(scope: Entity, name: string): Entity[] {
+    const found = this.versionsOf(scope, true).map((one) => this.#members(one, squeeze(name))).filter((members) => members.length > 0);
+    const [first = [], ...others] = found;
+    return others.every((members) => members.length === first.length && members.every((one) => first.includes(one))) ? first : [];
+  }
+
+  /** The class, or nothing when it is a template with specialisations. With `all`, these too. */
+  versionsOf(scope: Entity, all = false): Entity[] {
+    const versions = this.#siblings(scope).filter(({ main }) => isClass(main.kind));
+    return all || versions.length === 1 ? versions : [];
+  }
+
   /** Null when this scope doesn't know the first part. */
   #inScope(scope: Entity | null, { parts, params, qualifiers }: Query): Entity[] | null {
     let current = [scope];
@@ -159,6 +175,8 @@ export class Lookup {
       if (!isLast || (i === 0 && !params)) {
         found = found.map((one) => (one.main.kind === "constructor" ? (this.#entities.get(one.main.parent as string) as Entity) : one));
       }
+      // `Box<T>` in a specialisation of `Box` is not the class around it, as `Box` is.
+      if (part.args !== "") found = found.flatMap((one) => (one.main.specializationArgs === null || !isClass(one.main.kind) ? [one] : this.#siblings(one)));
       found = pick([...new Set(found)], part.args);
       if (i === 0 && found.length === 0) return null;
       result = found;
@@ -177,6 +195,11 @@ export class Lookup {
       const base = this.#entities.get(target ?? "");
       return base && !seen.has(base) ? this.#members(base, name, seen) : [];
     });
+  }
+
+  /** A template and all its specialisations, by one of these. */
+  #siblings({ main: { name, parent } }: Entity): readonly Entity[] {
+    return this.#namesIn(this.#entities.get(parent ?? "") ?? null).get(name) as Entity[];
   }
 
   #namesIn(scope: Entity | null): ReadonlyMap<string, Entity[]> {

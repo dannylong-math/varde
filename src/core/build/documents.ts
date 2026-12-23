@@ -35,6 +35,8 @@ interface Subject {
 export interface Label {
   place: NonNullable<SymbolRef["place"]>;
   title: string | null;
+  /** Pages, sections and anchors win from groups with the same id, as in Doxygen. */
+  isGroup?: true;
 }
 
 export interface DocumentContext {
@@ -45,8 +47,14 @@ export interface DocumentContext {
   sources: ReadonlyMap<string, SourceText>;
   /** The documented namespaces, for names in comments that are in none. */
   namespaces: readonly Entity[];
-  /** What `@ref` can lead to besides symbols: groups, and anchors in other comments. */
+  /** What `@ref` can lead to besides symbols: pages from comments, groups, and sections and anchors in other comments. */
   labels: ReadonlyMap<string, Label[]>;
+  /** Addresses on other sites, by patterns for ids. For what is not in the project. */
+  externalRefs: Readonly<Record<string, string>>;
+  /** Places that are left out, because another one on the same page has their id. */
+  repeated: ReadonlyMap<Inline, unknown>;
+  /** The names of all sections and anchors, hidden ones included. Only needed for `externalRefs`. */
+  anchors: ReadonlySet<string>;
 }
 
 const CODE_NAME = /(?<![\p{L}\p{N}_:./~\\@-])(?:(?:::)?(?:[\p{L}_][\p{L}\p{N}_]*::)+~?[\p{L}_][\p{L}\p{N}_]*(?:\(\))?|[\p{L}_][\p{L}\p{N}_]*\(\))(?![\p{L}\p{N}_:(<])/gu;
@@ -86,9 +94,9 @@ export class Documents {
     for (const { entry } of parts) this.used.add(entry);
   }
 
-  /** The documentation of a requirement in a concept. */
-  ofRequirement(concept: Entity, parts: readonly Part[]): Documentation | null {
-    return this.#join(parts, () => ({ entity: concept, place: this.#placeOf(concept) }));
+  /** The documentation of something in a symbol: a requirement in a concept, or a using declaration in a class. */
+  ofPart(symbol: Entity, parts: readonly Part[]): Documentation | null {
+    return this.#join(parts, () => ({ entity: symbol, place: this.#placeOf(symbol) }));
   }
 
   /** The documentation of a group, file or `@name` block. Its names are looked up from where the comment is. */
@@ -237,17 +245,19 @@ export class Documents {
         case "code":
           return [{ ...node, ref: node.ref && !inLink ? guess(node.ref.query) : null }];
         case "symbol":
-          return [this.#explicit(node.ref.query, node.children, range, subject)];
+          return [this.#explicit(node.ref, node.children, range, subject)];
         case "image":
           this.#checkAddress(node.url, range, subject);
           return [node];
         case "link": {
           // The parser has done those without a title.
           const query = refIn(node.url);
-          if (query !== undefined) return [this.#explicit(query, node.children, range, subject)];
+          if (query !== undefined) return [this.#explicit({ query }, node.children, range, subject)];
           this.#checkAddress(node.url, range, subject);
           return [node];
         }
+        case "anchor":
+          return this.#context.repeated.has(node) ? [] : [node];
         case "text":
           return inLink ? [node] : linkText(node.text, guess);
         default:
@@ -265,34 +275,47 @@ export class Documents {
     this.#problem("unresolved-link", `The address "${url}" is not shown as a link: only http, https and mailto are allowed`, "Correct the address, or write only the text", range.file, position);
   }
 
-  /** For `@ref` and `@see`, which must lead somewhere. */
-  #explicit(query: string, children: Inline[], range: SourceRange, subject: Subject): Inline {
+  /**
+   * For `@ref` and `@see`, which must lead somewhere. As in Doxygen, `@ref` first means a page, a section or an anchor,
+   * then a group and then a symbol, and a name in `@see` first means a symbol.
+   */
+  #explicit({ query, isPlain }: Pick<SymbolRef, "query" | "isPlain">, children: Inline[], range: SourceRange, subject: Subject): Inline {
     const link = (ref: Omit<SymbolRef, "query">, content = children): Inline => ({ type: "symbol", ref: { query, ...ref }, children: content });
-    const { lookup, labels, sources } = this.#context;
+    const { lookup, labels, sources, externalRefs, anchors } = this.#context;
     const resolution = lookup.resolve(query, subject.place);
-    const named = labels.get(query) ?? [];
-    if (resolution.kind === "found" && named.length === 0) {
-      return link({ target: resolution.target.id, status: "resolved", place: resolution.place });
-    }
-    const [label] = named;
-    if (label && named.length === 1 && resolution.kind !== "found" && resolution.kind !== "ambiguous") {
+    const isSymbol = resolution.kind === "found" || resolution.kind === "ambiguous";
+    const all = labels.get(query) ?? [];
+    const own = all.filter(({ isGroup }) => !isGroup);
+    const [label, ...others] = isPlain && isSymbol ? [] : own.length > 0 ? own : all;
+    if (label && others.length === 0) {
       const [child] = children;
       const isOnlyId = label.title !== null && children.length === 1 && child?.type === "text" && child.text === query;
       return link({ target: null, status: "resolved", place: label.place }, isOnlyId ? [{ type: "text", text: label.title as string }] : children);
     }
-    const isAmbiguous = named.length > 0 || resolution.kind === "ambiguous";
+    if (!label && resolution.kind === "found") return link({ target: resolution.target.id, status: "resolved", place: resolution.place });
+    const url = !label && resolution.kind === "none" && !anchors.has(query) ? externalAddress(query, externalRefs) : null;
+    if (url !== null) return { type: "link", url, title: null, children };
     // The standard library is not linked: SPEC.md section 7.1.
     if (this.#isShown(subject.entity) && !/^(::)?std::/.test(query)) {
-      const position = (sources.get(range.file) as SourceText).find(range, query, /[@\\](?:ref|see|sa)\b/);
+      const position = (sources.get(range.file) as SourceText).find(range, query, /[@\\](?:ref|subpage|see|sa)\b/);
       const report = (message: string, suggestion: string): void => this.#problem("unresolved-link", message, suggestion, range.file, position);
-      if (resolution.kind === "found" || (isAmbiguous && resolution.kind !== "ambiguous")) report(`${query} means several things`, "Give the group or anchor a name of its own");
+      if (label || resolution.kind === "found") report(`${query} means several things`, "Give each section and anchor a name of its own");
       else {
         const suggestion = suggestName(query, resolution, this.#byName, (name) => lookup.resolve(name, subject.place), "put it in backticks if it needs no link");
         report(describeMiss(query, resolution), suggestion);
       }
     }
-    return link({ target: null, status: isAmbiguous ? "ambiguous" : "unresolved" });
+    return link({ target: null, status: label || isSymbol ? "ambiguous" : "unresolved" });
   }
+}
+
+/** Where another site has something with this id. Backreferences such as `\\1` stand for parts of it. */
+function externalAddress(query: string, refs: Readonly<Record<string, string>>): string | null {
+  for (const [pattern, url] of Object.entries(refs)) {
+    const match = new RegExp(`^(?:${pattern})$`, "u").exec(query);
+    if (match) return url.replace(/\\(\d)/g, (_, index: string) => encodeURIComponent(match[Number(index)] ?? ""));
+  }
+  return null;
 }
 
 /** Turns names with `::` or `()` in running text into links. Other words could be anything. */

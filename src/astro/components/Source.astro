@@ -1,11 +1,11 @@
 ---
 /** Link to the line in the source code. */
-import type { Symbol } from "../../core/model.ts";
+import type { SourceRange } from "../../core/raw.ts";
 import type { Site } from "../site.ts";
 
 interface Props {
   site: Site;
-  symbol: Symbol;
+  symbol: { name: string; location: SourceRange };
   /** Only "source", for places with little room. */
   short?: boolean;
 }

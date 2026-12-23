@@ -259,8 +259,29 @@ describe("notes and conditions", () => {
     expect(title("@par a \\f[ x \\f] `b`")).toEqual([t("a "), m("x"), t(" "), c("b", "b")]);
   });
 
+  it("reads headings with an id, which end what comes before them", () => {
+    const heading = (level: number, id: string, title: string, ...children: Inline[]): Block => ({ type: "heading", level, children: [{ type: "anchor", id, title }, ...children] });
+    const read = parse(lines(
+      "@param a Text", "@section one The *first* `f::a`", "One.", "@subsection two", "@paragraph three 3", "@subparagraph four 4", "@subsubparagraph five 5",
+      "@section", "@tableofcontents{HTML:2}",
+    ));
+    expect(read.entries).toMatchObject([{ docs: {
+      brief: [], params: [{ description: [p("Text")] }],
+      body: [
+        heading(1, "one", "The first f::a", t("The "), { type: "emphasis", children: [t("first")] }, t(" "), c("f::a", "f::a")), p("One."), heading(2, "two", "two", t("two")),
+        heading(4, "three", "3", t("3")), heading(5, "four", "4", t("4")), heading(6, "five", "5", t("5")), p({ type: "unknown-command", text: "@section" }),
+      ],
+    } }]);
+    expect(read.problems.map(({ message }) => message)).toEqual(["@section needs a name before its title"]);
+  });
+
+  it("keeps anchors in HTML, and does not take a C++ name for an address", () => {
+    expect(body("<dl>", "<dt>@anchor a @c b</dt>", "</dl>")).toEqual([{ type: "paragraph", children: [{ type: "anchor", id: "a" }] }, { type: "html", html: "<dl>\n<dt> @c b</dt>\n</dl>" }]);
+    expect(body("vector<std::string> and <https://example.org>")).toEqual([p("vector<std::string> and ", { type: "link", url: "https://example.org", title: null, children: [t("https://example.org")] })]);
+  });
+
   it("finds symbols in @see", () => {
-    const symbol = (name: string): Inline => ({ type: "symbol", ref: ref(name), children: [t(name)] });
+    const symbol = (name: string): Inline => ({ type: "symbol", ref: { ...ref(name), isPlain: true }, children: [t(name)] });
     const see = (source: string) => (body(`@see ${source}`)?.[0] as Extract<Block, { type: "note" }>).children;
     expect(see("calc, a::B, f(int, double).")).toEqual([p(symbol("calc"), ", ", symbol("a::B"), ", ", symbol("f(int, double)"), ".")]);
     expect(see("the guide, B<int>, [here](x.md)")).toEqual([
@@ -461,12 +482,8 @@ describe("structure", () => {
         joinedToGroup: true, range: { line: 4, column: 5, endLine: 7 },
       },
     ]);
-    expect(problems).toEqual([
-      {
-        rule: "family-first-member", severity: "warning", file: "a.hpp", line: 4, column: 5, message: expect.stringContaining("@{"),
-        suggestion: "Put a blank line after the line with @{",
-      },
-    ]);
+    // Only what follows the comment shows whether it is a mistake.
+    expect(problems).toEqual([]);
   });
 
   it("finds no such mistake when nothing or another block follows", () => {
@@ -678,11 +695,11 @@ describe("mistakes", () => {
   });
 
   it("says of Doxygen's other commands that they are not supported, and what to write instead", () => {
-    const { problems } = parse(lines("The \\cite one, \\relates two, @page three, @b four and @return five.", "", "@image html a.png"));
+    const { problems } = parse(lines("The \\cite one, \\relates two, @fn three, @b four and @return five.", "", "@image html a.png"));
     expect(problems.map(({ rule, message, suggestion }) => [rule, message, suggestion])).toEqual([
       ["unknown-command", "varde does not support \\cite", "Say it in another way, or put the command in backticks if it is only text"],
       ["unknown-command", "varde does not support \\relates", "Say it in another way, or put the command in backticks if it is only text"],
-      ["unknown-command", "varde does not support @page", "Say it in another way, or put the command in backticks if it is only text"],
+      ["unknown-command", "varde does not support @fn", "Say it in another way, or put the command in backticks if it is only text"],
       ["unknown-command", "varde does not support @b", "Write **word**, or put the command in backticks if it is only text"],
       ["unknown-command", "varde does not support @image", "Write ![what it shows](/address), or put the command in backticks if it is only text"],
     ]);

@@ -7,6 +7,7 @@ import { INDEX_TITLE } from "./outline.ts";
 
 type Props = LayoutProps;
 const { title, isName, headings, indexUrl } = Astro.props;
+const withoutEnd = (path: string) => decodeURI(path).replace(/(\/|\.html)$/, "");
 ---
 
 <!doctype html>
@@ -18,7 +19,7 @@ const { title, isName, headings, indexUrl } = Astro.props;
     <title>{title}</title>
   </head>
   <body>
-    {title !== INDEX_TITLE && <nav aria-label={INDEX_TITLE}><a href={indexUrl}>{INDEX_TITLE}</a></nav>}
+    {withoutEnd(Astro.url.pathname) !== withoutEnd(indexUrl) && <nav aria-label={INDEX_TITLE}><a href={indexUrl}>{INDEX_TITLE}</a></nav>}
     <main data-pagefind-body>
       <h1 class="varde-title">{isName ? <Name name={title} isTitle /> : title}</h1>
       {headings.length > 1 && (

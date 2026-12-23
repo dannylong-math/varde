@@ -11,11 +11,11 @@ export const UNSUPPORTED: ReadonlySet<string> = new Set([
   "hidecollaborationgraph", "hidedirectorygraph", "hideenumvalues", "hidegroupgraph", "hideincludedbygraph", "hideincludegraph", "hideinheritancegraph",
   "hideinitializer", "hideinlinesource", "hiderefby", "hiderefs", "htmlinclude", "htmlonly", "idlexcept", "if", "ifnot", "iline", "image",
   "implements", "important", "include", "includedoc", "includedbygraph", "includegraph", "includelineno", "inheritancegraph", "interface", "latexinclude",
-  "latexonly", "li", "line", "lineinfo", "link", "mainpage", "maninclude", "manonly", "memberof", "mermaid", "mermaidfile", "msc", "mscfile", "module", "n", "namespace",
-  "nosubgrouping", "noop", "overload", "package", "page", "paragraph", "parblock", "plantumlfile", "private", "privatesection", "property", "protected",
+  "latexonly", "li", "line", "lineinfo", "link", "maninclude", "manonly", "memberof", "mermaid", "mermaidfile", "msc", "mscfile", "module", "n", "namespace",
+  "nosubgrouping", "noop", "overload", "package", "parblock", "plantumlfile", "private", "privatesection", "property", "protected",
   "protectedsection", "protocol", "public", "publicsection", "pure", "qualifier", "raisewarning", "refitem", "related", "relatedalso", "relates", "relatesalso", "rtfinclude",
-  "rtfonly", "secreflist", "section", "showdate", "showenumvalues", "showinitializer", "showinlinesource", "showrefby", "showrefs", "skip", "skipline",
-  "snippetdoc", "snippetlineno", "startuml", "static", "struct", "subpage", "subparagraph", "subsection", "subsubparagraph", "subsubsection", "tableofcontents",
+  "rtfonly", "secreflist", "showdate", "showenumvalues", "showinitializer", "showinlinesource", "showrefby", "showrefs", "skip", "skipline",
+  "snippetdoc", "snippetlineno", "startuml", "static", "struct",
   "test", "tooltip", "typedef", "union", "until", "var", "verbinclude", "version", "vhdlflow", "weakgroup", "xmlinclude", "xmlonly", "xrefitem",
 ]);
 
@@ -24,7 +24,6 @@ const INSTEAD = new Map<string, string>([
   ...["a", "e", "em"].map((name) => [name, "*word*"] as const),
   ["b", "**word**"],
   ...["li", "arg"].map((name) => [name, "a Markdown list, with - before each item"] as const),
-  ...["section", "subsection", "subsubsection", "paragraph"].map((name) => [name, "a Markdown heading, such as ## Title"] as const),
   ["image", "![what it shows](/address)"],
   ["link", "@ref"],
   ["weakgroup", "@addtogroup"],

@@ -1,0 +1,47 @@
+page namespace f "f"
+  = namespace f @38-44 (group core)
+    : A box. See {box -> pages/glossary#GlossBox}, {More about it -> topics/core#core_more} and {the start -> main}.
+    # (anchor box_use)Use
+    | Of the box.
+  > f/Box
+page class f/Box "f::Box"
+  = struct f::Box @40-43
+    : See {the glossary -> pages/glossary}.
+  #size size
+    = field f::Box::size @42
+      : How big it is.
+page topic topics/core "Core"
+  from group core
+  > pages/glossary
+  > f
+page text pages/guide "How to use it"
+  : Read {the words -> pages/glossary} and {glossary -> pages/glossary} first. (anchor top)
+  # (anchor guide_boxes)Boxes, {`f::Box` -> f/Box} and $x^2$
+  | A box. See {Deeper things -> pages/guide#guide_deep}, {top -> pages/guide#top} and {the top -> pages/guide#top}.
+  ## (anchor guide_deep)Deeper *things*
+  | Text.
+  ### (anchor guide_deeper)guide_deeper
+  | No title.
+  #### (anchor guide_deepest)Deepest
+  ## (anchor by-markdown)By Markdown
+  | Text.
+  ## (anchor by-markdown-section)By Markdown
+  ## (anchor lonely)lonely
+  | And this.
+  | @page
+  > pages/glossary
+page text pages/glossary "glossary"
+  | (anchor GlossBox)
+  html <dl>
+<dt class="glossary"> <b>Box</b></dt>
+<dd>Something with a lid.</dd>
+</dl>
+main "The library"
+  : See {How to use it -> pages/guide} and {f::Box -> f/Box}.
+  # (anchor start)Start here
+  | First.
+group core "Core"
+  # (anchor core_more)More about it
+  | See {boxes -> pages/guide#guide_boxes} and {The library -> main}.
+malformed-command a.hpp:57 The page guide already has the title "How to use it"
+malformed-command a.hpp:58 @page needs the name of a page

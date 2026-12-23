@@ -92,6 +92,8 @@ export function createSite(options: SiteOptions): Site {
     },
     refUrl({ status, place }) {
       const page = status === "resolved" && place ? model.pages[place.page] : undefined;
+      // The page that lists everything has the text of `@mainpage`.
+      if (status === "resolved" && place?.page === "" && model.mainPage) return urls.page("", place.anchor);
       return page && place ? urls.page(page.path, place.anchor) : null;
     },
     sourceUrl: (place) => options.sourceUrl?.(place) ?? null,

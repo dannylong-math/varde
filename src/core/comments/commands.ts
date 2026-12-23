@@ -18,7 +18,9 @@ export type Section =
   | { type: "param" | "tparam"; names: string[]; direction: DocParam["direction"] }
   | { type: "retval" | "throws"; name: string }
   /** For `par`, the rest of the line is its title. */
-  | { type: "note"; kind: NoteKind };
+  | { type: "note"; kind: NoteKind }
+  /** `@section` and the like. The rest of the line is the title. */
+  | { type: "heading"; level: number; id: string };
 
 export type CopyKind = "copydoc" | "copybrief" | "copydetails";
 
@@ -26,6 +28,8 @@ export type CopyKind = "copydoc" | "copybrief" | "copydetails";
 export type Structure =
   | { type: "group"; command: "defgroup" | "addtogroup"; id: string; title: string }
   | { type: "name"; title: string }
+  /** `@page`. The one with the id `index` is `@mainpage`, as in Doxygen. */
+  | { type: "page"; id: string; title: string }
   | { type: "file" | "namespace"; name: string }
   | { type: "ingroup"; ids: string[] }
   | { type: "copy"; kind: CopyKind; ref: SymbolRef }
@@ -35,7 +39,8 @@ export type Structure =
 export type Item = { display: "inline"; value: Inline } | { display: "block"; value: Block };
 
 type TokenContent =
-  | { type: "item"; item: Item }
+  /** `subpage` is the id of a page that belongs below this one. */
+  | { type: "item"; item: Item; subpage?: string }
   | { type: "section"; section: Section }
   | { type: "structure"; structure: Structure }
   /** Code or an HTML comment, for Markdown to read. */
@@ -59,12 +64,18 @@ const SYNONYMS = new Map([
 const NOTES = [
   "note", "warning", "attention", "remark", "deprecated", "since", "todo", "see", "par", "pre", "post", "invariant",
 ] as const satisfies NoteKind[];
+/** Commands for headings with an id, and their levels. */
+const HEADINGS = new Map([
+  ["section", 1], ["subsection", 2], ["subsubsection", 3], ["paragraph", 4], ["subparagraph", 5], ["subsubparagraph", 6],
+]);
+/** The id of the page of `@mainpage`. */
+export const MAIN_PAGE = "index";
 /** Commands that end the text of the command before them. */
 const DIVIDERS = [
   ...NOTES, "brief", "details", "param", "tparam", "return", "retval", "throws", "defgroup", "addtogroup", "ingroup",
-  "name", "file", "namespace", "internal", "copydoc", "copybrief", "copydetails",
+  "name", "file", "namespace", "internal", "copydoc", "copybrief", "copydetails", "page", "mainpage", ...HEADINGS.keys(),
 ];
-const COMMANDS = [...DIVIDERS, "anchor", "ref", "c", "p", "code", "endcode", "snippet", "verbatim", "endverbatim"];
+const COMMANDS = [...DIVIDERS, "anchor", "ref", "subpage", "tableofcontents", "c", "p", "code", "endcode", "snippet", "verbatim", "endverbatim"];
 
 const DIVIDER = `[@\\\\](?:${DIVIDERS.join("|")})(?=[\\s[]|$)`;
 /** A command that a space follows, as it does in a sentence but seldom in a path. */
@@ -276,6 +287,13 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
           if (ids === null) return malformed("the name of a group", "Put only spaces between the names of groups");
           return structure({ type: name, ids: ids.split(/[ \t]+/) });
         }
+        case "page": {
+          const id = take(PATTERNS.label);
+          if (id === null) return malformed("the name of a page");
+          return structure({ type: name, id, title: takeTitle() });
+        }
+        case "mainpage":
+          return structure({ type: "page", id: MAIN_PAGE, title: takeTitle() });
         case "name":
           return structure({ type: name, title: takeTitle() });
         case "file":
@@ -299,11 +317,17 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
           if (id === null) return malformed("a name");
           return inline({ type: "anchor", id });
         }
-        case "ref": {
-          const target = takeName(PATTERNS.constant);
-          if (target === null) return malformed("the name of a symbol");
+        case "tableofcontents":
+          // Every page has one.
+          take(PATTERNS.braces);
+          return inline({ type: "text", text: "" });
+        case "ref":
+        case "subpage": {
+          const target = name === "ref" ? takeName(PATTERNS.constant) : take(PATTERNS.anchor);
+          if (target === null) return malformed(name === "ref" ? "the name of a symbol" : "the name of a page");
           const label = take(PATTERNS.quoted)?.replace(/[ \t]*\n[ \t]*/g, " ") ?? target;
-          return inline({ type: "symbol", ref: pending(target), children: [{ type: "text", text: label }] });
+          const value: Inline = { type: "symbol", ref: pending(target), children: [{ type: "text", text: label }] };
+          return { type: "item", item: { display: "inline", value }, ...(name === "subpage" ? { subpage: target } : {}) };
         }
         case "c":
         case "p": {
@@ -330,6 +354,11 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
         case "f]":
         case "f}":
           return malformed(`a \\f${name === "f]" ? "[" : "{"} before it`);
+      }
+      const level = HEADINGS.get(name);
+      if (level !== undefined) {
+        const id = take(PATTERNS.label);
+        return id === null ? malformed("a name before its title") : section({ type: "heading", level, id });
       }
       const note = NOTES.find((kind) => kind === name);
       if (note) return section({ type: "note", kind: note });

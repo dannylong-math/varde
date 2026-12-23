@@ -173,13 +173,11 @@ it("lists all mistakes in the comments with their places, and stops a build only
   expect(local.output.match(/Bush matches nothing/g)).toHaveLength(1);
 });
 
-it("never stops a build because of code or colours that need not be wrong", () => {
-  const { build } = start(`{ integrations: [varde({ ${OPTIONS}, strict: "always", theme: { colors: { light: { accent: "#eeeeee" } } } })] }`, {
-    "include/a.hpp": HEADER.replace("/// Cuts", "/// A saw.\nstruct Saw : Tree { using Tree::height; };\n/// Cuts"),
-  });
+it("never stops a build because of colours that need not be wrong", () => {
+  const { build } = start(`{ integrations: [varde({ ${OPTIONS}, strict: "always", theme: { colors: { light: { accent: "#eeeeee" } } } })] }`, { "include/a.hpp": HEADER });
   const { status, output } = build({ CI: "true" });
   expect(status, output).toBe(0);
-  for (const rule of ["unhandled-declaration", "low-contrast"]) expect(output).toContain(`(${rule})`);
+  expect(output).toContain("(low-contrast)");
 });
 
 it("stops everywhere because of an error, also when `strict` is off", () => {

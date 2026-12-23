@@ -7,8 +7,8 @@
 import type { Problem, RuleName } from "./model.ts";
 import type { ResolvedOptions } from "./options.ts";
 
-/** Warnings that never fail, because the header need not be wrong: SPEC.md section 10.1. The last two are about the site. */
-const ADVICE: ReadonlySet<RuleName> = new Set(["unhandled-declaration", "low-contrast", "missing-source"]);
+/** Warnings that never fail, because they are about the site and not about a header: SPEC.md section 10.1. */
+const ADVICE: ReadonlySet<RuleName> = new Set(["low-contrast", "missing-source"]);
 
 /** Services for CI set `CI`, usually to `true`. */
 export const isCI = ({ CI = "" }: Readonly<Record<string, string | undefined>>): boolean => !["", "0", "false"].includes(CI.toLowerCase());

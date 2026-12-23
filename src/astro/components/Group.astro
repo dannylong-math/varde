@@ -7,6 +7,7 @@ import Documentation from "./Documentation.astro";
 import MemberTable from "./MemberTable.astro";
 import SymbolList from "./SymbolList.astro";
 import SymbolSection from "./SymbolSection.astro";
+import UsingTable from "./UsingTable.astro";
 
 interface Props {
   site: Site;
@@ -25,4 +26,5 @@ const anchors = Object.fromEntries(group.rows.map((section) => [subjectsOf(model
 {group.named?.docs && <Documentation site={site} docs={group.named.docs} level={2} />}
 {group.pages.length > 0 && <SymbolList site={site} items={group.pages} label={group.title ?? ""} scope={commonScope(model, group.pages)} />}
 {members.length > 0 && <MemberTable site={site} symbols={members} anchors={anchors} label={group.title ?? "Members"} level={level - 1} access={group.access} />}
+{group.usings.length > 0 && <UsingTable site={site} usings={group.usings} label={group.title ?? "Inherited members"} level={level - 1} access={group.access} />}
 {group.sections.map((section) => <SymbolSection site={site} section={section} level={level} hasInclude={hasIncludes} />)}

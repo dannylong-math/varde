@@ -1,5 +1,5 @@
 /** Decides what is on a page and in which order. The contents list uses the same data, so that both agree. */
-import type { Block, Documentation, Model, NamedSection, Page, PageSection, Placement, Symbol } from "../core/model.ts";
+import type { Block, Documentation, Model, NamedSection, Page, PageSection, Placement, Symbol, Using } from "../core/model.ts";
 import type { Access, SymbolKind, Token } from "../core/raw.ts";
 
 export interface Heading {
@@ -21,6 +21,8 @@ export interface PageGroup {
   rows: PageSection[];
   /** Shown as bounded boxes. */
   sections: PageSection[];
+  /** What a class makes visible, or hides, of its base classes. */
+  usings: Using[];
 }
 
 const ROWS: SymbolKind[] = ["field", "variable", "enumerator", "type-alias"];
@@ -40,7 +42,7 @@ interface Relations {
   members: Map<string, Symbol[]>;
   /** The pages of classes and concepts, by the id of the class or namespace around them. */
   pages: Map<string | null, Page[]>;
-  /** By the key of a page that they list. */
+  /** Topics, and pages from comments, by the key of a page that they list. */
   topics: Map<string, Page[]>;
   /** By the id of the class. */
   specializations: Map<string, Symbol[]>;
@@ -83,7 +85,7 @@ function relate(model: Model): Relations {
     outlines: new Map(),
     members: groupBy(placed, ({ parent }) => (parent === null ? [] : [parent])),
     pages: groupBy(pages, ({ symbol }) => (symbol !== null && model.symbols[symbol] ? [model.symbols[symbol].parent] : [])),
-    topics: groupBy(pages.filter(({ kind }) => kind === "topic"), ({ children }) => children),
+    topics: groupBy(pages.filter(isTree), ({ children }) => children),
     specializations: groupBy(placed, ({ specializationOf }) => (specializationOf === null ? [] : [specializationOf])),
     derived: groupBy(placed, ({ bases }) => bases.flatMap(({ target }) => target ?? [])),
     operatorsAndFriends: groupBy(placed.filter(({ kind }) => kind === "function"), (symbol) => [
@@ -131,11 +133,20 @@ export function blocksOfMembers(model: Model, members: Symbol[], subjects: Symbo
   return [...new Set(members.map(idOf))].map((id) => ({ block: id === null ? null : (model.namedSections[id] ?? null), members: members.filter((member) => idOf(member) === id) }));
 }
 
+/** The same for using declarations, of a class without a page. */
+export function blocksOfUsings(model: Model, subjects: Symbol[]): { block: NamedSection | null; usings: Using[] }[] {
+  const all = subjects.flatMap(({ usings = [] }) => usings);
+  const outer = new Set(subjects.map(({ section }) => section));
+  const idOf = ({ section }: Using) => (outer.has(section) ? null : section);
+  return [...new Set(all.map(idOf))].map((id) => ({ block: id === null ? null : (model.namedSections[id] ?? null), usings: all.filter((using) => idOf(using) === id) }));
+}
+
 const PARTS = [
   { id: "member-types", title: "Types", has: (kind: SymbolKind) => TYPES.includes(kind) },
   { id: "data-members", title: "Data members", has: (kind: SymbolKind) => kind === "field" || kind === "variable" },
   { id: "special-members", title: "Constructors", has: (kind: SymbolKind) => kind === "constructor" || kind === "destructor" },
   { id: "member-functions", title: "Member functions", has: (kind: SymbolKind) => kind === "method" || kind === "conversion" },
+  { id: "inherited", title: "Inherited members", has: () => false },
   // Friends, deduction guides, macros and anything that comes later.
   { id: "related", title: "Related", has: () => true },
 ];
@@ -185,19 +196,19 @@ function findOutline(model: Model, page: Page): PageGroup[] {
       pages: [],
       rows: list.filter(isRow),
       sections: list.filter((section) => !isRow(section)),
+      usings: [],
       ...extra,
     };
   };
   const filled = (groups: PageGroup[]) =>
-    groups.filter(({ pages, rows, sections, named }) => pages.length + rows.length + sections.length > 0 || named?.docs);
+    groups.filter(({ pages, rows, sections, usings, named }) => pages.length + rows.length + sections.length + usings.length > 0 || named?.docs);
 
   // Overloads can be in different `@name` blocks. They stay together, in the first one.
   const blocksOf = (section: PageSection) =>
     subjectsOf(model, section).map(({ section: id }) => (id === null ? undefined : model.namedSections[id])).filter((block) => block !== undefined);
 
   if (page.kind !== "class") {
-    const isIndex = page.kind === "topic" || page.kind === "namespace";
-    if (!isIndex) return filled([group("defined-here", null, sections)]);
+    if (page.kind !== "topic" && page.kind !== "namespace") return filled([group("defined-here", null, sections)]);
     // A block of only variables, for example, is not a family. Of those with classes, only the description is missing.
     const elsewhere = relationsOf(model).elsewhere.get(page) ?? [];
     const blocks = [...new Set([...sections.flatMap(blocksOf), ...elsewhere.map(({ block }) => block)])];
@@ -217,38 +228,44 @@ function findOutline(model: Model, page: Page): PageGroup[] {
     const symbol = symbolOf(model, entry.symbol ?? "");
     return { entry, access: symbol.access, block: symbol.section === null ? undefined : model.namedSections[symbol.section] };
   });
-  const blocks = [...new Set([...sections.flatMap(blocksOf), ...nested.flatMap(({ block }) => block ?? [])])];
+  const usings = usingsOf(model, page).map((entry) => ({ entry, access: entry.access, block: entry.section === null ? undefined : model.namedSections[entry.section] }));
+  const blocks = [...new Set([...sections.flatMap(blocksOf), ...[...nested, ...usings].flatMap(({ block }) => block ?? [])])];
   const described = new Set<NamedSection>();
   return filled(ACCESS.flatMap(({ access, title }) => {
     const members = sections.filter((section) => accessOf(section) === access);
     const pagesIn = (block?: NamedSection) => nested.filter((one) => one.access === access && one.block === block).map(({ entry }) => entry);
+    const usingsIn = (block?: NamedSection) => usings.filter((one) => one.access === access && one.block === block).map(({ entry }) => entry);
     const loose = members.filter((section) => blocksOf(section).length === 0);
     const kindOf = (section: PageSection) => subjectsOf(model, section)[0]?.kind ?? "macro";
     const partOf = (section: PageSection) => PARTS.find((part) => part.has(kindOf(section)))?.id;
     const hasDestructor = loose.some((section) => subjectsOf(model, section).some(({ kind }) => kind === "destructor"));
     const plain = access !== "public"
-      ? [group(`${access}-members`, title, loose, { access, pages: pagesIn() })]
+      ? [group(`${access}-members`, title, loose, { access, pages: pagesIn(), usings: usingsIn() })]
       : PARTS.map((part) =>
           group(
             part.id,
             part.id === "special-members" && hasDestructor ? "Constructors and destructor" : part.title,
             loose.filter((section) => partOf(section) === part.id),
-            part.id === "member-types" ? { pages: pagesIn() } : {},
+            part.id === "member-types" ? { pages: pagesIn() } : part.id === "inherited" ? { usings: usingsIn() } : {},
           ),
         );
     const named = blocks.flatMap((block) => {
       const list = members.filter((section) => blocksOf(section)[0] === block);
       const pages = pagesIn(block);
       // A block whose members are all shown with those of another one still has its description here.
-      const isLost = access === "public" && ![...sections.map((section) => blocksOf(section)[0]), ...nested.map((one) => one.block)].includes(block);
-      if (list.length + pages.length === 0 && !isLost) return [];
+      const isLost = access === "public" && ![...sections.map((section) => blocksOf(section)[0]), ...[...nested, ...usings].map((one) => one.block)].includes(block);
+      const own = usingsIn(block);
+      if (list.length + pages.length + own.length === 0 && !isLost) return [];
       const isFirst = !described.has(block);
       described.add(block);
-      return [group(`named-${slug(block.title)}`, title === "" ? block.title : `${title}: ${block.title}`, list, { named: isFirst ? block : null, access, pages })];
+      return [group(`named-${slug(block.title)}`, title === "" ? block.title : `${title}: ${block.title}`, list, { named: isFirst ? block : null, access, pages, usings: own })];
     });
     return [...plain, ...named];
   }));
 }
+
+/** The using declarations that a page shows. */
+const usingsOf = (model: Model, { symbol }: Page): Using[] => (symbol === null ? [] : (symbolOf(model, symbol).usings ?? []));
 
 const blockOf = (model: Model, { section }: Symbol): NamedSection | undefined => (section === null ? undefined : model.namedSections[section]);
 
@@ -336,7 +353,7 @@ export const indexOf = (model: Model, page: Page): IndexPart[] => byKind(childre
 function byKind(pages: Page[], symbols: Symbol[] = []): IndexPart[] {
   const small = smallKinds(symbols);
   const parts: [string, (Page | Symbol)[]][] = [
-    ...([["topic", "Topics"], ["namespace", "Namespaces"], ["concept", "Concepts"], ["class", "Classes"]] as const).map(([kind, title]): [string, Page[]] => [title, pages.filter((page) => page.kind === kind)]),
+    ...([["text", "Pages"], ["topic", "Topics"], ["namespace", "Namespaces"], ["concept", "Concepts"], ["class", "Classes"]] as const).map(([kind, title]): [string, Page[]] => [title, pages.filter((page) => page.kind === kind)]),
     ...small.types,
     ...([["family", "Function families"], ["function", "Functions"]] as const).map(([kind, title]): [string, Page[]] => [title, pages.filter((page) => page.kind === kind)]),
     ...small.values,
@@ -360,20 +377,30 @@ export function smallKinds(symbols: Symbol[]): Record<"types" | "values", [strin
   };
 }
 
-/** Title of the page that lists everything, and of its part in the sidebar. */
+/** Title of the page that lists everything, unless `@mainpage` has one, and of its part in the sidebar. */
 export const INDEX_TITLE = "API reference";
-/** With more entries than this, the first page lists only topics, namespaces and files. */
+export const indexTitle = ({ mainPage }: Model): string => mainPage?.title || INDEX_TITLE;
+/** With more entries than this, the first page lists only pages from comments, topics, namespaces and files. */
 const INDEX_LIMIT = 500;
 
 export const isGlobal = ({ kind, symbol }: Page) => kind === "namespace" && symbol === null;
 
-/** The topics that are in no other, and one of those that are only in each other, so that each can be found. */
+/** Topics and pages from comments, which list others in the order of their author. */
+const isTree = ({ kind }: Page): boolean => kind === "topic" || kind === "text";
+
+/** What has a list of other pages. */
+export const isIndex = (page: Page): boolean => isTree(page) || page.kind === "namespace";
+
+/**
+ * The pages from comments, and then the topics, that are in no other, and one of those that are only in each other, so
+ * that each can be found.
+ */
 export function firstTopics(model: Model): Page[] {
-  const topics = Object.values(model.pages).filter(({ kind }) => kind === "topic");
+  const topics = Object.values(model.pages).filter(isTree);
   const nested = new Set(topics.flatMap(({ children }) => children));
   const reached = new Set<Page>();
   const reach = (page: Page): void => {
-    if (page.kind !== "topic" || reached.has(page)) return;
+    if (!isTree(page) || reached.has(page)) return;
     reached.add(page);
     childrenOf(model, page).forEach(reach);
   };
@@ -384,18 +411,18 @@ export function firstTopics(model: Model): Page[] {
     first.push(page);
     reach(page);
   }
-  return first;
+  return first.sort((a, b) => Number(b.kind === "text") - Number(a.kind === "text"));
 }
 
 /** What is on the page that lists everything. Topics and namespaces inside others are on their pages. */
 export function fullIndex(model: Model): IndexPart[] {
   const pages = Object.values(model.pages);
   const first = firstTopics(model);
-  const top = pages.filter((page) => page.kind !== "topic" || first.includes(page));
+  const top = pages.filter((page) => !isTree(page) || first.includes(page));
   // The global scope has only what is in no namespace, such as macros.
   top.sort((a, b) => Number(isGlobal(a)) - Number(isGlobal(b)));
   const symbols = pages.flatMap((page) => smallSymbols(model, page));
-  return top.length + symbols.length > INDEX_LIMIT ? byKind(top.filter(({ kind }) => kind === "topic" || kind === "namespace")) : byKind(top, symbols);
+  return top.length + symbols.length > INDEX_LIMIT ? byKind(top.filter(isIndex)) : byKind(top, symbols);
 }
 
 /** The headers whose comment about the file says something. */
@@ -406,7 +433,7 @@ export const FILES_PART = { id: partId("index-files"), title: "Headers" };
 
 export function indexHeadings(model: Model): Heading[] {
   const parts = [...fullIndex(model), ...(documentedFiles(model).length > 0 ? [FILES_PART] : [])];
-  return parts.map(({ id, title }) => ({ depth: 2, slug: id, text: title }));
+  return [...textHeadings(model.mainPage?.docs ?? null), ...parts.map(({ id, title }) => ({ depth: 2, slug: id, text: title }))];
 }
 
 /** The symbol that gives a page its C++ name. */
@@ -468,7 +495,7 @@ export function contextOf(model: Model, page: Page): { kind: string; scope: Page
   const parent = page.kind === "family" ? familyScope(model, page) : (symbol?.parent ?? null);
   const outer = parent === null ? undefined : model.placements[parent];
   const scope = outer && outer.anchor === null ? (model.pages[outer.page] ?? null) : null;
-  const words: Partial<Record<Page["kind"], string>> = { family: "function family", class: symbol?.kind ?? "class" };
+  const words: Partial<Record<Page["kind"], string>> = { family: "function family", text: "page", class: symbol?.kind ?? "class" };
   if (isGlobal(page)) return { kind: "Everything that is in no namespace", scope: null, topics: [] };
   const kind = (symbol && symbol.access !== "public" ? `${symbol.access} ` : "") + (words[page.kind] ?? page.kind);
   return { kind: kind.charAt(0).toUpperCase() + kind.slice(1), scope, topics: topicsOf(model, page) };
@@ -519,15 +546,24 @@ export function settleHeadings(blocks: Block[], level: number): Block[] {
 
 // ---------------------------------------------------------------- contents list
 
+/** The headings with an id in the comment about a page, as `Documentation` shows them below its title. */
+function textHeadings(docs: Documentation | null): Heading[] {
+  return settleHeadings(docs ? arrange(docs).text : [], 1).flatMap((block): Heading[] => {
+    const anchor = block.type === "heading" ? block.children.find((child) => child.type === "anchor") : undefined;
+    return block.type === "heading" && anchor?.title !== undefined ? [{ depth: block.level, slug: anchor.id, text: anchor.title }] : [];
+  });
+}
+
 /** The headings of a page with their levels, as Starlight's contents list wants them. */
 export function headings(model: Model, page: Page): Heading[] {
   const list: Heading[] = [];
   const add = (depth: number, id: string, text: string) => list.push({ depth, slug: id, text });
+  list.push(...textHeadings(page.docs));
   if (page.kind === "concept" && page.symbol !== null) {
     if (documentedRequirements(symbolOf(model, page.symbol)).length > 0) add(2, partId("requirements"), "Requirements");
     if (constrainedBy(model, page.symbol).length > 0) add(2, partId("constrained-by"), "Used by");
   }
-  if (page.kind === "topic" || page.kind === "namespace") {
+  if (isIndex(page)) {
     for (const { id, title } of indexOf(model, page)) add(2, id, title);
   }
   for (const group of outline(model, page)) {

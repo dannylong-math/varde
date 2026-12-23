@@ -63,6 +63,9 @@ export const isMeasured = (kind: SymbolKind): boolean => ["variable", "field", "
 
 export const hasDocs = ({ entry }: Part): boolean => entry.docs !== null || entry.copies.length > 0;
 
+/** Whether a comment has `@internal` without anything before it. One is enough to hide something, whatever others say. */
+export const hides = (part: Part): boolean => part.entry.internal !== null && !part.param && !hasDocs(part);
+
 /** The text of some tokens, as written. */
 export const textOf = (tokens: readonly Token[]): string => tokens.map(({ text }) => text).join("");
 
@@ -108,9 +111,7 @@ function merge(id: string, written: readonly RawDecl[], byId: ReadonlyMap<string
   const parts = [...decls.flatMap((decl) => partsOf(decl).map((part) => ({ ...part, names: namesIn([decl], main) }))), ...named];
   const ownGroups = parts.flatMap(({ entry }) => entry.groups.map(({ id: group, ...position }) => ({ id: group, position, file: entry.range.file })));
   const isDocumented = parts.some(hasDocs);
-  // One comment is enough to hide something, whatever others say. But a namespace is not hidden by a comment about
-  // the part of it that is in one header.
-  const hides = (part: Part): boolean => part.entry.internal !== null && !part.param && !hasDocs(part);
+  // But a namespace is not hidden by a comment about the part of it that is in one header.
   return {
     id, decls, main, parts, isDocumented,
     isInternal: parts.some(hides) && !(first.kind === "namespace" && isDocumented),
@@ -152,10 +153,13 @@ function namesIn(decls: readonly RawDecl[], main: RawDecl): Names {
 
 // -------------------------------------------------------------- visibility
 
-type VisibilityOptions = Pick<ResolvedOptions, "namespaces" | "include">;
+interface VisibilityOptions extends Pick<ResolvedOptions, "namespaces" | "include"> {
+  /** Ids of the classes with a using declaration that has documentation. */
+  withUsings: ReadonlySet<string>;
+}
 
 /** Decides which symbols are hidden, and by which rule: SPEC.md sections 3 and 5. In the order of the program. */
-export function suppress(entities: ReadonlyMap<string, Entity>, { namespaces, include }: VisibilityOptions): Map<string, SuppressionRule> {
+export function suppress(entities: ReadonlyMap<string, Entity>, { namespaces, include, withUsings }: VisibilityOptions): Map<string, SuppressionRule> {
   const rules = new Map<string, SuppressionRule>();
   // The full name of something anonymous is that of the scope around it.
   const isListed = ({ qualifiedName, kind, isAnonymous }: RawDecl): boolean =>
@@ -191,7 +195,7 @@ export function suppress(entities: ReadonlyMap<string, Entity>, { namespaces, in
       if (rules.has(entity.id)) return false;
       const kept = entity.children.filter(keep);
       const { kind } = entity.main;
-      if (kind === "namespace" || entity.isDocumented || kept.length > 0) return true;
+      if (kind === "namespace" || entity.isDocumented || kept.length > 0 || withUsings.has(entity.id)) return true;
       if (kind !== "enumerator") rules.set(entity.id, "undocumented");
       return false;
     };

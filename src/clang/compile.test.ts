@@ -29,6 +29,18 @@ describe("patternPlaces", () => {
   });
 });
 
+describe("exclude", () => {
+  it("takes files out of those that the patterns find", () => {
+    const found = findFiles(["include/**/*.hpp"], root, ["include/deep/**", "include/a.hpp"]);
+    expect(found).toEqual([join(root, "include/b.hpp")]);
+    const { places, matches } = patternPlaces(["include/*.hpp", "include/a.hpp"], root, ["include/a.*"]);
+    expect(places).toEqual([join(root, "include")]);
+    // It does not match what is in the folder.
+    expect(patternPlaces(["include/deep/*.hpp", "include/a.hpp"], root, ["include/*"]).places).toEqual([join(root, "include/deep")]);
+    expect(["a.hpp", "b.hpp"].map((name) => matches(join(root, "include", name)))).toEqual([false, true]);
+  });
+});
+
 describe("findFiles", () => {
   it("returns sorted absolute paths without duplicates", () => {
     const found = findFiles(["../include/**/*.hpp", "../include/a.hpp"], join(root, "docs"));

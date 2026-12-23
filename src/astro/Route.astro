@@ -5,7 +5,7 @@ import Layout from "virtual:varde/layout";
 import ApiIndex from "./components/ApiIndex.astro";
 import ApiPage from "./components/ApiPage.astro";
 import { loadBacklinks, loadSite, reportRendered } from "./data.ts";
-import { INDEX_TITLE, headings, indexHeadings, isNamed, partId } from "./outline.ts";
+import { headings, indexHeadings, indexTitle, isNamed, partId } from "./outline.ts";
 
 // eslint-disable-next-line astro/no-prerender-export-outside-pages -- the integration injects this route
 export const prerender = true;
@@ -25,7 +25,7 @@ const guides = backlinks.length > 0 ? [{ depth: 2, slug: partId("backlinks"), te
 ---
 
 <Layout
-  title={page?.title ?? INDEX_TITLE}
+  title={page?.title ?? indexTitle(site.model)}
   isName={page !== null && isNamed(page)}
   headings={page ? [...headings(site.model, page), ...guides] : indexHeadings(site.model)}
   indexUrl={site.urls.page("")}

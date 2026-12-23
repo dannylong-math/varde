@@ -90,12 +90,13 @@ export function said(docs: Documentation): Said {
   return result;
 }
 
-/** The comments that belong on each page, by the key of the page. */
+/** The comments that belong on each page, by the key of the page. That of the page that lists everything is empty. */
 export function docsByPage(model: Model): Map<string, Documentation[]> {
   const result = new Map(Object.keys(model.pages).map((key) => [key, new Set<Documentation>()]));
   const add = (key: string | undefined, docs: Documentation | null): void => {
     if (docs && key !== undefined) result.get(key)?.add(docs);
   };
+  if (model.mainPage?.docs) result.set("", new Set([model.mainPage.docs]));
   const byDocs = new Set<string>();
   for (const page of Object.values(model.pages)) {
     add(page.key, page.docs);
@@ -106,6 +107,10 @@ export function docsByPage(model: Model): Map<string, Documentation[]> {
     // The page has the same comment, but it need not be the same object.
     if (page !== undefined && model.pages[page]?.symbol !== symbol.id) add(page, symbol.docs);
     for (const { docs } of symbol.requirements) add(page, docs);
+    for (const using of symbol.usings ?? []) {
+      add(page, using.docs);
+      if (using.section !== null) add(page, model.namedSections[using.section]?.docs ?? null);
+    }
     // A block that is no family is described where its members are.
     const block = symbol.section !== null && !byDocs.has(symbol.section) ? model.namedSections[symbol.section] : undefined;
     if (block) add(blockPageOf(model, symbol)?.key, block.docs);

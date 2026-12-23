@@ -80,7 +80,7 @@ export class Live {
       this.#readAt = Date.now();
       return reader.read({ options: run.options, root: run.root });
     }, DELAY, LIMIT);
-    this.#patterns = patternPlaces([...run.options.headers, ...run.options.docs], run.root);
+    this.#patterns = patternPlaces([...run.options.headers, ...run.options.docs], run.root, run.options.exclude);
     const { compileCommands } = run.options.compile;
     if (compileCommands !== undefined) this.#inputs.add(resolve(run.root, compileCommands));
     const path = join(run.root, CONFIG_FILE);

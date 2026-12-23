@@ -192,6 +192,7 @@ reported when Astro starts.
 | `headers` | required | The headers to document, as glob patterns |
 | `namespaces` | required | What to document, with everything inside. `"::"` stands for everything |
 | `docs` | `[]` | Glob patterns of files with only documentation comments, such as a `groups.dox` with your `@defgroup`s. Not for guides |
+| `exclude` | `[]` | Glob patterns of files to leave out of `headers` and `docs`, such as a header that undefines macros for all that are read after it |
 | `examples` | `[]` | Folders outside the project in which `@snippet` and `<CppSnippet>` find files |
 | `compile.includes` | `[]` | Folders in which Clang looks for `#include`s |
 | `compile.defines` | `[]` | Macros, as `NAME` or `NAME=value` |
@@ -212,6 +213,7 @@ reported when Astro starts.
 | `units.extraSymbols` | `[]` | More unit symbols |
 | `math.macros` | `{}` | KaTeX macros, such as `{ "\\R": "\\mathbb{R}" }` |
 | `math.guides` | `true` | Show `$x$` and `$$` in guides as formulas. With `false` they stay text, unless the site has a plugin of its own, which must also load the styles of KaTeX |
+| `comments.externalRefs` | `{}` | Where `@ref` leads for ids that another site has, by regular expressions for the whole id: `{ "step_(\\w+)": "https://example.org/step_\\1.html" }`. Ids that the project has come first |
 | `lint.undocumented` | `false` | Report public symbols without a comment |
 | `theme.preset` | `"article"` | `"article"`, `"neutral"` or `"slate"` |
 | `theme.colors.light`, `theme.colors.dark` | from the preset | `accent`, `background` and `text`, as CSS colours |
@@ -247,6 +249,7 @@ paragraph is the summary.
 | Describing | `brief`, `details`, `param`, `tparam`, `return`, `retval`, `throws` |
 | Conditions | `pre`, `post`, `invariant` |
 | Notes | `note`, `warning`, `attention`, `remark`, `deprecated`, `since`, `todo`, `see`, `par` |
+| Pages | `mainpage`, `page`, `subpage`, `section`, `subsection`, `subsubsection`, `paragraph`, `subparagraph`, `subsubparagraph`, `tableofcontents` |
 | Order | `defgroup`, `addtogroup`, `ingroup`, `name`, `{`, `}`, `file`, `namespace`, `anchor`, `ref`, `internal` |
 | Code and formulas | `code`, `snippet`, `verbatim`, `c`, `p`, `f$`, `f[`, `f{` |
 | Reuse | `copydoc`, `copybrief`, `copydetails` |
@@ -330,7 +333,7 @@ npx --no -- varde lint --json                # for programs
 | 2 | Wrong use, or a file that is not among `headers` and `docs` |
 
 Strict mode is the option `strict`: `"ci"` (the default) fails on warnings only when the environment variable `CI` is set, and
-`"always"` and `"never"` speak for themselves. An `unhandled-declaration` about a using declaration never fails.
+`"always"` and `"never"` speak for themselves.
 
 `--json` writes one object. When the config or Clang doesn't work, there is none, and the reason is on standard error.
 

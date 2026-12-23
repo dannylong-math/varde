@@ -1,0 +1,55 @@
+---
+/** The using declarations of a class: one row for each, with a link to what it names in a base class. */
+import type { Using } from "../../core/model.ts";
+import type { Access } from "../../core/raw.ts";
+import type { Site } from "../site.ts";
+import Documentation from "./Documentation.astro";
+import Inlines from "./Inlines.astro";
+import Name from "./Name.astro";
+import Source from "./Source.astro";
+import Tokens from "./Tokens.astro";
+
+interface Props {
+  site: Site;
+  usings: Using[];
+  /** For screen readers. */
+  label: string;
+  /** Level of the heading that the table is below. */
+  level: number;
+  /** What the text around the table says already: other rows show theirs. */
+  access?: Access;
+}
+const { site, usings, label, level, access = "public" } = Astro.props;
+const rows = usings.map((using) => {
+  const [first] = using.targets;
+  const place = first === undefined ? undefined : site.model.placements[first];
+  const page = place && site.model.pages[place.page];
+  // Overloads share a place.
+  const url = page ? site.urls.page(page.path, using.targets.length > 1 ? place.section : place.anchor) : null;
+  // The summary of the member says enough where the using declaration has no comment.
+  const member = using.docs || using.isConstructor ? null : (using.targets.map((id) => site.symbol(id).docs).find((docs) => docs !== null && docs.brief.length > 0) ?? null);
+  return { using, url, member };
+});
+---
+
+<table class="varde-table varde-members" role="table" aria-label={label}>
+  <thead role="rowgroup" class="varde-head" data-pagefind-ignore>
+    <tr role="row">
+      <th role="columnheader" scope="col">Name</th>
+      <th role="columnheader" scope="col">Description</th>
+    </tr>
+  </thead>
+  <tbody role="rowgroup">
+    {rows.map(({ using, url, member }) => (
+      <tr role="row">
+        <th role="rowheader" scope="row">{url === null ? <code><Name name={using.name} /></code> : <a href={url}><code><Name name={using.name} /></code></a>}{using.access !== access && <span class="varde-direction">{using.access}</span>}</th>{" "}
+        <td role="cell">
+          {using.isConstructor && <p>Inherits the constructors of <code>{using.name}</code>.</p>}
+          {using.docs && <Documentation site={site} docs={using.docs} level={level} />}
+          {member && <p class="varde-summary" data-pagefind-ignore><Inlines site={site.at(member.range)} inlines={member.brief} page={url} /></p>}
+          <p class="varde-declaration"><code><Tokens site={site} tokens={using.signature} /></code>{" "}<Source site={site} symbol={using} short /></p>
+        </td>
+      </tr>
+    ))}
+  </tbody>
+</table>

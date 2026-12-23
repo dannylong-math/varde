@@ -13,36 +13,42 @@
  *
  * `snippets` is for the loader, which can read files.
  */
-import type { Documentation, Group, Model, NamedSection, Problem, SourceFile, Symbol } from "../model.ts";
+import type { Documentation, Group, Inline, Model, NamedSection, Problem, SourceFile, Symbol, Using } from "../model.ts";
 import { MODEL_VERSION } from "../model.ts";
 import type { ResolvedOptions } from "../options.ts";
-import type { RawDecl, RawProgram, Requirement, Token } from "../raw.ts";
+import type { RawDecl, RawProgram, RawUsing, Requirement, Token } from "../raw.ts";
+import { MAIN_PAGE } from "../comments/commands.ts";
 import { parseComment } from "../comments/parse.ts";
-import { type AnnotatedFile, type Attachments, attachComments, type GroupDraft, type Membership, type Part, redirectTypedefs, type SectionDraft } from "./attach.ts";
+import type { Position } from "../comments/scan.ts";
+import { plainText } from "../comments/text.ts";
+import { type AnnotatedFile, type Attachments, attachComments, type GroupDraft, type Membership, type Part, redirectTypedefs, type SectionDraft, type UsingPlace } from "./attach.ts";
 import { checkMath, checkParams, checkReading, checkUndocumented, sortProblems } from "./checks.ts";
 import { Documents, type Label } from "./documents.ts";
-import { type Entity, isCallable, listSuppressed, mergeDeclarations, suppress } from "./entities.ts";
+import { type Entity, hasDocs, isCallable, listSuppressed, mergeDeclarations, suppress } from "./entities.ts";
 import { findFamilies } from "./families.ts";
 import { isInline, leaveOutInline, type NamespaceNames, namespaceNames, namespacesCalled, shownScope } from "./inline.ts";
 import { checkInvariants, type Evidence } from "./invariants.ts";
 import { Lookup } from "./lookup.ts";
 import { listNames } from "./misses.ts";
-import { anchorsIn, type PageInput, type PagePlan, planPages } from "./pages.ts";
+import { NameAllocator, slugOfTitle } from "./names.ts";
+import { anchorsIn, type PageInput, type PagePlan, planPages, repeatedAnchors } from "./pages.ts";
 import { SourceText } from "./source.ts";
-import { push } from "./tree.ts";
+import { push, visitDocs } from "./tree.ts";
+import { readUsings, shownUsings } from "./usings.ts";
 
 /** The options that matter for the model. */
-export type ModelOptions = Pick<ResolvedOptions, "namespaces" | "include" | "families" | "units" | "math" | "lint">;
+export type ModelOptions = Pick<ResolvedOptions, "namespaces" | "include" | "families" | "units" | "math" | "lint" | "comments">;
 
 /** Builds the model. The same program and options always give the same model. */
 export function buildModel(program: RawProgram, options: ModelOptions): Model {
   const files = program.files.map((file): AnnotatedFile => {
     const source = new SourceText(file);
-    return { source, decls: [], parsed: source.comments.map((comment) => parseComment(comment, options)) };
+    return { source, decls: [], usings: [], parsed: source.comments.map((comment) => parseComment(comment, options)) };
   });
   const sources = new Map(files.map(({ source }) => [source.path, source]));
   const byPath = new Map(files.map((file) => [file.source.path, file]));
   for (const decl of program.decls) byPath.get(decl.range.file)?.decls.push(decl);
+  for (const using of program.usings) byPath.get(using.range.file)?.usings.push(using);
 
   const attached = attachComments(files);
   redirectTypedefs(program.decls, attached.decls);
@@ -52,39 +58,59 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
     // `::`, or one that only other headers open, as for `void g::go();`.
     return called.length > 0 ? called : [name];
   });
-  redirectNamespaces(attached.namespaces, names);
+  redirectNamespaces(attached.namespaces, names, namespaces);
   const entities = mergeDeclarations(program, attached, sources);
   const internalNamespaces = options.include.internalNamespaces.flatMap((name) => [name, ...namespacesCalled(name, names)]);
-  const rules = suppress(entities, { namespaces, include: { ...options.include, internalNamespaces } });
+  const usings = shownUsings(attached.usings, options.include);
+  const isUsingDocumented = (using: RawUsing): boolean => (attached.usings.get(using) as UsingPlace).parts.some(hasDocs);
+  const withUsings = new Set([...usings].flatMap(([id, own]) => (own.some(isUsingDocumented) ? [id] : [])));
+  const rules = suppress(entities, { namespaces, include: { ...options.include, internalNamespaces }, withUsings });
   leaveOutInline(entities, rules, namespaces);
   const isVisible = ({ id, isLeftOut }: Entity): boolean => !rules.has(id) && !isLeftOut;
   const visible = [...entities.values()].filter(isVisible);
 
   const groupsOf = ({ groups }: Entity): string[] => [...new Set(groups.map(({ id }) => id))].filter((id) => attached.groups.has(id));
   const families = findFamilies(visible, groupsOf, attached, options.families);
-  const partsOf = ({ parts, main }: Entity): Part[] => [...parts, ...main.requirements.flatMap((one) => attached.requirements.get(one) ?? [])];
+  const partsOf = ({ id, parts, main }: Entity): Part[] => [
+    ...parts, ...main.requirements.flatMap((one) => attached.requirements.get(one) ?? []),
+    ...(usings.get(id) ?? []).flatMap((using) => (attached.usings.get(using) as UsingPlace).parts),
+  ];
   const sections = attached.sections.filter(isSectionShown(visible));
-  const plan = planPages({ visible, entities, groupsOf, partsOf, groups: attached.groups, sections, families });
+  const texts = new Map(attached.texts);
+  const mainPage = attached.texts.get(MAIN_PAGE);
+  texts.delete(MAIN_PAGE);
+  const plan = planPages({ visible, entities, groupsOf, partsOf, groups: attached.groups, texts, sections, families });
+
+  const onOverview = [...(mainPage?.parts ?? []), ...[...attached.files.values()].flat()];
+  for (const [anchor, part] of repeatedAnchors(onOverview)) plan.repeated.set(anchor, part);
 
   const isListed = ({ main, id }: Entity): boolean => main.kind === "namespace" && namespaces.includes(names.get(id)?.full as string);
+  const lookup = new Lookup(entities, plan.placements);
+  const { externalRefs } = options.comments;
   const documents = new Documents({
-    entities, isVisible, sources, labels: labelsOf(plan, { visible, entities, partsOf }, { groups: attached.groups, sections }),
-    lookup: new Lookup(entities, plan.placements), namespaces: visible.filter(isListed),
+    entities, isVisible, sources, labels: labelsOf(plan, { visible, entities, partsOf }, { groups: attached.groups, texts: attached.texts, sections }),
+    lookup, namespaces: visible.filter(isListed), repeated: plan.repeated, externalRefs, anchors: Object.keys(externalRefs).length > 0 ? allAnchors(files) : new Set(),
   });
 
   const clean = cleaner(plan);
   const requirementDocs = (entity: Entity, requirement: Requirement): Documentation | null =>
-    documents.ofRequirement(entity, attached.requirements.get(requirement) ?? []);
+    documents.ofPart(entity, attached.requirements.get(requirement) ?? []);
   const shownSections = new Set<string | null>(sections.map(({ id }) => id));
   documents.skip(attached.sections.filter(({ id }) => !shownSections.has(id)).map(({ part }) => part));
+  const usingContext = {
+    entities, isVisible, lookup, include: options.include, clean, docsOf: (scope: Entity, parts: readonly Part[]) => documents.ofPart(scope, parts),
+  };
+  const all = new Set([...usings.values()].flat());
+  documents.skip([...attached.usings].flatMap(([using, { parts }]) => (all.has(using) ? [] : parts)));
   // Also for hidden symbols: others may copy from them, and mistakes in units count.
   for (const entity of entities.values()) documents.ofSymbol(entity);
   const symbols = Object.fromEntries([...entities.values()].flatMap((entity) => {
     const requirements = entity.main.requirements.map((requirement) => ({ tokens: clean(requirement.tokens), docs: requirementDocs(entity, requirement) }));
+    const own = readUsings(entity, usings.get(entity.id) ?? [], attached.usings, usingContext);
     if (!isVisible(entity)) return [];
     const include = sources.get(entity.included.range.file)?.include ?? null;
     const section = shownSections.has(entity.section) ? entity.section : null;
-    return [[entity.id, toSymbol(entity, { section, docs: documents.ofSymbol(entity), requirements, groups: groupsOf(entity), include, clean, plan, entities })]];
+    return [[entity.id, toSymbol(entity, { section, docs: documents.ofSymbol(entity), requirements, groups: groupsOf(entity), include, usings: own.map((using) => ({ ...using, section: shownSections.has(using.section) ? using.section : null })), clean, plan, entities })]];
   }));
 
   const groups: Record<string, Group> = Object.fromEntries([...attached.groups.values()].map(({ id, title, parts, parents, location }) => [id, {
@@ -97,23 +123,25 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   }]));
   const sourceFiles: Record<string, SourceFile> = Object.fromEntries(files.map(({ source: { path, include } }) =>
     [path, { path, include, docs: documents.ofOther(attached.files.get(path) ?? []) }]));
+  const textDocs = new Map([...attached.texts].map(([id, { parts }]) => [plan.textPages.get(id) ?? "", withAnchors(documents.ofOther(parts))]));
   const pages = Object.fromEntries(plan.pages.map((page) => {
-    const docs = symbols[page.symbol ?? ""]?.docs ?? groups[page.group ?? ""]?.docs ?? namedSections[page.namedSection ?? ""]?.docs ?? null;
+    const docs = textDocs.get(page.key) ?? symbols[page.symbol ?? ""]?.docs ?? groups[page.group ?? ""]?.docs ?? namedSections[page.namedSection ?? ""]?.docs ?? null;
     return [page.key, { ...page, docs }];
   }));
 
   const visibleEntries = new Set([
-    ...visible.flatMap(partsOf), ...[...attached.groups.values()].flatMap(({ parts }) => parts), ...sections.map(({ part }) => part), ...[...attached.files.values()].flat(),
+    ...visible.flatMap(partsOf), ...[...attached.groups.values()].flatMap(({ parts }) => parts), ...[...attached.texts.values()].flatMap(({ parts }) => parts), ...sections.map(({ part }) => part), ...[...attached.files.values()].flat(),
   ].map(({ entry }) => entry));
   const problems = [
-    ...checkReading(program, sources.values()),
+    ...checkReading(program, [...sources.values()]),
     ...files.flatMap(({ parsed }) => parsed.flatMap((comment) => comment.problems)),
     ...attached.problems,
     ...checkNamespaces(attached.namespaces, { names, entities, isVisible }, options),
     ...checkBlocks(attached, { program, sources, isVisible, entities }),
-    ...checkGroups(entities, attached.groups),
+    ...checkGroups(entities, attached),
     ...families.problems,
     ...documents.problems,
+    ...checkAnchors(plan.repeated, sources),
     ...checkMath(visibleEntries, sources, options.math.macros),
     ...visible.flatMap((entity) => checkParams(entity, documents.ofSymbol(entity), sources)),
     ...checkUndocumented(entities, rules, options),
@@ -121,6 +149,7 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   const leftOut = [...entities.values()].filter(({ isLeftOut }) => isLeftOut).map(({ id, decls }) => ({ id, qualifiedName: (decls[0] as RawDecl).qualifiedName }));
   const model: Model = {
     version: MODEL_VERSION, files: sourceFiles, symbols, groups, namedSections, pages,
+    ...(mainPage ? { mainPage: { title: mainPage.title, docs: textDocs.get("") ?? null } } : {}),
     placements: Object.fromEntries(plan.placements), suppressed: listSuppressed(entities, rules), problems: sortProblems(problems, [...sources.keys()]),
     ...(leftOut.length > 0 ? { inlineNamespaces: leftOut } : {}),
   };
@@ -128,10 +157,11 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
     parts.map(({ entry, param }) => ({ entry, isAboutParam: param !== undefined, docs: docs.map((one) => one ?? null) }));
   const shown = [
     ...visible.flatMap((entity) => {
-      const { docs, requirements } = symbols[entity.id] as Symbol;
-      return at(partsOf(entity), docs, ...requirements.map((one) => one.docs));
+      const { docs, requirements, usings: own = [] } = symbols[entity.id] as Symbol;
+      return at(partsOf(entity), docs, ...[...requirements, ...own].map((one) => one.docs));
     }),
     ...[...attached.groups.values()].flatMap(({ id, parts }) => at(parts, groups[id]?.docs)), ...sections.flatMap(({ id, part }) => at([part], namedSections[id]?.docs)),
+    ...[...attached.texts].flatMap(([id, { parts }]) => at(parts, textDocs.get(plan.textPages.get(id) ?? ""))),
     ...[...attached.files].flatMap(([path, parts]) => at(parts, sourceFiles[path]?.docs)),
   ];
   const evidence = { program, sources, parsed: files.flatMap(({ parsed }) => parsed), used: documents.used, shown };
@@ -146,12 +176,13 @@ function isSectionShown(visible: readonly Entity[]): (section: SectionDraft) => 
 }
 
 interface SymbolParts extends Pick<Symbol, "docs" | "requirements" | "groups" | "include" | "section"> {
+  usings: Using[];
   clean: (tokens: Token[]) => Token[];
   plan: PagePlan;
   entities: ReadonlyMap<string, Entity>;
 }
 
-function toSymbol({ id, main, location, scope, friendOf }: Entity, { docs, requirements, groups, include, section, clean, plan, entities }: SymbolParts): Symbol {
+function toSymbol({ id, main, location, scope, friendOf }: Entity, { docs, requirements, groups, include, section, usings, clean, plan, entities }: SymbolParts): Symbol {
   const maybe = (tokens: Token[] | null): Token[] | null => tokens && clean(tokens);
   const visibleOrNull = (target: string | null): string | null => (target !== null && plan.placements.has(target) ? target : null);
   const friends = isCallable(main.kind) ? friendOf.filter((one) => plan.placements.has(one)) : [];
@@ -168,7 +199,7 @@ function toSymbol({ id, main, location, scope, friendOf }: Entity, { docs, requi
     bases: main.bases.map((base) => ({ ...base, type: clean(base.type), target: visibleOrNull(base.target) })),
     requirements,
     specializationOf: visibleOrNull(main.specializationOf),
-    docs, location, include, groups, section, isFriend, ...(friends.length > 0 ? { friendOf: friends } : {}), isAnonymous, ...(value === undefined ? {} : { value }),
+    docs, location, include, groups, section, isFriend, ...(friends.length > 0 ? { friendOf: friends } : {}), isAnonymous, ...(value === undefined ? {} : { value }), ...(usings.length > 0 ? { usings } : {}),
   };
 }
 
@@ -196,19 +227,24 @@ function cleaner({ placements }: PagePlan): (tokens: Token[]) => Token[] {
 
 type Labels = Map<string, Label[]>;
 
-/** Where `@ref` leads when it names a group, or an anchor that is on some page. */
+/** Where `@ref` leads when it names a page from a comment, a group, or an anchor that is on some page. */
 function labelsOf(
-  { placements, groupPages, sectionPages }: PagePlan, { visible, entities, partsOf }: Pick<PageInput, "visible" | "entities" | "partsOf">,
-  { groups, sections }: Pick<Attachments, "groups" | "sections">,
+  { placements, groupPages, sectionPages, textPages }: PagePlan, { visible, entities, partsOf }: Pick<PageInput, "visible" | "entities" | "partsOf">,
+  { groups, texts, sections }: Pick<Attachments, "groups" | "texts" | "sections">,
 ): Labels {
   const labels: Labels = new Map();
   const addAnchors = (parts: readonly Part[], page: string): void => {
-    for (const id of anchorsIn(parts)) push(labels, id, { place: { page, anchor: id }, title: null });
+    for (const { id, title = null } of anchorsIn(parts)) push(labels, id, { place: { page, anchor: id }, title });
   };
   for (const entity of visible) addAnchors(partsOf(entity), placements.get(entity.id)?.page as string);
+  for (const [id, { title, parts }] of texts) {
+    const page = textPages.get(id) ?? "";
+    push(labels, id, { place: { page, anchor: null }, title: title || null });
+    addAnchors(parts, page);
+  }
   for (const [id, page] of groupPages) {
     const { title, parts } = groups.get(id) as GroupDraft;
-    push(labels, id, { place: { page, anchor: null }, title: title || null });
+    push(labels, id, { place: { page, anchor: null }, title: title || null, isGroup: true });
     addAnchors(parts, page);
   }
   for (const { id, part, scope } of sections) {
@@ -219,6 +255,51 @@ function labelsOf(
   return labels;
 }
 
+/** The names of all places in comments, those that nobody will see included. */
+function allAnchors(files: readonly AnnotatedFile[]): Set<string> {
+  const ids = new Set<string>();
+  const inline = (node: Inline): void => {
+    if (node.type === "anchor") ids.add(node.id);
+  };
+  for (const entry of files.flatMap(({ parsed }) => parsed.flatMap(({ entries }) => entries))) {
+    if (entry.type !== "docs") continue;
+    for (const docs of [entry.docs, entry.internal?.docs]) if (docs) visitDocs(docs, { inline });
+  }
+  return ids;
+}
+
+/** Gives each heading of a page from comments a place, for the list of contents. */
+function withAnchors(docs: Documentation | null): Documentation | null {
+  if (!docs) return null;
+  const allocator = new NameAllocator({ ignoreCase: false });
+  visitDocs(docs, { inline: (node) => {
+    if (node.type === "anchor") allocator.reserve(node.id);
+  } });
+  return { ...docs, body: docs.body.map((block) => {
+    if (block.type !== "heading") return block;
+    const [first, ...rest] = block.children;
+    const title = plainText(block.children);
+    if (first?.type === "anchor") return { ...block, children: [{ ...first, title }, ...rest] };
+    return { ...block, children: [{ type: "anchor", id: allocator.allocate(slugOfTitle(title), "section", title), title }, ...block.children] };
+  }) };
+}
+
+/** On one page, only the first of several places with the same id is one. */
+function checkAnchors(repeated: PagePlan["repeated"], sources: ReadonlyMap<string, SourceText>): Problem[] {
+  return [...repeated].map(([anchor, part]) => {
+    const { id } = anchor;
+    const { range } = part.entry;
+    const find = (start: number): Position => (sources.get(range.file) as SourceText).find({ ...range, start }, id, /[@\\](?:anchor|\w*(?:section|paragraph))[ \t]+$/);
+    // The same comment can have the others too.
+    const own = anchorsIn([part]).filter((one) => one.id === id);
+    const { line, column } = own.slice(0, own.indexOf(anchor)).reduce(({ offset }) => find(offset + id.length), find(range.start));
+    return {
+      rule: "malformed-command", severity: "warning", message: `The name ${id} is already that of another place on the same page, so this one has none`,
+      suggestion: "Give each section and anchor a name of its own", file: range.file, line, column,
+    };
+  });
+}
+
 interface BlockContext {
   program: RawProgram;
   sources: ReadonlyMap<string, SourceText>;
@@ -227,8 +308,8 @@ interface BlockContext {
 }
 
 /** An `@name` block that nothing is in has no place on any page. One whose members are hidden is hidden too. */
-function checkBlocks({ sections, memberships }: Attachments, { program, sources, isVisible, entities }: BlockContext): Problem[] {
-  const used = new Set([...memberships.values()].map(({ section }) => section));
+function checkBlocks({ sections, memberships, usings }: Attachments, { program, sources, isVisible, entities }: BlockContext): Problem[] {
+  const used = new Set([...memberships.values(), ...usings.values()].map(({ section }) => section));
   const isShown = (scope: SectionDraft["scope"]): boolean => {
     const around = shownScope(entities.get(scope?.id ?? "") ?? null);
     return around === null || isVisible(around);
@@ -246,8 +327,8 @@ function checkBlocks({ sections, memberships }: Attachments, { program, sources,
   }));
 }
 
-function checkGroups(entities: ReadonlyMap<string, Entity>, groups: ReadonlyMap<string, GroupDraft>): Problem[] {
-  const used: Membership["groups"] = [...[...entities.values()].flatMap((entity) => entity.groups), ...[...groups.values()].flatMap(({ parents }) => parents)];
+function checkGroups(entities: ReadonlyMap<string, Entity>, { groups, texts }: Pick<Attachments, "groups" | "texts">): Problem[] {
+  const used: Membership["groups"] = [...[...entities.values()].flatMap((entity) => entity.groups), ...[...groups.values(), ...texts.values()].flatMap(({ parents }) => parents)];
   const problems = new Map<string, Problem>();
   for (const { id, file, position: { line, column } } of used) {
     if (groups.has(id)) continue;
@@ -259,10 +340,11 @@ function checkGroups(entities: ReadonlyMap<string, Entity>, groups: ReadonlyMap<
   return [...problems.values()];
 }
 
-/** `@namespace a::b` can mean `a::v1::b`. */
-function redirectNamespaces(named: Map<string, Part[]>, names: NamespaceNames): void {
+/** `@namespace a::b` can mean `a::v1::b`, and `@namespace b` too, if the option `namespaces` has `a`. */
+function redirectNamespaces(named: Map<string, Part[]>, names: NamespaceNames, namespaces: readonly string[]): void {
   for (const [name, parts] of [...named]) {
-    const [found, other] = namespacesCalled(name, names);
+    const called = namespacesCalled(name, names);
+    const [found, other] = called.length > 0 ? called : new Set(namespaces.flatMap((outer) => namespacesCalled(`${outer}::${name}`, names)));
     if (found === undefined || other !== undefined || found === name) continue;
     named.delete(name);
     named.set(found, [...(named.get(found) ?? []), ...parts]);

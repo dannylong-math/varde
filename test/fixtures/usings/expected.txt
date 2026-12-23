@@ -1,0 +1,96 @@
+using Base (constructors) @36 public in f::A: using {Base -> f::Base}::{Base -> f::Base} -> ?
+using go @37 public in f::A: using {Base -> f::Base}::go -> f::Base::go, f::Base::go
+using size @39 public in f::A: using {Base -> f::Base}::{size -> f::Base::size} -> f::Base::size
+using type @39 public in f::A: using {Base -> f::Base}::{type -> f::Base::type} -> f::Base::type
+using tell @40 public in f::A: using {Base -> f::Base}::{tell -> f::Base::tell} -> f::Base::tell
+using one @41 public in f::A: using {Base -> f::Base}::{one -> f::Base::E::one} -> f::Base::E::one
+using operator= @42 public in f::A: using {Base -> f::Base}::operator= -> ?
+using inner @43 public in f::A: using {detail -> f::detail}::{Hidden -> f::detail::Hidden}::{inner -> f::detail::Hidden::inner} -> f::detail::Hidden::inner
+using help @46 protected in f::A: using {Base -> f::Base}::{help -> f::Base::help} -> f::Base::help
+using E @48 private in f::A: using {Base -> f::Base}::{E -> f::Base::E} -> f::Base::E
+using one @49 private in f::A: one -> f::Base::E::one
+using reinit @55 public in f::B: using {Table -> f::Table}<3, $T>::reinit -> ?
+using value @56 public in f::B: using typename {Table -> f::Table}<3, $T>::value -> ?
+using Table (constructors) @57 public in f::B: using {Table -> f::Table}<3, $T>::{Table -> f::Table} -> ?
+using Parent (constructors) @58 public in f::B: using {Parent -> f::B::Parent}::{Parent -> f::B::Parent} -> ?
+using x @62 public in f::B: using $T::x -> ?
+using operator= @63 public in f::B: using $T::operator= -> ?
+using reinit @68 public in f::C: using {Table -> f::Table}<1, int>::{reinit -> f::Table::reinit} -> f::Table::reinit
+using Table (constructors) @69 public in f::C: using {Table -> f::Table}::{Table -> f::Table} -> ?
+macro F_USE @2
+  = #define @F_USE($name)
+  p name:
+namespace f @3-71
+  = namespace @f
+struct f::Base @5-21
+  = struct @Base
+constructor f::Base::Base @7 decl
+  = @Base(int)
+  p _: int
+method f::Base::go @9 decl
+  = void @go()
+  returns void
+method f::Base::go @11 decl
+  = void @go(int)
+  p _: int
+  returns void
+field f::Base::size @13
+  = int @size
+  type int
+type-alias f::Base::type @14
+  = typedef int @type
+  type int
+method f::Base::tell @15 decl
+  = template <class $T> void @tell()
+  t type T: class
+  returns void
+enum f::Base::E @16
+  = enum @E
+enumerator f::Base::E::one @16
+  = @one
+method f::Base::help @18 protected decl
+  = void @help()
+  returns void
+method f::Base::secret @20 private decl
+  = void @secret()
+  returns void
+struct f::Table @23-30
+  = template <int $d, class $T> struct @Table
+  t value d: int
+  t type T: class
+constructor f::Table::Table @26 decl
+  = @Table(int)
+  p _: int
+method f::Table::reinit @28 decl
+  = void @reinit($T)
+  p _: $T
+  returns void
+type-alias f::Table::value @29
+  = using @value = $T
+  type $T
+namespace f::detail @31
+  = namespace @detail
+struct f::detail::Hidden @31
+  = struct @Hidden
+field f::detail::Hidden::inner @31
+  = int @inner
+  type int
+struct f::A @34-50
+  = struct @A : protected {Base -> f::Base}, {detail -> f::detail}::{Hidden -> f::detail::Hidden}
+  base protected {Base -> f::Base} -> f::Base
+  base public {detail -> f::detail}::{Hidden -> f::detail::Hidden} -> f::detail::Hidden
+method f::A::go @38 decl
+  = int @go(char)
+  p _: char
+  returns int
+struct f::B @52-65
+  = template <class $T> struct @B : {Table -> f::Table}<3, $T>, $T
+  t type T: class
+  base public {Table -> f::Table}<3, $T> -> f::Table
+  base public $T -> null
+type-alias f::B::Parent @54
+  = using @Parent = {Table -> f::Table}<3, $T>
+  type {Table -> f::Table}<3, $T>
+struct f::C @67-70
+  = struct @C : {Table -> f::Table}<1, int>
+  base public {Table -> f::Table}<1, int> -> f::Table

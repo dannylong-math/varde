@@ -619,10 +619,13 @@ static_assert(x_a<int> == 1 && x_b<int> == 2 && x_b<int*> == 3);
   it("reads each header by itself when two others include one without an include guard", () => {
     const clang = openClang({});
     const parse = vi.spyOn(clang.library, "parse");
-    const files = { "a.hpp": "struct A {};\n", "b.hpp": '#include "a.hpp"\nA b;\n', "c.hpp": '#include "a.hpp"\nA c;\n' };
-    const { decls, diagnostics } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project(files), clang);
+    const files = { "a.hpp": "struct A { int x; };\nstruct D : A { using A::x; };\nstatic auto [y] = A{1};\n", "b.hpp": '#include "a.hpp"\nA b;\n', "c.hpp": '#include "a.hpp"\nA c;\n' };
+    const { decls, usings, unhandled, diagnostics } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project(files), clang);
     expect(diagnostics).toEqual([]);
-    expect(decls.map(({ qualifiedName }) => qualifiedName)).toEqual(["A", "b", "c"]);
+    expect(decls.map(({ qualifiedName }) => qualifiedName)).toEqual(["A", "A::x", "D", "b", "c"]);
+    // From all three, but each once.
+    expect(usings.map(({ name, range: { file } }) => [file, name])).toEqual([["a.hpp", "x"]]);
+    expect(new Set(unhandled.map(({ file }) => file))).toEqual(new Set(["a.hpp"]));
     expect(parse).toHaveBeenCalledTimes(5);
   });
 
@@ -679,12 +682,28 @@ static_assert(x_a<int> == 1 && x_b<int> == 2 && x_b<int*> == 3);
     expect({ names: found.names.sort(), errors: found.errors }).toEqual({ names: names.sort(), errors });
   });
 
-  it("keeps what it does not know of a header that it reads by itself", () => {
-    const { unhandled } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project({
+  it("leaves out what `exclude` names, and reports patterns that name nothing", () => {
+    const root = project({ "a.hpp": "int a;", "b.hpp": "int b;", "c.dox": "" });
+    symlinkSync(joinPath(root, "none.hpp"), joinPath(root, "dead.hpp"));
+    const { files, diagnostics } = readProgram(parseOptions({ headers: ["*.hpp"], docs: ["*.dox"], exclude: ["b.*", "c.dox", "dead.hpp", "x/*"], namespaces: ["::"] }), root);
+    expect(files.map(({ path }) => path)).toEqual(["a.hpp"]);
+    expect(diagnostics.map(({ message }) => message)).toEqual(["No file of `headers` or `docs` matches dead.hpp", "No file of `headers` or `docs` matches x/*"]);
+  });
+
+  it("keeps the using declarations of a header that it reads by itself", () => {
+    const { usings } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project({
       "a.hpp": "struct A { int x; };\n#ifndef SMALL\nstruct B : A { using A::x; };\n#endif\n",
       "b.hpp": '#pragma once\n#define SMALL\n#include "a.hpp"\n',
     }));
-    expect(unhandled).toEqual([{ kind: "UsingDeclaration", file: "a.hpp", line: 3, column: 25 }]);
+    expect(usings).toMatchObject([{ name: "x", targets: ["c:@S@A@FI@x"], range: { file: "a.hpp", line: 3, column: 16 } }]);
+  });
+
+  it("does not leave a header to one that changes the using declarations in it", () => {
+    const { usings } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), project({
+      "a.hpp": "struct A { int x; int y; };\nstruct B : A {\nusing A::y;\n#ifndef SMALL\nusing A::x;\n#endif\n};\n",
+      "b.hpp": '#pragma once\n#define SMALL\n#include "a.hpp"\n',
+    }));
+    expect(usings.map(({ name }) => name)).toEqual(["y", "x"]);
   });
 
   it("does not leave a header to one after another that needs it", () => {

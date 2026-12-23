@@ -150,7 +150,7 @@ function checkHeaders(options: ResolvedOptions, root: string, clang: Clang): Che
     }
   }
 
-  const headers = findFiles(options.headers, root);
+  const headers = findFiles(options.headers, root, options.exclude);
   const program = readProgram(options, root, clang);
   const errors = program.diagnostics.filter(({ severity }) => severity !== "warning");
   const [first] = errors;
