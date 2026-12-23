@@ -249,8 +249,8 @@ describe("ids", () => {
     const { decls, diagnostics } = readText("inline void f(bool x) { if (x) { }\nnamespace n { void g(); }\n");
     expect(diagnostics.map(({ message }) => message)).toContain("expected '}'");
     expect(decls.map(({ name }) => name)).toEqual(["f"]);
-    // Clang finds the end of this one, but the brackets don't say it.
-    expect(readText("inline void f() { f(; }\nint last;\n").diagnostics.map(({ message }) => message)).toEqual(["expected expression"]);
+    // Clang 22 finds the end of this one, and Clang 18 does not.
+    expect(readText("inline void f() { f(; }\nint last;\n").diagnostics.map(({ message }) => message)).toContain("expected expression");
   });
 
   it("doesn't say that something is unused that a body uses", () => {
