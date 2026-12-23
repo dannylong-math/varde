@@ -50,7 +50,7 @@
     color: var(--varde-color-strong);
   }
 
-  .varde :where(a, summary, [tabindex]):focus-visible {
+  .varde :where(a, button, summary, [tabindex]):focus-visible {
     outline: 2px solid var(--varde-color-accent);
     outline-offset: 2px;
   }
@@ -565,13 +565,14 @@
 
   /* ------------------------------------------------------------ pages */
 
-  .varde > * + * {
+  .varde > * + *,
+  .varde-section > * + * {
     margin-block-start: var(--varde-gap);
   }
 
   .varde > * + .varde-symbol,
-  .varde > * + .varde-group-heading,
-  .varde > * + .varde-collapsed {
+  .varde-section > * + .varde-symbol,
+  .varde > * + .varde-group-heading {
     margin-block-start: var(--varde-gap-outside);
   }
 
@@ -595,17 +596,120 @@
     margin-block-start: 0.6rem;
   }
 
-  .varde-collapsed {
-    border-block-start: 1px solid var(--varde-color-boundary);
-    padding-block-start: 0.9rem;
+  /*
+   * A section that can be closed looks like one that can't, but for the marker. The heading has room around it, so that
+   * a finger finds it, and that is taken from the gaps.
+   */
+  .varde-section {
+    --varde-room: 0.5rem;
   }
 
-  .varde-collapsed > summary {
+  .varde > * + .varde-section {
+    margin-block-start: calc(var(--varde-gap-outside) - var(--varde-room));
+  }
+
+  .varde > .varde-context + .varde-section {
+    margin-block-start: calc(2rem - var(--varde-room));
+  }
+
+  .varde > .varde-collapse-all:first-child + .varde-section {
+    margin-block-start: calc(1rem - var(--varde-room));
+  }
+
+  /* Closed sections are a short list of headings. */
+  .varde > .varde-section:not([open]) + .varde-section {
+    margin-block-start: 0;
+  }
+
+  .varde-section > summary {
+    padding-block: var(--varde-room);
+    font-size: 1.5rem;
+    line-height: 1.25;
     cursor: pointer;
   }
 
-  .varde-collapsed > summary .varde-group-heading {
+  .varde-section > summary::marker {
+    color: var(--varde-color-muted);
+    font-size: 1rem;
+  }
+
+  .varde-section > summary > .varde-group-heading {
     display: inline;
+    padding: 0;
+  }
+
+  .varde-section > summary + * {
+    margin-block-start: calc(var(--varde-gap) - var(--varde-room));
+  }
+
+  .varde-section > summary + :is(.varde-symbol, .varde-table) {
+    margin-block-start: calc(1rem - var(--varde-room));
+  }
+
+  .varde > * + .varde-collapsed {
+    margin-block-start: var(--varde-gap-outside);
+    border-block-start: 1px solid var(--varde-color-boundary);
+    padding-block-start: calc(0.9rem - var(--varde-room));
+  }
+
+  .varde > .varde-section:not([open]) + .varde-collapsed {
+    margin-block-start: 0.5rem;
+  }
+
+  .varde-collapse-all {
+    position: relative;
+    /* The border makes the line that it is in no higher. */
+    margin-block: -1px;
+    border: 1px solid var(--varde-color-line);
+    background: none;
+    padding: 0 0.6rem;
+    color: var(--varde-color-muted);
+    font-family: var(--varde-font-interface);
+    font-size: var(--varde-small);
+    line-height: inherit;
+    cursor: pointer;
+  }
+
+  .varde-collapse-all[hidden] {
+    display: none;
+  }
+
+  .varde-collapse-all:hover {
+    border-color: var(--varde-color-boundary);
+    color: var(--varde-color-strong);
+  }
+
+  .varde-context > .varde-collapse-all {
+    margin-inline-start: auto;
+  }
+
+  .varde-context > .varde-collapse-all::before {
+    content: none;
+  }
+
+  /* On the page that lists everything there is no line above the first heading, so it is beside that. */
+  .varde > .varde-collapse-all {
+    float: inline-end;
+    margin-block-start: 1.1rem;
+  }
+
+  /* A finger needs more room than the eye. */
+  @media (pointer: coarse), (max-width: 40rem) {
+    .varde-collapse-all::after {
+      position: absolute;
+      inset: calc((100% - 2.75rem) / 2) 0;
+      content: "";
+    }
+  }
+
+  @media print {
+    .varde-collapse-all {
+      display: none;
+    }
+
+    .varde-section::details-content {
+      content-visibility: visible;
+    }
   }
 
   .varde-file + .varde-file {
