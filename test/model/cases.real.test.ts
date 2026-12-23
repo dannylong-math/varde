@@ -477,3 +477,45 @@ namespace detail { struct B {
     "orphan-comment a.hpp:2 The block @name Top has no members", "orphan-comment a.hpp:7 The block @name Empty has no members", "orphan-comment a.hpp:17 The block @name Gone has no members",
   ]);
 });
+
+it("an @name block with only what is not listed has a message about that, and not about the block", () => {
+  const model = modelOf(`namespace f { struct Base { void go(); };
+struct A : Base {
+/// @name Inherited
+/// @{
+using Base::go;
+/// @}
+/// @name Windows
+/// @{
+#ifdef _WIN32
+int handle;
+#endif
+/// @}
+/// @name Empty
+/// @{
+/// @}
+/// @name Last
+};
+struct B : Base { using Base::go; };
+}`);
+  expect(problems(model)).toEqual([
+    "unhandled-declaration a.hpp:5 The inherited member that this using declaration names is not listed in this class",
+    "orphan-comment a.hpp:13 The block @name Empty has no members",
+    "orphan-comment a.hpp:16 The block @name Last has no members",
+    "unhandled-declaration a.hpp:18 The inherited member that this using declaration names is not listed in this class",
+  ]);
+});
+
+it("a link to @ref with a title, or whose text is the id of a group, loses nothing", () => {
+  const model = modelOf(`/// @defgroup core Basics
+/// About.
+
+namespace f {
+/// See [core](@ref core "The best").
+struct A {};
+/// See [text](@ref A 'tooltip').
+struct B {};
+}`);
+  expect(problems(model)).toEqual([]);
+  expect(lines(model, /^: See/)).toEqual([": See {Basics -> topics/core}.", ": See {text -> f/A}."]);
+});

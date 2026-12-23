@@ -10,6 +10,7 @@ import type { Param, RawDecl, Requirement, SourceRange, SymbolKind, TemplatePara
 import type { DocsEntry, ParsedComment } from "../comments/parse.ts";
 import { countWhere, type DocComment, type Position } from "../comments/scan.ts";
 import { hasDocs } from "./entities.ts";
+import { isInline } from "./inline.ts";
 import { push } from "./tree.ts";
 import type { SourceText } from "./source.ts";
 
@@ -39,6 +40,8 @@ export interface SectionDraft {
   part: Part;
   scope: RawDecl | null;
   location: SourceRange;
+  /** What belongs to it, unless the scope ends before. */
+  block: Pick<Block, "start" | "end">;
 }
 
 export interface Membership {
@@ -197,10 +200,11 @@ class FileAttacher {
 
   // -------------------------------------------------------------- blocks
 
-  #openBlock(block: Omit<Block, "end">): void {
+  #openBlock(block: Omit<Block, "end">): Block {
     const opened = { ...block, end: this.#file.source.text.length };
     this.#blocks.push(opened);
     this.#open.push(opened);
+    return opened;
   }
 
   /** Ends the blocks of `@name` without braces whose scope ended before this place. */
@@ -241,10 +245,10 @@ class FileAttacher {
     const base = `${scope?.qualifiedName ?? ""}@${title}`;
     const count = sections.filter(({ id }) => id === base || id.startsWith(`${base}~`)).length;
     const id = count === 0 ? base : `${base}~${count + 1}`;
-    sections.push({ id, title, part, scope, location: entry.range });
-    this.#openBlock({
+    const block = this.#openBlock({
       scope, start: part.comment.range.end, brace: null, group: null, groups: positioned(entry.groups, this.#file.source), section: id,
     });
+    sections.push({ id, title, part, scope, location: entry.range, block });
   }
 
   #group(part: Part, { command, id, title }: { command: string; id: string; title: string }): string {
@@ -420,8 +424,10 @@ class FileAttacher {
   }
 
   /** Whether a macro before this place has opened a scope or body, as in `BEGIN_NAMESPACE`, so that no bracket shows it. */
-  #isOpenedByMacro({ id, nameRange, isAnonymous, signature }: RawDecl, offset: number): boolean {
+  #isOpenedByMacro({ id, kind, range, nameRange, isAnonymous, signature }: RawDecl, offset: number): boolean {
     if (offset < nameRange.end) return false;
+    // In `FIELD(int, x) /**< The size. */;`, nothing is open any more.
+    if (kind !== "namespace" && /^[\s;,]*$/.test(this.#file.source.code.slice(offset, range.end))) return false;
     // Something without a name has its keyword there.
     if (isAnonymous) return !SCOPES.has(this.#file.source.code.slice(nameRange.start, nameRange.end) as SymbolKind);
     return !signature.some((token) => token.kind === "symbol" && token.target === id);
@@ -456,8 +462,8 @@ const positioned = (groups: DocsEntry["groups"], { path }: SourceText): Membersh
 /** Of declarations that start in one place, such as `struct A {} a, b;`, the one that a comment before them is about. */
 function choose(decls: readonly RawDecl[]): RawDecl | undefined {
   const [first] = decls;
-  // In `namespace a::b`, the innermost.
-  if (first?.kind === "namespace") return decls.at(-1);
+  // In `namespace a::b`, the innermost, but not an inline one: readers see `a` instead of that.
+  if (first?.kind === "namespace") return decls.findLast((decl) => !isInline(decl)) ?? decls.at(-1);
   // In `struct { int x; } point;`, the variable: the class has no name to look for.
   if (first?.isAnonymous) return decls[1] ?? first;
   return first;

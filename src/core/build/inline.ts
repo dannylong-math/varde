@@ -41,7 +41,7 @@ export function shownScope(scope: Entity | null): Entity | null {
 
 /**
  * Gives every entity its `scope` and shown name. Leaves out the inline namespaces that nothing is shown in any more,
- * unless they have documentation, which needs a page.
+ * unless they have documentation or a place in a group, which needs a page.
  */
 export function leaveOutInline(entities: ReadonlyMap<string, Entity>, rules: ReadonlyMap<string, SuppressionRule>, namespaces: readonly string[]): void {
   const parentOf = ({ main }: Entity): Entity | null => entities.get(main.parent ?? "") ?? null;
@@ -87,7 +87,7 @@ export function leaveOutInline(entities: ReadonlyMap<string, Entity>, rules: Rea
   // Only now, because names go through scopes.
   for (const entity of entities.values()) nameOf(entity);
   for (const entity of entities.values()) {
-    entity.isLeftOut = isLeftOut(entity) && !rules.has(entity.id) && !used.has(entity) && !entity.isDocumented;
+    entity.isLeftOut = isLeftOut(entity) && !rules.has(entity.id) && !used.has(entity) && !entity.isDocumented && !entity.parts.some(({ entry }) => entry.groups.length > 0);
   }
   for (const [entity, name] of named) entity.main.qualifiedName = name;
 }

@@ -131,3 +131,77 @@ describe("a comment never goes to what opened before it", () => {
     expect(Object.values(model.symbols).filter(({ docs }) => docs)).toHaveLength(4);
   });
 });
+
+describe("the meaning of a macro is the one where it is used", () => {
+  const signatures = (code: string): string[] => {
+    const model = modelOf(`namespace f {}\n${code}`, { namespaces: ["::"] });
+    expect(problems(model)).toEqual([]);
+    return Object.values(model.symbols).filter(({ kind }) => kind !== "namespace").map(({ signature }) => textOf(signature));
+  };
+
+  it("keeps the parameters of one that #undef removes later", () => {
+    expect(signatures("#define F_ONE(x, ...) x\n#undef F_ONE\n#define F_TWO(x) x\n#define F_THREE (x)\n#undef F_THREE")).toEqual([
+      "#define F_ONE(x, ...)", "#define F_TWO(x)", "#define F_THREE",
+    ]);
+  });
+
+  it("shows one with arguments that #undef removes later", () => {
+    expect(signatures("#define F_SINCE(x)\nF_SINCE(3) int a();\n#undef F_SINCE")[1]).toBe("F_SINCE(3) int a()");
+  });
+
+  it("does not hide one whose parts are empty only further on, or before", () => {
+    expect(signatures(`#define F_PART constexpr
+#define F_API F_PART
+F_API int a = 1;
+#undef F_PART
+#define F_PART
+F_API int b = 1;`).filter((text) => !text.startsWith("#"))).toEqual(["F_API int a = 1", "int b = 1"]);
+  });
+});
+
+it("accepts $ in the names of macros", () => {
+  const model = modelOf("#define $API\nnamespace f { $API int a; }");
+  expect(problems(model)).toEqual([]);
+});
+
+it("shows attributes after the name of a namespace", () => {
+  const model = modelOf("#define F_OLD __attribute__((deprecated))\nnamespace f __attribute__((deprecated)) { namespace g F_OLD { int x; } }");
+  expect(problems(model)).toEqual([]);
+  expect(Object.values(model.symbols).filter(({ kind }) => kind === "namespace").map(({ signature, attributes }) => [textOf(signature), attributes])).toEqual([
+    ["namespace f __attribute__((deprecated))", ["__attribute__((deprecated))"]], ["namespace g F_OLD", ["F_OLD"]],
+  ]);
+});
+
+describe("the arguments of a macro", () => {
+  const signatures = (code: string): string[] => {
+    const model = modelOf(code);
+    expect(problems(model).filter((problem) => !problem.startsWith("clang-error"))).toEqual([]);
+    return Object.values(model.symbols).filter(({ kind }) => kind !== "macro").map(({ signature }) => textOf(signature));
+  };
+
+  it("are shown, also those that stand for nothing elsewhere", () => {
+    const code = "#define API\n#define DECLARE(a, n) a void n()\n#define F_TYPE(x) x\nnamespace f { DECLARE(API, go); F_TYPE(API int) API a; }";
+    expect(signatures(code)).toEqual(["namespace f", "DECLARE(API, go)", "F_TYPE(API int) a"]);
+  });
+
+  it("can have a bracket that only the macro closes, or nothing does", () => {
+    expect(signatures("#define F_CHOOSE(a, b) b\n#define F_OPEN namespace f {\nF_CHOOSE(namespace std {, F_OPEN)\nstruct A {};\n}")).toEqual(["F_CHOOSE(namespace std {, F_OPEN)", "struct A"]);
+  });
+});
+
+it("a comment before the ; or , after a macro that declares something is about that", () => {
+  const model = modelOf(`#define FIELD(t, n) t n
+#define X(n) n
+namespace f {
+struct A { FIELD(int, x) /**< The size. */; };
+enum E { X(Red) /**< Red. */, X(Blue) /**< Blue. */ };
+}`);
+  expect(problems(model)).toEqual([]);
+  expect(Object.values(model.symbols).flatMap(({ name, docs }) => (docs ? [[name, docs.brief]] : []))).toEqual([
+    ["x", [{ type: "text", text: "The size." }]], ["Red", [{ type: "text", text: "Red." }]], ["Blue", [{ type: "text", text: "Blue." }]],
+  ]);
+});
+
+it("accepts a comment and a new line inside a pragma", () => {
+  expect(problems(modelOf('namespace f { _Pragma /* why */ ("once") int a; _Pragma \\\n("once") int b; }'))).toEqual([]);
+});

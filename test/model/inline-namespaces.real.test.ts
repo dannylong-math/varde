@@ -122,4 +122,39 @@ struct A {};
 } }`);
     expect(lines(blocks, /^: See/)).toEqual([": See {there -> f#there}."]);
   });
+
+  it("are only those that are inline themselves", () => {
+    const parts = modelOf("namespace f::inline ext::ut::inline v2 { struct A {}; }");
+    expect(pages(parts)).toEqual(["f f", "f/ut f::ut", "f/ut/A f::ut::A"]);
+    expect(problems(parts)).toEqual([]);
+  });
+
+  it("leave a comment before them to the namespace around them, if both start there", () => {
+    for (const begin of ["#define F_BEGIN namespace f { inline namespace v1 {\n/// About f.\nF_BEGIN", "/// About f.\nnamespace f::inline v1 { inline namespace v2 {"]) {
+      const model = modelOf(`${begin}\nstruct A {};\n}}`);
+      expect(pages(model)).toEqual(["f f", "f/A f::A"]);
+      expect(lines(model, /^:/)).toEqual([": About f."]);
+    }
+  });
+
+  it("are left out of a class that a template befriends by its full name", () => {
+    // As in nlohmann/json. Clang takes this for a new class, `f::Friend`.
+    const model = modelOf(`namespace f { inline namespace v1 {
+template <class T> struct Friend {};
+template <class T> class Box { template <class> friend struct ::f::Friend; };
+} }`);
+    expect(pages(model).sort()).toEqual(["f f", "f/Box f::Box", "f/Friend f::Friend"]);
+  });
+
+  it("are left out of names in guides, also when they are hidden themselves", () => {
+    const hidden = modelOf("namespace f { inline namespace v1 { namespace sub { struct A {}; } } }", { namespaces: ["f::sub"] });
+    const names = new Names(hidden, ["f::sub"]);
+    expect(["f::sub::A", "f::v1::sub::A", "A"].map((name) => names.link(name).kind)).toEqual(["found", "found", "found"]);
+  });
+
+  it("have a page when they are in a group", () => {
+    const grouped = modelOf("/// @defgroup core Core\n/// About.\n\nnamespace f {\n/// @ingroup core\ninline namespace v1 { struct Box {}; } }");
+    expect(pages(grouped)).toContain("f/v1 f::v1");
+    expect(grouped.pages["topics/core"]?.children).toEqual(["f/v1"]);
+  });
 });

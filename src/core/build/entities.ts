@@ -12,6 +12,7 @@ import type { ResolvedOptions } from "../options.ts";
 import type { RawDecl, RawProgram, SourceRange, SymbolKind, Token } from "../raw.ts";
 import type { Attachments, Membership, Part } from "./attach.ts";
 import { withDefaults } from "./defaults.ts";
+import { isInline } from "./inline.ts";
 import type { SourceText } from "./source.ts";
 import { push } from "./tree.ts";
 
@@ -71,7 +72,7 @@ export function mergeDeclarations(program: RawProgram, attached: Attachments, so
   const byId = new Map<string, RawDecl[]>();
   for (const decl of program.decls) push(byId, decl.id, decl);
   const entities = new Map<string, Entity>();
-  for (const [id, decls] of byId) entities.set(id, merge(id, decls, attached, sources));
+  for (const [id, decls] of byId) entities.set(id, merge(id, decls, byId, attached, sources));
   for (const entity of entities.values()) {
     entity.scope = entities.get(entity.main.parent ?? "") ?? null;
     entity.scope?.children.push(entity);
@@ -79,7 +80,17 @@ export function mergeDeclarations(program: RawProgram, attached: Attachments, so
   return entities;
 }
 
-function merge(id: string, written: readonly RawDecl[], attached: Attachments, sources: ReadonlyMap<string, SourceText>): Entity {
+/** The names of the template parameters of the classes that a declaration stands in. */
+function outerNames(decl: RawDecl, byId: ReadonlyMap<string, RawDecl[]>): Set<string> {
+  const names = new Set<string>();
+  const isAround = ({ range: { file, start, end } }: RawDecl): boolean => file === decl.range.file && start <= decl.range.start && decl.range.end <= end;
+  for (let scope = byId.get(decl.parent ?? "")?.find(isAround); scope; scope = byId.get(scope.parent ?? "")?.find(isAround)) {
+    for (const { name } of scope.templateParams) if (name !== null) names.add(name);
+  }
+  return names;
+}
+
+function merge(id: string, written: readonly RawDecl[], byId: ReadonlyMap<string, RawDecl[]>, attached: Attachments, sources: ReadonlyMap<string, SourceText>): Entity {
   const membershipOf = (decl: RawDecl): Membership => attached.memberships.get(decl) as Membership;
   const partsOf = (decl: RawDecl): Part[] => attached.decls.get(decl) ?? [];
   const rank = (decl: RawDecl): number => (decl.isFriend ? 2 : membershipOf(decl).isHome ? 0 : 1);
@@ -88,11 +99,12 @@ function merge(id: string, written: readonly RawDecl[], attached: Attachments, s
   const documented = decls.find((decl) => partsOf(decl).some(hasDocs));
   const definition = written.find(({ isDefinition }) => isDefinition);
   const shown = isTag(first.kind) ? definition : decls.find((decl) => rank(decl) === rank(first) && partsOf(decl).some(hasDocs));
-  const main = withDefaults(shown ?? first, decls, sources);
+  const own = shown ?? first;
+  const main = withDefaults(own, decls, outerNames(own, byId), sources);
 
   const named = first.kind === "namespace" ? (attached.namespaces.get(first.qualifiedName) ?? []) : [];
   const parts = [...decls.flatMap((decl) => partsOf(decl).map((part) => ({ ...part, names: namesIn([decl], main) }))), ...named];
-  const own = parts.flatMap(({ entry }) => entry.groups.map(({ id: group, ...position }) => ({ id: group, position, file: entry.range.file })));
+  const ownGroups = parts.flatMap(({ entry }) => entry.groups.map(({ id: group, ...position }) => ({ id: group, position, file: entry.range.file })));
   const isDocumented = parts.some(hasDocs);
   // One comment is enough to hide something, whatever others say. But a namespace is not hidden by a comment about
   // the part of it that is in one header.
@@ -103,7 +115,7 @@ function merge(id: string, written: readonly RawDecl[], attached: Attachments, s
     location: (documented ?? definition ?? main).range,
     // A definition with `inline` may be in a header of its own, which the one with the declaration includes.
     included: (isTag(first.kind) ? definition : decls.find((decl) => rank(decl) === rank(first) && !decl.isDefinition)) ?? first,
-    groups: own.length > 0 ? own : decls.flatMap((decl) => membershipOf(decl).groups),
+    groups: ownGroups.length > 0 ? ownGroups : decls.flatMap((decl) => membershipOf(decl).groups),
     section: decls.map((decl) => membershipOf(decl).section).find((section) => section !== null) ?? null,
     children: [],
     scope: null,
@@ -226,6 +238,6 @@ export function listSuppressed(entities: ReadonlyMap<string, Entity>, rules: Rea
     if (!rule) return [];
     const { qualifiedName } = first as RawDecl;
     const own = main.isAnonymous ? `${qualifiedName === "" ? "" : "::"}(${main.kind})` : (main.specializationArgs ?? "");
-    return [{ id, qualifiedName: qualifiedName + own, kind: main.kind, rule }];
+    return [{ id, qualifiedName: qualifiedName + own, kind: main.kind, rule, ...(isInline(main) ? { isInline: true as const } : {}) }];
   });
 }

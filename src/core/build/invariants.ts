@@ -6,6 +6,7 @@ import type { Documentation, Model, Problem, SymbolRef } from "../model.ts";
 import type { RawDecl, RawProgram, Token } from "../raw.ts";
 import type { DocsEntry, ParsedComment } from "../comments/parse.ts";
 import type { SourceText } from "./source.ts";
+import { refIn } from "./documents.ts";
 import { isTag, textOf } from "./entities.ts";
 import { visitDocs } from "./tree.ts";
 
@@ -159,8 +160,9 @@ function wordsOf(value: unknown, isRead: boolean): string[] {
   if (typeof value === "string") return value.match(/[\p{L}\p{N}]+/gu) ?? [];
   if (Array.isArray(value)) return value.flatMap((one) => wordsOf(one, isRead));
   if (typeof value !== "object" || value === null) return [];
-  const { type, ref, children } = value as { type?: unknown; ref?: SymbolRef; children?: { text?: string }[] };
-  if (isRead && type === "symbol" && children?.length === 1 && children[0]?.text === ref?.query) return [];
+  const { type, ref, url, children } = value as { type?: unknown; ref?: SymbolRef; url?: string; children?: { text?: string }[] };
+  const query = type === "symbol" ? ref?.query : type === "link" ? refIn(url as string) : undefined;
+  if (isRead && query !== undefined) return children?.length === 1 && children[0]?.text === query ? [] : wordsOf(children, isRead);
   return Object.entries(value).flatMap(([key, inner]) => (NO_TEXT.has(key) ? [] : wordsOf(inner, isRead)));
 }
 
@@ -174,9 +176,9 @@ function checkSignatures({ program: { decls, files }, sources }: Evidence): Prob
   for (const decl of decls) if (decl.kind !== "namespace") starts.set(startOf(decl), (starts.get(startOf(decl)) ?? 0) + 1);
   const squash = (text: string): string => text.replace(/\\\r?\n|\s+/g, "");
   // What signatures leave out must be the use of a macro or pragma, and nothing else.
-  const wrong = files.flatMap(({ path, text, noise }) => noise.flatMap(({ start, end }) => {
-    const left = text.slice(start, end);
-    if (/^[\p{L}_][\p{L}\p{N}_]*(?:\s*\([^]*\))?$/u.test(left)) return [];
+  const wrong = files.flatMap(({ path, noise }) => noise.flatMap(({ start, end }) => {
+    const left = (sources.get(path) as SourceText).uncommented.slice(start, end).replace(/\\\r?\n/g, " ");
+    if (/^[\p{L}_$][\p{L}\p{N}_$]*(?:\s*\([^]*\))?$/u.test(left)) return [];
     return [violation(`Signatures leave out something that is no macro: ${left}`, { file: path, ...(sources.get(path) as SourceText).position(start) })];
   }));
   return [...wrong, ...decls.flatMap((decl) => {

@@ -135,7 +135,7 @@ const NOWHERE: SourceRange = { file: "", start: 0, end: 0, line: 0, column: 0, e
 /** What `Lookup` reads of the symbols. The rest is left empty: it was used up when the model was made. */
 function entitiesOf({ symbols, suppressed, inlineNamespaces = [] }: Model): Map<string, Entity> {
   const entities = new Map<string, Entity>();
-  const leftOut = inlineNamespaces.map((one) => ({ ...one, kind: "namespace" as const }));
+  const leftOut = inlineNamespaces.map((one) => ({ ...one, kind: "namespace" as const, isInline: true }));
   const others = [...suppressed, ...leftOut];
   const fullName = fullNames(symbols, others);
   for (const symbol of Object.values(symbols)) entities.set(symbol.id, entityOf(symbol.id, { ...hiddenDecl(symbol), ...shownDecl(symbol) }, fullName(symbol)));
@@ -151,7 +151,7 @@ function entitiesOf({ symbols, suppressed, inlineNamespaces = [] }: Model): Map<
     if (!parts || !own) continue;
     const parent = scopes.get(parts.slice(0, -1).map(({ name, args }) => name + args).join("::"))?.[0] ?? null;
     const isLeftOut = leftOut.some(({ id }) => id === one.id);
-    const decl = { ...hiddenDecl(one), name: own.name, specializationArgs: own.args || null, parent, attributes: isLeftOut ? ["inline"] : [] };
+    const decl = { ...hiddenDecl(one), name: own.name, specializationArgs: own.args || null, parent, attributes: one.isInline ? ["inline"] : [] };
     entities.set(one.id, { ...entityOf(one.id, decl, one.qualifiedName), isLeftOut, rule: "rule" in one ? one.rule : null });
   }
   for (const entity of entities.values()) {
