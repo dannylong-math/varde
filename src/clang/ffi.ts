@@ -71,7 +71,9 @@ export type LocationMode = "expansion" | "file";
 export interface ClangToken {
   kind: "punctuation" | "keyword" | "identifier" | "literal" | "comment";
   text: string;
-  extent: Extent;
+  /** UTF-8 byte offsets in the file. */
+  start: number;
+  end: number;
   /** The syntax-tree node that the token belongs to; only when asked for. */
   cursor: Cursor | null;
 }
@@ -111,7 +113,13 @@ const CXString = koffi.struct({ data: "const void *", flags: "unsigned int" });
 const CXCursor = koffi.struct({ kind: "int", xdata: "int", data: koffi.array("const void *", 3) });
 const CXType = koffi.struct({ kind: "int", data: koffi.array("void *", 2) });
 const CXToken = koffi.struct({ int_data: koffi.array("unsigned int", 4), ptr_data: "void *" });
+const TOKEN_SIZE = koffi.sizeof(CXToken);
 const CXSourceLocation = koffi.struct({ ptr_data: koffi.array("const void *", 2), int_data: "unsigned int" });
+interface RawLocation {
+  int_data: number;
+}
+/** Positions from here on are of what macros have produced. */
+const IN_MACRO = 2 ** 31;
 const CXSourceRange = koffi.struct({
   ptr_data: koffi.array("const void *", 2),
   begin_int_data: "unsigned int",
@@ -134,7 +142,6 @@ const answer = { file: new BigUint64Array(1), line: new Uint32Array(1), column: 
 // Declared `unknown` because koffi doesn't export the type, which `tsc` would have to name in `ffi.d.ts`.
 const outPointer: unknown = koffi.out(koffi.pointer("void *"));
 const outUnsigned: unknown = koffi.out(koffi.pointer("unsigned int"));
-const outSize: unknown = koffi.out(koffi.pointer("size_t"));
 
 type CType = Parameters<typeof koffi.sizeof>[0];
 
@@ -164,10 +171,10 @@ const FUNCTIONS = {
   clang_getDiagnosticLocation: [CXSourceLocation, ["void *"]],
   clang_getDiagnosticOption: [CXString, ["void *", "void *"]],
 
-  clang_getFileContents: ["void *", ["void *", "void *", outSize]],
   clang_getFile: ["void *", ["void *", "str"]],
   clang_getFileName: [CXString, ["void *"]],
   clang_getLocationForOffset: [CXSourceLocation, ["void *", "void *", "unsigned int"]],
+  clang_equalLocations: ["unsigned int", [CXSourceLocation, CXSourceLocation]],
   clang_getRange: [CXSourceRange, [CXSourceLocation, CXSourceLocation]],
   clang_getRangeStart: [CXSourceLocation, [CXSourceRange]],
   clang_getRangeEnd: [CXSourceLocation, [CXSourceRange]],
@@ -175,7 +182,7 @@ const FUNCTIONS = {
   clang_getExpansionLocation: ["void", [CXSourceLocation, "void *", "void *", "void *", "void *"]],
   clang_getFileLocation: ["void", [CXSourceLocation, "void *", "void *", "void *", "void *"]],
   clang_Location_isInSystemHeader: ["int", [CXSourceLocation]],
-  clang_getSkippedRanges: ["void *", ["void *", "void *"]],
+  clang_getAllSkippedRanges: ["void *", ["void *"]],
   clang_disposeSourceRangeList: ["void", ["void *"]],
 
   clang_tokenize: ["void", ["void *", CXSourceRange, outPointer, outUnsigned]],
@@ -183,7 +190,6 @@ const FUNCTIONS = {
   clang_disposeTokens: ["void", ["void *", "void *", "unsigned int"]],
   clang_getTokenKind: ["int", [CXToken]],
   clang_getTokenSpelling: [CXString, ["void *", CXToken]],
-  clang_getTokenLocation: [CXSourceLocation, ["void *", CXToken]],
   clang_getTokenExtent: [CXSourceRange, ["void *", CXToken]],
 
   clang_getTranslationUnitCursor: [CXCursor, ["void *"]],
@@ -414,7 +420,7 @@ export class Libclang {
 
     const handle = { pointer: out[0] as Pointer };
     try {
-      return use(new TranslationUnit(api, handle, (value) => this.#string(value), (cursor) => this.#visit(cursor)));
+      return use(new TranslationUnit(api, handle, request.unsaved ?? {}, (value) => this.#string(value), (cursor) => this.#visit(cursor)));
     } finally {
       api.clang_disposeTranslationUnit(handle.pointer);
       handle.pointer = null;
@@ -443,10 +449,14 @@ export class Libclang {
 export class TranslationUnit {
   readonly #library: Api;
   readonly #handle: { readonly pointer: Pointer };
+  readonly #unsaved: Readonly<Record<string, string>>;
   readonly #string: (value: unknown) => string;
   readonly #visit: (cursor: Cursor) => Cursor[];
   readonly #fileNames = new Map<Pointer, string>();
-  readonly #texts = new Map<Pointer, Buffer>();
+  readonly #texts = new Map<Pointer, Buffer | null>();
+  /** See `#at`. */
+  readonly #starts = new Map<Pointer, number>();
+  #isCounted: boolean | undefined;
   readonly #cursorKinds = new Map<number, string>();
   readonly #typeKinds = new Map<number, string>();
 
@@ -454,11 +464,13 @@ export class TranslationUnit {
   constructor(
     api: Api,
     handle: { readonly pointer: Pointer },
+    unsaved: Readonly<Record<string, string>>,
     string: (value: unknown) => string,
     visit: (cursor: Cursor) => Cursor[],
   ) {
     this.#library = api;
     this.#handle = handle;
+    this.#unsaved = unsaved;
     this.#string = string;
     this.#visit = visit;
   }
@@ -701,13 +713,25 @@ export class TranslationUnit {
     return this.#api.clang_Location_isInSystemHeader(this.#api.clang_getCursorLocation(this.#own(cursor))) !== 0;
   }
 
-  /** Parts of a file that `#if` left out. Needs `preprocessing`. */
-  skippedRanges(file: string): Extent[] {
-    const list = this.#api.clang_getSkippedRanges(this.#handle.pointer, this.#file(file)) as Pointer;
+  /** Parts that `#if` left out where a file was included first, by file. Needs `preprocessing`. */
+  skippedRanges(): Map<string, ByteRange[]> {
+    const list = this.#api.clang_getAllSkippedRanges(this.#handle.pointer) as Pointer;
     try {
       const { count, ranges } = koffi.decode(list, CXSourceRangeList) as { count: number; ranges: Pointer };
       const all = count === 0 ? [] : (koffi.decode(ranges, CXSourceRange, count) as unknown[]);
-      return all.map((range) => this.#extent(range, "expansion"));
+      const byFile = new Map<string, ByteRange[]>();
+      for (const range of all) {
+        const { start, end } = this.#extent(range, "expansion");
+        if (start.file === null) continue;
+        // A file that is included again is listed again, usually as skipped by its own include guard.
+        const first = this.#at(this.#file(start.file), start.offset);
+        if (this.#api.clang_equalLocations(first, this.#api.clang_getRangeStart(range)) === 0) continue;
+        const known = byFile.get(start.file);
+        const one = { file: start.file, start: start.offset, end: end.offset };
+        if (known) known.push(one);
+        else byFile.set(start.file, [one]);
+      }
+      return byFile;
     } finally {
       this.#api.clang_disposeSourceRangeList(list);
     }
@@ -720,56 +744,92 @@ export class TranslationUnit {
    * `referenced` gives the symbol that it names.
    */
   tokens(range: ByteRange, options: { annotate?: boolean } = {}): ClangToken[] {
+    const file = this.#file(range.file);
+    return this.#tokenize(file, this.#api.clang_getRange(this.#at(file, range.start), this.#at(file, range.end)), range.end, options);
+  }
+
+  /** The tokens of what a cursor stands for. None if it is in no file. */
+  tokensOf(cursor: Cursor): ClangToken[] {
+    const { end } = this.extent(cursor);
+    return end.file === null ? [] : this.#tokenize(this.#file(end.file), this.#api.clang_getCursorExtent(this.#own(cursor)), end.offset, {});
+  }
+
+  #tokenize(file: Pointer, range: unknown, last: number, options: { annotate?: boolean }): ClangToken[] {
     const api = this.#api;
     const unit = this.#handle.pointer;
-    const file = this.#file(range.file);
-    const start = api.clang_getLocationForOffset(unit, file, range.start);
-    const end = api.clang_getLocationForOffset(unit, file, range.end);
     const outTokens: [Pointer] = [null];
     const outCount: [number] = [0];
-    api.clang_tokenize(unit, api.clang_getRange(start, end), outTokens, outCount);
+    api.clang_tokenize(unit, range, outTokens, outCount);
     const [pointer] = outTokens;
     const [count] = outCount;
     if (count === 0) return [];
     try {
-      const contents = this.#contents(file);
       const cursors = options.annotate ? this.#annotate(pointer, count) : null;
-      const tokens = koffi.decode(pointer, CXToken, count) as unknown[];
-      return tokens
-        .map((token, i): ClangToken => {
-          const text = this.#string(api.clang_getTokenSpelling(unit, token));
-          return {
-            kind: TOKEN_KINDS[api.clang_getTokenKind(token) as number] as ClangToken["kind"],
-            text,
-            extent: this.#tokenExtent(token, text, contents),
-            cursor: cursors ? (cursors[i] as Cursor) : null,
-          };
-        })
+      const contents = this.#contents(file);
+      const layout = contents && this.#tokenLayout(pointer, count, contents);
+      const tokens = layout ? [] : (koffi.decode(pointer, CXToken, count) as unknown[]);
+      const list: ClangToken[] = [];
+      for (let i = 0; i < count; i++) {
+        const token = layout?.(i) ?? this.#askToken(tokens[i] ?? this.#tokenAt(pointer, i));
         // Clang includes the token that begins exactly at the end.
-        .filter((token) => token.extent.start.offset < range.end);
+        if (token.start < last) list.push({ ...token, cursor: cursors ? (cursors[i] as Cursor) : null });
+      }
+      return list;
     } finally {
       api.clang_disposeTokens(unit, pointer, count);
     }
   }
 
-  /** Clang is slow to say where a token ends, and there are many. */
-  #tokenExtent(token: unknown, text: string, contents: Buffer): Extent {
-    const start = this.#location(this.#api.clang_getTokenLocation(this.#handle.pointer, token), "file");
-    const bytes = Buffer.from(text);
-    const end = start.offset + bytes.length;
-    // They differ when a backslash and a line break are inside the token.
-    if (bytes.equals(contents.subarray(start.offset, end))) return { start, end: { file: start.file, offset: end } };
-    return this.#extent(this.#api.clang_getTokenExtent(this.#handle.pointer, token), "file");
+  #tokenAt(tokens: Pointer, i: number): unknown {
+    return koffi.decode(tokens, i * TOKEN_SIZE, CXToken);
   }
 
-  /** What Clang read, which is not always what is on disk. */
-  #contents(file: Pointer): Buffer {
+  /** What libclang's functions say about a token. */
+  #askToken(token: unknown): Omit<ClangToken, "cursor"> {
+    const api = this.#api;
+    const unit = this.#handle.pointer;
+    const { start, end } = this.#extent(api.clang_getTokenExtent(unit, token), "file");
+    return {
+      kind: TOKEN_KINDS[api.clang_getTokenKind(token) as number] as ClangToken["kind"],
+      text: this.#string(api.clang_getTokenSpelling(unit, token)),
+      start: start.offset,
+      end: end.offset,
+    };
+  }
+
+  /**
+   * Reads tokens from Clang's memory. Asking for each takes six calls, which for a library with millions of tokens is
+   * longer than parsing it. Clang does not document the layout, although it has been the same since 2010: kind, position
+   * and length. So this compares some tokens with the answers of the functions, and gives null if any differs.
+   *
+   * The function that it gives returns null for a token that has to be asked for, because a line break is inside it.
+   */
+  #tokenLayout(pointer: Pointer, count: number, contents: Buffer): ((i: number) => Omit<ClangToken, "cursor"> | null) | null {
+    const data = new Uint32Array(koffi.view(pointer, count * TOKEN_SIZE).slice(0));
+    const field = (i: number, at: number): number => data[(i * TOKEN_SIZE) / 4 + at] as number;
+    const first = this.#askToken(this.#tokenAt(pointer, 0));
+    // Positions count through all files, so all in one file differ from the offset by the same number.
+    const base = field(0, 1) - first.start;
+    const read = (i: number): Omit<ClangToken, "cursor"> | null => {
+      const start = field(i, 1) - base;
+      const end = start + field(i, 2);
+      const kind = TOKEN_KINDS[field(i, 0)] as ClangToken["kind"];
+      const text = contents.toString("utf8", start, end);
+      return kind !== "comment" && /[\\?]/.test(text) ? null : { kind, text, start, end };
+    };
+    const isSame = (i: number): boolean => {
+      const [mine, asked] = [read(i), this.#askToken(this.#tokenAt(pointer, i))];
+      return mine === null || (mine.kind === asked.kind && mine.text === asked.text && mine.start === asked.start && mine.end === asked.end);
+    };
+    return [0, 1, 2, count >> 2, count >> 1, count - 2, count - 1].filter((i) => i >= 0 && i < count).every(isSame) ? read : null;
+  }
+
+  /** Null for files that the caller did not give, because what is on disk may have changed since Clang read it. */
+  #contents(file: Pointer): Buffer | null {
     let text = this.#texts.get(file);
     if (text === undefined) {
-      const size: [number] = [0];
-      const start = this.#api.clang_getFileContents(this.#handle.pointer, file, size);
-      // A copy, because Clang's memory is released with the unit.
-      text = Buffer.from(Buffer.from(koffi.view(start, size[0])));
+      const unsaved = this.#unsaved[this.#fileName(file) as string];
+      text = unsaved === undefined ? null : Buffer.from(unsaved);
       this.#texts.set(file, text);
     }
     return text;
@@ -865,8 +925,31 @@ export class TranslationUnit {
 
   #location(location: unknown, mode: LocationMode): Location {
     this.#api[LOCATION_FUNCTIONS[mode]](location, answer.file, null, null, answer.offset);
-    return { file: this.#fileName(answer.file[0] || null), offset: answer.offset[0] as number };
+    const file = answer.file[0] || null;
+    const offset = answer.offset[0] as number;
+    const position = (location as RawLocation).int_data;
+    if (file !== null && position < IN_MACRO) {
+      const start = position - offset;
+      if (!((this.#starts.get(file) ?? IN_MACRO) <= start)) this.#starts.set(file, start);
+    }
+    return { file: this.#fileName(file), offset };
   }
+
+  /**
+   * A place in a file, where it was included first. For each question, libclang's own function looks through everything
+   * that Clang has read. But positions count through all files, so the start of a file follows from any place in it
+   * that was seen before. Clang does not document that, so the first result is compared with that function.
+   */
+  #at(file: Pointer, offset: number): RawLocation {
+    const ask = (): RawLocation => this.#api.clang_getLocationForOffset(this.#handle.pointer, file, offset) as RawLocation;
+    const start = this.#starts.get(file);
+    if (start === undefined || this.#isCounted === false) return ask();
+    this.#sample ??= ask();
+    const place = { ...this.#sample, int_data: start + offset };
+    this.#isCounted ??= place.int_data === this.#sample.int_data;
+    return this.#isCounted ? place : this.#sample;
+  }
+  #sample: RawLocation | undefined;
 
   #lineLocation(location: unknown): LineLocation {
     this.#api.clang_getFileLocation(location, null, answer.line, answer.column, null);

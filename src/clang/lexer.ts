@@ -91,8 +91,8 @@ export function lex(
   /** Whether the token before this one was left out. */
   let commented = false;
   for (const token of tokens) {
-    const start = source.index(token.extent.start.offset);
-    const end = source.index(token.extent.end.offset);
+    const start = source.index(token.start);
+    const end = source.index(token.end);
     const between = source.text.slice(previousEnd, start);
     // A directive goes on to the first line break without a backslash before it.
     const newLine = previousEnd === 0 || /(^|[^\\\r])\r?[\n\r]/.test(between);

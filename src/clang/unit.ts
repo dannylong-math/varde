@@ -210,10 +210,10 @@ class UnitReader {
 
   /** The text of a macro's definition, from its name on. Null if it is not in a file. */
   #definitionTokens(definition: Cursor): readonly ClangToken[] | null {
-    const { start, end } = this.#unit.extent(definition);
+    const { start } = this.#unit.extent(definition);
     if (start.file === null) return null;
     const place = `${start.file}:${start.offset}`;
-    const tokens = this.#macroTokens.get(place) ?? this.#unit.tokens({ file: start.file, start: start.offset, end: end.offset });
+    const tokens = this.#macroTokens.get(place) ?? this.#unit.tokensOf(definition);
     this.#macroTokens.set(place, tokens);
     return tokens;
   }
@@ -223,7 +223,7 @@ class UnitReader {
     const tokens = this.#definitionTokens(definition);
     if (tokens === null) return this.#unit.is(definition, "functionLikeMacro");
     const [name, next] = tokens;
-    return next?.text === "(" && next.extent.start.offset === name?.extent.end.offset;
+    return next?.text === "(" && next.start === name?.end;
   }
 
   /** The tokens in the definition of a macro. */
@@ -324,11 +324,11 @@ class UnitReader {
     }
     const skipped = new Map<string, Span[]>();
     const noise = new Map<string, Span[]>();
+    const ranges = unit.skippedRanges();
     for (const facts of this.#headers) {
       const { source, clangPath } = facts;
-      const spans = unit
-        .skippedRanges(clangPath)
-        .map(({ start, end }) => ({ start: source.index(start.offset), end: source.index(end.offset) }))
+      const spans = (ranges.get(clangPath) ?? [])
+        .map(({ start, end }) => ({ start: source.index(start), end: source.index(end) }))
         // When a header is included again, its include guard skips everything that was read the first time.
         .filter(({ start, end }) => !(used.get(facts) ?? []).some((index) => start <= index && index < end));
       skipped.set(source.path, spans);
@@ -716,15 +716,14 @@ class UnitReader {
     const unit = this.#unit;
     const { facts, index } = this.#locateCursor(cursor) as { facts: HeaderFacts; index: number };
     const { source } = facts;
-    const { start, end } = unit.extent(cursor);
+    const { end } = unit.extent(cursor);
     const name = unit.spelling(cursor);
     const usr = unit.usr(cursor);
     const count = (this.#macroCounts.get(usr) ?? 0) + 1;
     this.#macroCounts.set(usr, count);
     const id = count === 1 ? usr : `${usr}~${count}`;
     this.#macroIds.set(placeOf(facts, index), id);
-    const tokens = unit
-      .tokens({ file: facts.clangPath, start: start.offset, end: end.offset })
+    const tokens = (this.#definitionTokens(cursor) ?? [])
       .filter(({ kind }) => kind !== "comment");
     const hash = source.text.lastIndexOf("#", index);
     const signature: Token[] = [text("#define "), { kind: "symbol", text: name, target: id }];
@@ -741,7 +740,7 @@ class UnitReader {
           signature.push(text("..."));
         } else {
           const isVariadic = token.text === "...";
-          const range = source.range(source.index(token.extent.start.offset), source.index(token.extent.end.offset));
+          const range = source.range(source.index(token.start), source.index(token.end));
           previous = { name: isVariadic ? null : token.text, type: isVariadic ? [text("...")] : [], default: null, range };
           params.push(previous);
           append(signature, isVariadic ? text("...") : { kind: "param", text: token.text });

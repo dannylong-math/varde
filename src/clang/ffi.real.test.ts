@@ -468,7 +468,7 @@ describe("locations and tokens", () => {
         ["comment", "// é"],
       ]);
       expect(tokens.every((token) => token.cursor === null)).toBe(true);
-      expect(tokens[5]?.extent.end.offset).toBe(end);
+      expect(tokens[5]?.end).toBe(end);
       // The token that starts just after the range is not part of it.
       expect(unit.tokens({ file: FILE, start: 0, end: 4 }).map((token) => token.text)).toEqual(["int"]);
       expect(unit.tokens({ file: FILE, start: text.length + 1, end: text.length + 1 })).toEqual([]);
@@ -480,7 +480,7 @@ describe("locations and tokens", () => {
     const text = "int lo\\\nng_name = 1;";
     parse(text, (unit) => {
       const token = unit.tokens({ file: FILE, start: 0, end: text.length })[1];
-      expect(token).toMatchObject({ text: "long_name", extent: { start: { offset: 4 }, end: { offset: text.indexOf(" =") } } });
+      expect(token).toMatchObject({ text: "long_name", start: 4, end: text.indexOf(" =") });
     });
   });
 
@@ -506,11 +506,10 @@ describe("locations and tokens", () => {
   it("lists what the preprocessor skipped", () => {
     const text = "#if 0\nint a;\n#endif\nint b;\n";
     parse(text, (unit) => {
-      const ranges = unit.skippedRanges(FILE);
-      expect(ranges.map(({ start, end }) => [start.offset, end.offset])).toEqual([[0, text.indexOf("endif") + 5]]);
+      expect(unit.skippedRanges()).toEqual(new Map([[FILE, [{ file: FILE, start: 0, end: text.indexOf("endif") + 5 }]]]));
     });
     parse("int b;\n", (unit) => {
-      expect(unit.skippedRanges(FILE)).toEqual([]);
+      expect(unit.skippedRanges()).toEqual(new Map());
     });
   });
 
