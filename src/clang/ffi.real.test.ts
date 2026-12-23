@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LibclangError, loadLibclang } from "./ffi.ts";
 import type { Cursor, ParseRequest, TranslationUnit } from "./ffi.ts";
@@ -474,6 +477,18 @@ describe("locations and tokens", () => {
       expect(unit.tokens({ file: FILE, start: text.length + 1, end: text.length + 1 })).toEqual([]);
       expect(() => unit.tokens({ file: "/other.hpp", start: 0, end: 1 })).toThrow("not part of this");
     });
+  });
+
+  it("gives the tokens of a macro, also from a file on the disk, but none for one that is built in", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "varde-")), "a.hpp");
+    writeFileSync(file, "#define ONE 1\n");
+    try {
+      const texts = library.parse({ file, args: ["-xc++", "-resource-dir", resourceDir] }, (unit) =>
+        ["ONE", "__cplusplus"].map((name) => unit.tokensOf(some(unit.children(unit.root()).find((cursor) => unit.spelling(cursor) === name) ?? null)).map(({ text }) => text)));
+      expect(texts).toEqual([["ONE", "1"], []]);
+    } finally {
+      rmSync(dirname(file), { recursive: true });
+    }
   });
 
   it("gives the whole range of a token that goes on after a backslash", () => {

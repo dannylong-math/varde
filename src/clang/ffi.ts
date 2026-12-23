@@ -722,10 +722,9 @@ export class TranslationUnit {
       const byFile = new Map<string, ByteRange[]>();
       for (const range of all) {
         const { start, end } = this.#extent(range, "expansion");
-        if (start.file === null) continue;
         // A file that is included again is listed again, usually as skipped by its own include guard.
-        const first = this.#at(this.#file(start.file), start.offset);
-        if (this.#api.clang_equalLocations(first, this.#api.clang_getRangeStart(range)) === 0) continue;
+        const isFirst = (file: string): boolean => this.#api.clang_equalLocations(this.#at(this.#file(file), start.offset), this.#api.clang_getRangeStart(range)) !== 0;
+        if (start.file === null || !isFirst(start.file)) continue;
         const known = byFile.get(start.file);
         const one = { file: start.file, start: start.offset, end: end.offset };
         if (known) known.push(one);
