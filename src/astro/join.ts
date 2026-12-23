@@ -4,8 +4,8 @@
  */
 import { currentRun } from "./run.ts";
 
-// Not every server has `process`.
-const { process } = globalThis as { process?: { env: Record<string, string | undefined> } };
-const worker = process?.env["VARDE_WORKER"];
+// Not every server has `process`, or all of it.
+const { process } = globalThis as { process?: { env?: Record<string, string | undefined> } };
+const worker = process?.env?.["VARDE_WORKER"];
 // eslint-disable-next-line varde/boundaries -- always worker.ts, which Vite must not put into the pages: it uses `node:`
 if (worker && !currentRun()) await import(/* @vite-ignore */ worker);

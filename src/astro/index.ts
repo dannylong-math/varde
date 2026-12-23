@@ -73,6 +73,9 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
           ...readers(() => run),
           load: async (context) => {
             await (await import("./loader.ts")).loadPages(context, run);
+            // Of a build in this process that has failed.
+            collect?.();
+            collect = null;
             if (isParallel && run.loaded) collect = (await import("./crew.ts")).shareRun(run, run.loaded);
           },
         };

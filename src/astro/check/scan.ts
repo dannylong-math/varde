@@ -30,7 +30,8 @@ const MODULE = new URL(`./scan-worker.${import.meta.url.endsWith(".ts") ? "ts" :
 
 const inWorker = (task: Task): Promise<Scan[]> =>
   new Promise((resolve, reject) => {
-    new Worker(MODULE, { workerData: task })
+    // Without the flags of this process: `--input-type` is not allowed for a file.
+    new Worker(MODULE, { workerData: task, execArgv: [] })
       .once("message", resolve)
       .once("error", reject)
       // After a message, this does nothing.

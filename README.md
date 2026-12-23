@@ -245,7 +245,8 @@ Using declarations, what is left out on purpose (`left-out`), low contrast and m
   Change them with `theme`, or with a style sheet in Starlight's `customCss`. Without Starlight, pages of yours that
   `import "virtual:varde/theme"` get the fonts, the colours as CSS variables, and the styles for formulas.
 - **Several cores:** for a library with thousands of pages, `experimental: { parallelPrerender: { workers: 4 } }` in Astro's
-  configuration makes them faster, but takes more memory. For a small one it is slower.
+  configuration makes them faster. Each worker needs memory for the entire library, so `true`, which starts one for almost every core, is
+  rarely better. For a small library it is slower.
 - **Large libraries:** a sidebar with more than 100 links is not repeated in every page. What is in its closed groups comes from one
   small file, with JavaScript; without it, each has a link to a page that lists the same. A site with a `Sidebar` component of its own
   keeps that, with the whole sidebar in each page. List other Starlight plugins that bring one before varde.
