@@ -766,6 +766,7 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 7.1 | Inline namespaces are left out of names and addresses. Both forms can be written |
 | 7.1, 8 | A documented macro in backticks becomes a link, although it has no `::` |
 | 7.1 | `@ref` finds a page, section or anchor before a group, and a group before a symbol. Before, several matches gave no link |
+| 7.1, 10.1 | Of several places with the same id on one page, only the first gets it, with a warning. Before, that stopped the build as a mistake in varde |
 | 7.2 | A member's own `@ingroup` wins from the group of a block around it |
 | 7.4 | Who gets the plain address when two names clash, and topics below `/api/topics/` |
 | 7.5 | One place for each variable, alias, enum and macro; the page "Global scope"; "Operators and friends"; include lines on function pages |

@@ -112,7 +112,7 @@ namespace detail { struct Hidden; }
 void go();
 }`;
     // Also not for what stands in a hidden comment.
-    const hidden = modelOf("namespace f {\nnamespace detail {\n/// @anchor step_1\n/// @internal\n/// @section step_2 Two\nint a;\n}\n/// See @ref step_1 and @ref step_2.\nint b;\n}", { comments: { externalRefs } });
+    const hidden = modelOf("/// @defgroup g G\n/// @{\n/// @}\nnamespace f {\nnamespace detail {\n/// @anchor step_1\n/// @internal\n/// @section step_2 Two\nint a;\n}\n/// See @ref step_1 and @ref step_2.\nint b;\n}", { comments: { externalRefs } });
     expect(lines(hidden, /See/)).toEqual([": See {step_1 ?} and {step_2 ?}."]);
     const model = modelOf(source, { comments: { externalRefs }, namespaces: ["::"] });
     expect(lines(model, /^(:|see:).*step/)).toEqual([

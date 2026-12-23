@@ -240,7 +240,8 @@ template <class T> struct B : A<2, T> {
   });
 
   it("can be of an enum with all its enumerators", () => {
-    const model = modelOf(`#define F_ALL(name) using enum name;
+    const model = modelOf(`#include <limits>
+#define F_ALL(name) using enum name;
 namespace f {
 /// Kinds.
 enum class Kind { one };
@@ -250,11 +251,11 @@ struct Box {
   using enum Kind;
   using enum ::f::Box::In;
 };
-struct Other { F_ALL(Kind) };
+struct Other { F_ALL(Kind) using enum std::float_round_style; };
 namespace g { using namespace f; struct Last { using enum Kind; }; }
 using enum Kind;
 }`);
-    expect(lines(model, /^(using|: All)/)).toEqual(["using Kind -> f::Kind", ": All kinds.", "using In -> f::Box::In", "using Kind -> ?", "using Kind -> f::Kind"]);
+    expect(lines(model, /^(using|: All)/)).toEqual(["using Kind -> f::Kind", ": All kinds.", "using In -> f::Box::In", "using Kind -> ?", "using float_round_style -> ?", "using Kind -> f::Kind"]);
     expect(model.symbols["c:@N@f@S@Box"]?.usings?.map(({ signature }) => signature.map(({ text }) => text).join(""))).toEqual(["using enum Kind", "using enum ::f::Box::In"]);
   });
 
