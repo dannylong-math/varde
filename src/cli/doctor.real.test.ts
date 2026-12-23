@@ -135,10 +135,12 @@ describe("the command", () => {
   });
 
   it("says that Node is too old, before loading code that an old Node cannot load", () => {
-    // On Node 20 the import of `globSync` already fails, so nothing but `main.ts` and the check may be loaded.
+    // On Node 20 the import of `globSync` already fails, so nothing but these files may be loaded.
     const cli = join(root, "cli");
-    mkdirSync(cli);
-    for (const name of ["main.ts", "node-version.ts"]) copyFileSync(new URL(name, import.meta.url), join(cli, name));
+    for (const folder of ["cli", "core"]) mkdirSync(join(root, folder));
+    for (const name of ["cli/main.ts", "cli/node-version.ts", "cli/banner.ts", "core/severity.ts"]) {
+      copyFileSync(new URL(`../${name}`, import.meta.url), join(root, name));
+    }
     writeFileSync(
       join(root, "old.mjs"),
       'Object.defineProperty(process, "versions", { value: { ...process.versions, node: "20.20.2" } });',
@@ -150,6 +152,19 @@ describe("the command", () => {
       status: 1,
       stdout: expect.stringMatching(/✗ Node: 20\.20\.2 is too old.*\n +Fix: nvm install 24/),
     });
+  });
+
+  it("shows its name in a terminal, but not in a result that is for programs", () => {
+    configure();
+    writeFileSync(join(root, "terminal.mjs"), "process.stdout.isTTY = true;");
+    const load = process.versions.bun ? "--preload" : "--import";
+    const show = (...args: string[]): string =>
+      spawnSync(process.execPath, [load, join(root, "terminal.mjs"), main, ...args], {
+        cwd: root, encoding: "utf8", env: { ...process.env, CI: "", NO_COLOR: "1" },
+      }).stdout;
+    expect(show("doctor")).toMatch(/^▟▙ varde 0\.0\.0 · doctor\n\n✓ Node/);
+    expect(show("lint")).toMatch(/^▟▙ varde 0\.0\.0 · lint\n\n/);
+    for (const args of [["lint", "--json"], ["dump"]]) expect(JSON.parse(show(...args))).toBeTypeOf("object");
   });
 
   it("explains itself", () => {

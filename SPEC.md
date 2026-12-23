@@ -223,7 +223,7 @@ Command line, for use outside a site build:
 | `varde lint [--json] [files]` | Check comments without building a site. With files, report only what is in those |
 | `varde dump` | Write the parsed model as JSON, for debugging and tests |
 
-In a terminal, `--help` starts with the logo in large letters, and `doctor` and `lint` with one line that has the name and version. Output that a program reads never has them, nor do `dump` and `lint --json`. The logo is in `docs/logo`.
+In a terminal, `--help` starts with the logo in large letters, and `doctor` and `lint` with one line that has the name and version. Output that a program reads and the logs of CI never have them, nor do `dump` and `lint --json`. The logo is in `docs/logo`.
 
 The site itself is built with the normal `astro dev` and `astro build`.
 

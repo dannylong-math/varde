@@ -40,7 +40,7 @@ async function main(argv: string[]): Promise<number> {
   }
   const { values, positionals } = parsed;
   if (values.help) {
-    console.log(largeBanner(process.stdout, readVersion()) + HELP);
+    console.log(largeBanner(process.stdout, process.env, readVersion) + HELP);
     return 0;
   }
   if (values.version) {
@@ -49,7 +49,7 @@ async function main(argv: string[]): Promise<number> {
   }
   const [command, ...files] = positionals;
   if ((command !== "doctor" && command !== "dump" && command !== "lint") || (files.length > 0 && command !== "lint")) {
-    console.error(command === undefined ? largeBanner(process.stderr, readVersion()) + HELP : `Unknown command: ${positionals.join(" ")}\n\n${HELP}`);
+    console.error(command === undefined ? largeBanner(process.stderr, process.env, readVersion) + HELP : `Unknown command: ${positionals.join(" ")}\n\n${HELP}`);
     return 2;
   }
   if (values.json && command !== "lint") {
@@ -58,7 +58,7 @@ async function main(argv: string[]): Promise<number> {
   }
   // The results of the others are for programs.
   if (command === "doctor" || (command === "lint" && !values.json)) {
-    process.stdout.write(smallBanner(process.stdout, readVersion(), command));
+    process.stdout.write(smallBanner(process.stdout, process.env, readVersion, command));
   }
   const node = checkNode(process.versions.node);
   if (node.status === "failed") {
