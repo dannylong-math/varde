@@ -37,6 +37,7 @@ describe("styles", () => {
     ["tags that only keep their contents", '<span class="x" onclick="y">a</span> <u>b</u>', [p("a b")]],
     ["Markdown and commands inside", "<b>a *b* @p c</b>", [p(styled("strong", "a ", styled("emphasis", "b"), " ", c("c", null)))]],
     ["Markdown around it", "*a <b>c</b>*", [p(styled("emphasis", "a ", styled("strong", "c")))]],
+    ["a displayed formula in a heading", "# <b>a</b> @f[x@f] b", [{ type: "heading", level: 1, children: [styled("strong", "a"), t(" "), { type: "math", tex: "x" }, t(" b")] }]],
     ["the wrong order", "<b>a<i>b</b>c</i>", [p(styled("strong", "a", styled("emphasis", "b")), styled("emphasis", "c"))]],
     // The end is in another part of the tree, so the style ends with that.
     ["a start inside of Markdown only", "*a <b>b* c</b>", [p(styled("emphasis", "a ", styled("strong", "b")), " c")]],

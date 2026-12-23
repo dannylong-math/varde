@@ -190,3 +190,9 @@ it("@relates names the classes of a function", () => {
   expect(entriesOf("@related Box")).toEqual([[["Box", 1, 5]]]);
   expect(entriesOf("@relatedalso Box")).toEqual([[["Box", 1, 5]]]);
 });
+
+it("reports each command whose end is missing", () => {
+  const { problems } = parse("@f$ a @f$b @f$ c");
+  expect(problems.map(({ rule }) => rule)).toEqual(["malformed-command"]);
+  expect(parse("@f[ a\n@f[ b").problems.map(({ rule }) => rule)).toEqual(["malformed-command", "malformed-command"]);
+});
