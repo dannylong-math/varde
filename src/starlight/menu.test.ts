@@ -3,17 +3,23 @@ import { describe, expect, it } from "vitest";
 import { linksOf } from "../astro/check/menu.ts";
 import { createMenu, shorten } from "./menu.ts";
 import type { Menu } from "./menu.ts";
+import type { ApiEntry } from "./place-sidebar.ts";
 
 type Entry = StarlightRouteData["sidebar"][number];
 const link = (label: string, href = `/api/${label}/`, isCurrent = false): Entry => ({ type: "link", label, href, isCurrent, badge: undefined, attrs: {} });
 const group = (label: string, entries: Entry[], collapsed = true): Entry => ({ type: "group", label, entries, collapsed, badge: undefined });
 const many = (name: string, count: number): Entry[] => Array.from({ length: count }, (_, at) => link(`${name}${at}`));
 
+/** As the API's part of the sidebar has it. */
+const known = (entry: Entry): ApiEntry => (entry.type === "group"
+  ? { label: entry.label, entries: entry.entries.map(known), collapsed: entry.collapsed }
+  : { label: entry.label, href: entry.href, place: null, isOverview: entry.label === "Overview" && !entry.href.includes("text") });
+
 const inner = group("Classes", many("Class", 60));
 const topic = group("Topic", [link("Overview", "/api/topic/"), inner, group("Few", many("few", 2))]);
 const spaces = group("Namespaces", [group("a", [link("Overview", "/api/a/"), ...many("A", 45)]), link("b")]);
 const api = group("API", [link("Overview", "/api/"), topic, spaces], false);
-const menu = createMenu(api) as Menu;
+const menu = createMenu(known(api)) as Menu;
 /** `Label (number) > href`, with two spaces for each level. */
 const show = (entries: readonly Entry[], indent = ""): string[] => entries.flatMap((entry) =>
   entry.type === "group" ? [`${indent}${entry.label}`, ...show(entry.entries, `${indent}  `)] : [`${indent}${entry.label} > ${entry.href} ${JSON.stringify(entry.attrs)}`]);
@@ -24,17 +30,17 @@ describe("a long sidebar", () => {
     expect(linksOf(menu.json)[1]).toEqual({ url: "/api/topic/", text: "Overview", isOwn: false });
     // API is 0 and stays open; Few has too little in it.
     expect([...menu.groups.values()].flat().map(({ number }) => number)).toEqual([1, 2, 4, 5]);
-    expect(menu.name).toMatch(/^[\da-f]{12}$/);
+    expect(menu.name).toMatch(/^[\da-f]{16}$/);
   });
 
   it("has another name when anything in it changes", () => {
-    expect(createMenu(group("API", [link("Overview", "/api/"), topic, spaces, link("c")], false))?.name).not.toBe(menu.name);
+    expect(createMenu(known(group("API", [link("Overview", "/api/"), topic, spaces, link("c")], false)))?.name).not.toBe(menu.name);
   });
 
   it("is only made when there are many links", () => {
-    expect(createMenu(group("API", many("x", 100)))).toBeNull();
-    expect(createMenu(group("API", many("x", 101)))).not.toBeNull();
-    expect(createMenu(link("API"))).toBeNull();
+    expect(createMenu(known(group("API", many("x", 100))))).toBeNull();
+    expect(createMenu(known(group("API", many("x", 101))))).not.toBeNull();
+    expect(createMenu(known(link("API")))).toBeNull();
   });
 });
 
@@ -60,6 +66,12 @@ describe("a page", () => {
       "  Namespaces",
     ]);
     expect(indexes).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it("does not take a text with the title Overview for a page that lists the others", () => {
+    const texts = group("Pages", [link("Overview", "/api/text/"), ...many("text", 120)]);
+    const own = group("API", [link("Overview", "/api/"), texts], false);
+    expect(show(shorten([own], createMenu(known(own)) as Menu, "/api/").sidebar)[3]).toBe('    Overview > /api/ {"data-varde-group":1,"data-varde-extra":""}');
   });
 
   it("keeps what is not as in the file: groups that something else has changed, and those of the site", () => {

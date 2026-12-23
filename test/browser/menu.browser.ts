@@ -39,7 +39,7 @@ test("a long menu is the same on every page, as Starlight makes it", async ({ br
 
 test("a long menu is in no page as a whole", () => {
   for (const path of PAGES) {
-    const html = readFileSync(`test/menu/dist${path}index.html`, "utf8");
+    const html = readFileSync(`test/menu/dist/plain${path}index.html`, "utf8");
     const nav = /<nav class="sidebar[^]*?<\/nav>/.exec(html)?.[0] ?? "";
     expect(nav.match(/<a /g)?.length, path).toBeLessThan(100);
   }
@@ -81,6 +81,20 @@ test("a long menu is there before the first picture of the next page, and where 
   expect(missing).toBe(0);
   // The browser moves it a little when the font arrives, to keep what is there in its place.
   expect(Math.abs(top - 420)).toBeLessThanOrEqual(2);
+});
+
+test("a long menu is whole after a click with Astro's router too", async ({ page }) => {
+  await page.goto(`http://localhost:${MENU_SITE.routerPort}${MENU_SITE.base}/api/`);
+  await isWhole(page);
+  const links = await page.locator("varde-menu a").count();
+  await page.evaluate(() => void Object.assign(window, { isSame: true }));
+  await group(page, "Units").locator("> summary").click();
+  await group(page, "Units").getByRole("link", { name: "Unit7", exact: true }).click();
+  await expect(page.locator("h1")).toHaveText(/Unit7/);
+  await isWhole(page);
+  await expect(page.locator("varde-menu a")).toHaveCount(links);
+  // Else the browser has loaded the page itself.
+  expect(await page.evaluate(() => "isSame" in window)).toBe(true);
 });
 
 test("a long menu has no accessibility problems", async ({ page }) => {

@@ -993,6 +993,14 @@ export const FAULTS = [
     browser: { site: "menu", tests: "a long menu is the same on every page" },
   },
   {
+    name: "fill a long sidebar only once with Astro's router",
+    noticedBy: "with Astro's router too",
+    file: "src/starlight/SharedMenu.astro",
+    from: " data-astro-rerun",
+    to: "",
+    browser: { site: "menu", tests: "a long menu is whole after a click" },
+  },
+  {
     name: "load the rest of a long sidebar again for each page",
     noticedBy: "is loaded once",
     file: "src/starlight/SharedMenu.astro",

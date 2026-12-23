@@ -3,7 +3,8 @@ import type { Model, Page, Symbol } from "../core/model.ts";
 import { REFERENCES } from "../core/build/files.ts";
 import { INDEX_TITLE, REFERENCES_TITLE, childrenOf, commonScope, firstTopics, hasReferences, isGlobal, smallKinds, smallSymbols } from "../astro/outline.ts";
 
-export type SidebarItem = { label: string; path: string; anchor?: string } | { label: string; items: SidebarItem[]; collapsed: boolean };
+/** `isOverview`: the first link of a group, to the page that lists what is in it. */
+export type SidebarItem = { label: string; path: string; anchor?: string; isOverview?: true } | { label: string; items: SidebarItem[]; collapsed: boolean };
 
 /** Lists longer than this get a group of their own, which is closed until someone wants it. */
 const LONG = 12;
@@ -44,10 +45,9 @@ const breakable = (name: string): string => {
   return at < 0 ? name : name.slice(0, at) + name.slice(at).replace(/<(?!>)|::|,/g, "$&\u200b");
 };
 
-/** The first link of a group, to the page that lists what is in it. */
 export const OVERVIEW = "Overview";
 
-const whole = (items: SidebarItem[]): SidebarItem => ({ label: INDEX_TITLE, items: [{ label: OVERVIEW, path: "" }, ...items], collapsed: false });
+const whole = (items: SidebarItem[]): SidebarItem => ({ label: INDEX_TITLE, items: [{ label: OVERVIEW, path: "", isOverview: true }, ...items], collapsed: false });
 
 function build(model: Model, groups: Group[]): SidebarItem[] {
   const pages = Object.values(model.pages);
@@ -91,7 +91,7 @@ function build(model: Model, groups: Group[]): SidebarItem[] {
   const group = (page: Page, contents: SidebarItem[]): SidebarItem =>
     contents.length === 0
       ? { label: page.title, path: page.path }
-      : { label: page.title, items: [{ label: OVERVIEW, path: page.path }, ...contents], collapsed: true };
+      : { label: page.title, items: [{ label: OVERVIEW, path: page.path, isOverview: true }, ...contents], collapsed: true };
 
   const topic = (page: Page, above: Page[]): SidebarItem => {
     const children = childrenOf(model, page);

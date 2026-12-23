@@ -12,6 +12,7 @@ interface Props {
 //   where one was. What an earlier page has loaded is in the session storage.
 // - `contents` has what is in each group, in the order of their numbers.
 // - New entries are copies of those that are there, so that they have the classes that Starlight gives them.
+// - Astro's router would run it only once, as it is the same on each page, without `data-astro-rerun`.
 // - When the file does not arrive, the links to the overviews stay.
 
 const { src, indexes } = Astro.props;
@@ -22,7 +23,7 @@ const list = (await Astro.slots.render("default")).replace(/(<sl-sidebar-restore
 
 <varde-menu data-src={src}>
   <Fragment set:html={list} />
-  <script is:inline aria-hidden="true">
+  <script is:inline data-astro-rerun aria-hidden="true">
     (() => {
       const menu = /** @type {HTMLElement} */ (document.currentScript?.parentElement);
       const src = menu.dataset.src ?? "";

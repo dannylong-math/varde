@@ -15,13 +15,13 @@ function plain(path: string): string {
 }
 
 /** The API's part, with addresses. Made once, because it is long and on every page. */
-export type ApiEntry = { label: string; href: string; place: string | null } | { label: string; entries: ApiEntry[]; collapsed: boolean };
+export type ApiEntry = { label: string; href: string; place: string | null; isOverview: boolean } | { label: string; entries: ApiEntry[]; collapsed: boolean };
 
 export function withAddresses(item: SidebarItem, urlOf: (path: string, anchor?: string) => string): ApiEntry {
   if ("items" in item) return { label: item.label, entries: item.items.map((one) => withAddresses(one, urlOf)), collapsed: item.collapsed };
   const href = urlOf(item.path, item.anchor);
   // A link to a place on a page is never the current page.
-  return { label: item.label, href, place: item.anchor === undefined ? plain(href) : null };
+  return { label: item.label, href, place: item.anchor === undefined ? plain(href) : null, isOverview: item.isOverview === true };
 }
 
 /** New objects each time, because other plugins may change them. @param here The current page; null if it doesn't matter. */

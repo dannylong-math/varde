@@ -45,6 +45,11 @@ describe("the rest of a long sidebar", () => {
     expect(run(file(["Models", [["Cubic", "/api/fugacity/Cubic/"]]]))).toEqual(["unresolved-link The page /api/ links to /api/fugacity/Cubic/, but there is no such page"]);
   });
 
+  it("is not missed for pages of an older build, which are only copied", () => {
+    const html = new Map([...pages, ["v1/api/index.html", '<varde-menu data-src="/v1/api/_menu/0a.json"></varde-menu>']] as const);
+    expect(check(html)).toEqual([]);
+  });
+
   it("has no names that should be hidden", () => {
     const model: Model = { ...demoModel, suppressed: [...demoModel.suppressed, { id: "s", qualifiedName: "fugacity::SecretCache", kind: "class", rule: "private" }] };
     expect(run(file(["SecretCache", "/api/fugacity/pressure/"]), model)).toEqual(["invariant /api/ shows fugacity::SecretCache, which should be hidden"]);

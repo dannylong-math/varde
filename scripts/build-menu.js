@@ -2,7 +2,9 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-console.log("Building the site with a long sidebar");
-execFileSync(process.execPath, ["node_modules/astro/bin/astro.mjs", "build", "--root", "test/menu", "--silent"], {
-  cwd: fileURLToPath(new URL("..", import.meta.url)), stdio: "inherit",
-});
+for (const name of ["plain", "router"]) {
+  console.log(`Building the site with a long sidebar: ${name}`);
+  execFileSync(process.execPath, ["node_modules/astro/bin/astro.mjs", "build", "--root", "test/menu", "--silent"], {
+    cwd: fileURLToPath(new URL("..", import.meta.url)), stdio: "inherit", env: { ...process.env, VARDE_MENU_SITE: name },
+  });
+}

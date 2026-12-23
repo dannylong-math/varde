@@ -3,9 +3,10 @@
  * in them comes from one file for all pages. With JavaScript, the sidebar is the same as before; without it, the link
  * leads to a page that lists the same.
  */
-import { createHash } from "node:crypto";
 import type { StarlightRouteData } from "@astrojs/starlight/route-data";
 import type { MenuEntry } from "../astro/check/menu.ts";
+import { toEntry } from "./place-sidebar.ts";
+import type { ApiEntry } from "./place-sidebar.ts";
 import { OVERVIEW } from "./sidebar.ts";
 
 type Entry = StarlightRouteData["sidebar"][number];
@@ -17,6 +18,8 @@ export interface Menu {
   name: string;
   /** The groups that can be left out, with their numbers, by `keyOf`. */
   groups: ReadonlyMap<string, readonly { group: Group; number: number }[]>;
+  /** Addresses of the pages that groups start with, because those list what is in them. */
+  overviews: ReadonlySet<string>;
 }
 
 /** Shorter sidebars are in each page as they are, which needs no request. */
@@ -39,8 +42,22 @@ function isSame(one: Entry, other: Entry): boolean {
 
 const fileEntry = (entry: Entry): MenuEntry => [entry.label, isGroup(entry) ? entry.entries.map(fileEntry) : entry.href];
 
-/** Null for a sidebar that is not long. @param api The part of the API, as on a page that is not in it. */
-export function createMenu(api: Entry): Menu | null {
+/** Two times 32 bits. Not with `node:crypto`: this also runs where a server makes pages. */
+function hashOf(text: string): string {
+  const hash = (seed: number): string => {
+    let value = seed;
+    for (let at = 0; at < text.length; at++) value = Math.imul(value ^ text.charCodeAt(at), 0x01000193);
+    return (value >>> 0).toString(16).padStart(8, "0");
+  };
+  return hash(0x811c9dc5) + hash(0x2f0b4c47);
+}
+
+const overviewsIn = (one: ApiEntry): string[] => ("entries" in one ? one.entries.flatMap(overviewsIn) : one.isOverview ? [one.href] : []);
+
+/** Null for a sidebar that is not long. */
+export function createMenu(item: ApiEntry): Menu | null {
+  // As on a page that is not in it.
+  const api = toEntry(item);
   if (linksIn(api) <= LONG) return null;
   const groups = new Map<string, { group: Group; number: number }[]>();
   let count = 0;
@@ -52,7 +69,7 @@ export function createMenu(api: Entry): Menu | null {
   };
   visit(api);
   const json = JSON.stringify([fileEntry(api)]);
-  return { json, name: createHash("sha256").update(json).digest("hex").slice(0, 12), groups };
+  return { json, name: hashOf(json), groups, overviews: new Set(overviewsIn(item)) };
 }
 
 export interface ShortSidebar {
@@ -66,7 +83,7 @@ export interface ShortSidebar {
  *
  * @param index Address of the first API page.
  */
-export function shorten(sidebar: readonly Entry[], { groups }: Pick<Menu, "groups">, index: string): ShortSidebar {
+export function shorten(sidebar: readonly Entry[], { groups, overviews }: Pick<Menu, "groups" | "overviews">, index: string): ShortSidebar {
   const indexes: number[] = [];
   let count = 0;
   const visit = (entry: Entry, above: string): Entry => {
@@ -74,7 +91,7 @@ export function shorten(sidebar: readonly Entry[], { groups }: Pick<Menu, "group
     indexes.push(count);
     const number = groups.get(keyOf(entry))?.find(({ group }) => isSame(entry, group))?.number;
     const [first] = entry.entries;
-    const own = first?.type === "link" && first.label === OVERVIEW ? first : null;
+    const own = first?.type === "link" && first.label === OVERVIEW && overviews.has(first.href) ? first : null;
     if (number === undefined) {
       count++;
       return { ...entry, entries: entry.entries.map((one) => visit(one, own?.href ?? above)) };
