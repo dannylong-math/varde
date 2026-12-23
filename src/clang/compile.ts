@@ -1,0 +1,186 @@
+/** Turns the `compile` options into arguments for Clang. */
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, extname, join, matchesGlob, resolve } from "node:path";
+import type { CompileOptions } from "../core/options.ts";
+
+export const DEFAULT_STD = "c++23";
+
+export class CompileSettingsError extends Error {
+  override name = "CompileSettingsError";
+}
+
+/**
+ * Absolute paths of the files that match the glob patterns, sorted, and each file once. Links to folders are
+ * followed, which Node's own `globSync` does not do. Hidden folders and `node_modules` are left out, unless a
+ * pattern starts with them.
+ */
+export function findFiles(patterns: readonly string[], root: string): string[] {
+  const found = new Map<string, FoundFile>();
+  for (const file of patterns.flatMap((pattern) => matches(pattern, root))) {
+    const known = found.get(file.real);
+    // The path without links is the one that other headers use.
+    if (!known || (known.linked && !file.linked)) found.set(file.real, file);
+  }
+  return [...found.values()].map((file) => file.path).sort();
+}
+
+interface FoundFile {
+  path: string;
+  real: string;
+  /** Whether a link to a folder was followed to get there. */
+  linked: boolean;
+}
+
+function matches(pattern: string, root: string): FoundFile[] {
+  const parts = pattern.split("/");
+  const magic = parts.findIndex((part) => /[*?[{]|[@+!]\(/.test(part));
+  if (magic < 0) {
+    const path = resolve(root, pattern);
+    return kindOf(path) === "file" ? [{ path, real: realpathSync(path), linked: false }] : [];
+  }
+  // With a slash after each part, `/**` gives `/` and `**` gives nothing, which means the root.
+  const base = resolve(root, parts.slice(0, magic).map((part) => `${part}/`).join(""));
+  const rest = parts.slice(magic).join("/");
+  if (kindOf(base) !== "folder") return [];
+  return walk(base, "", [realpathSync(base)], false).filter(({ name }) => matchesGlob(name, rest));
+}
+
+/** All files below `base/name`. `above` holds the real paths of the folders on the way, to notice circles. */
+function walk(base: string, name: string, above: string[], linked: boolean): (FoundFile & { name: string })[] {
+  return readdirSync(join(base, name), { withFileTypes: true }).flatMap((entry) => {
+    const child = join(name, entry.name);
+    const path = join(base, child);
+    const kind = kindOf(path);
+    if (kind === null) return [];
+    const real = realpathSync(path);
+    if (kind === "file") return [{ name: child, path, real, linked }];
+    if (entry.name.startsWith(".") || entry.name === "node_modules" || above.includes(real)) return [];
+    return walk(base, child, [...above, real], linked || entry.isSymbolicLink());
+  });
+}
+
+/** Follows links. Null for a link that leads nowhere, and for things such as sockets. */
+function kindOf(path: string): "file" | "folder" | null {
+  try {
+    const stats = statSync(path);
+    return stats.isFile() ? "file" : stats.isDirectory() ? "folder" : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * All arguments that Clang needs to read a header as C++. Relative paths are relative to `root`.
+ * Throws a `CompileSettingsError` when `compileCommands` can't be used.
+ */
+export function compileArguments(options: CompileOptions, root: string, resourceDir: string): string[] {
+  const fromDatabase = options.compileCommands
+    ? databaseArguments(resolve(root, options.compileCommands), options.std)
+    : [`-std=${options.std ?? DEFAULT_STD}`];
+  return [
+    "-xc++",
+    ...fromDatabase,
+    ...options.includes.map((path) => `-I${resolve(root, path)}`),
+    ...options.defines.map((define) => `-D${define}`),
+    ...options.arguments,
+    "-resource-dir",
+    resourceDir,
+  ];
+}
+
+/** Options with a path in them, which is relative to the folder that the compiler ran in. */
+const PATH_OPTIONS = ["-I", "-isystem", "-iquote", "-idirafter", "-isysroot", "--sysroot", "-F"];
+const PLAIN_OPTIONS = ["-D", "-U"];
+
+/**
+ * Headers have no entry of their own in `compile_commands.json`, so this takes together what all entries say
+ * about includes and defines, in order of appearance. `-include` is left out: CMake uses it for precompiled
+ * headers, which only work with the compiler that made them.
+ */
+function databaseArguments(path: string, std: string | undefined): string[] {
+  const entries = readDatabase(path);
+  const standards = new Set<string>();
+  const collected = new Map<string, string[]>();
+  for (const { directory, args } of entries) {
+    const standard = lastStandard(args);
+    if (standard) standards.add(standard);
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i] as string;
+      if (arg.startsWith("-stdlib=")) {
+        collected.set("-stdlib", [arg]);
+        continue;
+      }
+      const option = [...PATH_OPTIONS, ...PLAIN_OPTIONS].find((name) => arg.startsWith(name));
+      if (!option) continue;
+      // The value is either attached or the next argument.
+      const attached = arg.slice(option.length).replace(/^=/, "");
+      const value = attached || args[++i];
+      if (value === undefined) continue;
+      const full = PATH_OPTIONS.includes(option) ? resolve(directory, value) : value;
+      collected.set(`${option} ${full}`, [option, full]);
+    }
+  }
+  if (std === undefined && standards.size > 1) {
+    throw new CompileSettingsError(
+      `${path} uses several C++ standards (${[...standards].join(", ")}). Choose one with \`compile.std\``,
+    );
+  }
+  const [only] = standards;
+  return [`-std=${std ?? only ?? DEFAULT_STD}`, ...[...collected.values()].flat()];
+}
+
+/** The standard that a command uses: the last one counts. */
+function lastStandard(args: readonly string[]): string | undefined {
+  return args
+    .map((arg, i) => /^--?std=(.*)$/.exec(arg)?.[1] ?? (args[i - 1] === "--std" ? arg : undefined))
+    .findLast((standard) => standard !== undefined);
+}
+
+/** Whether a command compiles C++. `file` is what it compiles. */
+function isCpp(args: readonly string[], file: string): boolean {
+  const language = args
+    .map((arg, i) => /^-x(.+)$/.exec(arg)?.[1] ?? (args[i - 1] === "-x" ? arg : undefined))
+    .findLast((value) => value !== undefined);
+  if (language) return language.includes("c++");
+  const standard = lastStandard(args);
+  if (standard) return standard.includes("++");
+  // `g++` and `clang++` read a file called `.c` as C++, but not assembly.
+  const compiler = basename(args[0] ?? "");
+  return extname(file) === ".c" ? compiler.includes("++") : !/^\.(s|S|sx|asm|m)$/.test(extname(file));
+}
+
+/** The commands that compile C++. */
+function readDatabase(path: string): { directory: string; args: string[] }[] {
+  let entries: unknown;
+  try {
+    entries = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new CompileSettingsError(`Cannot read ${path}: ${(error as Error).message}`);
+  }
+  if (!Array.isArray(entries) || entries.length === 0) {
+    throw new CompileSettingsError(`${path} has no compile commands in it`);
+  }
+  const commands = entries.map((entry: { directory?: unknown; arguments?: unknown; command?: unknown; file?: unknown } | null) => {
+    const directory = entry?.directory;
+    const args = Array.isArray(entry?.arguments) ? entry.arguments.map(String) : entry?.command;
+    if (typeof directory !== "string" || (typeof args !== "string" && !Array.isArray(args))) {
+      throw new CompileSettingsError(`${path} has an entry without \`directory\` and \`command\` or \`arguments\``);
+    }
+    const file = typeof entry?.file === "string" ? entry.file : "";
+    return { directory, file, args: typeof args === "string" ? splitCommand(args) : args };
+  });
+  const cpp = commands.filter(({ args, file }) => isCpp(args, file));
+  if (cpp.length === 0) throw new CompileSettingsError(`${path} has no C++ commands in it`);
+  return cpp;
+}
+
+/** Splits a command as a POSIX shell would, without expanding anything. */
+function splitCommand(command: string): string[] {
+  const words = command.match(/(?:[^\s"'\\]|\\[^]|'[^']*'|"(?:[^"\\]|\\[^])*")+/g) ?? [];
+  return words.map((word) =>
+    word.replace(/\\([^])|'([^']*)'|"((?:[^"\\]|\\[^])*)"/g, (_, escaped?: string, single?: string, double?: string) =>
+      // Between double quotes, a backslash is only special before these.
+      escaped ?? single ?? (double as string).replace(/\\(["\\$`])/g, "$1"),
+    ),
+  );
+}

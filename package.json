@@ -1,0 +1,82 @@
+{
+  "name": "varde",
+  "version": "0.0.0",
+  "private": true,
+  "description": "C++ documentation for Astro sites, read with Clang",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dannylong-math/varde.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "packageManager": "bun@1.4.4",
+  "bin": {
+    "varde": "./dist/cli/main.js"
+  },
+  "exports": {
+    ".": {
+      "varde-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./astro": {
+      "varde-source": "./src/astro/index.ts",
+      "types": "./dist/astro/index.d.ts",
+      "default": "./dist/astro/index.js"
+    },
+    "./starlight": {
+      "varde-source": "./src/starlight/index.ts",
+      "types": "./dist/starlight/index.d.ts",
+      "default": "./dist/starlight/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "workspaces": [
+    "playground"
+  ],
+  "scripts": {
+    "build": "node scripts/build.js",
+    "check": "tsc && astro check --root playground && eslint . --max-warnings 0",
+    "test": "vitest run --project unit",
+    "test:real": "vitest run --project real",
+    "test:browser": "bun run playground:build && playwright test",
+    "test:coverage": "vitest run --coverage",
+    "test:package": "node scripts/test-package.js",
+    "fugacity": "node scripts/fetch-fugacity.js",
+    "doctor": "node --conditions=varde-source src/cli/main.ts doctor --config playground/varde.config.mjs",
+    "playground:dev": "node --conditions=varde-source node_modules/astro/bin/astro.mjs dev --root playground",
+    "playground:build": "bun run build && astro build --root playground"
+  },
+  "dependencies": {
+    "koffi": "3.5.1",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@astrojs/starlight": "0.43.4",
+    "astro": "7.5.3"
+  },
+  "peerDependenciesMeta": {
+    "@astrojs/starlight": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@astrojs/starlight": "0.43.4",
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "@vitest/coverage-v8": "5.1.2",
+    "astro": "7.5.3",
+    "eslint": "10.17.0",
+    "eslint-plugin-astro": "3.2.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  }
+}

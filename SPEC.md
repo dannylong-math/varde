@@ -1,0 +1,665 @@
+# Spec: C++ documentation tool for Astro
+
+- **Status:** draft 3 for review, 2026-12-22. The tool now reads C++ itself, through Clang; Doxygen is used only in tests.
+- **Name:** `varde`, for the repo, the npm package, the command line and imports. Decided 2026-12-22; nothing is published to npm yet.
+- **First user:** [Fugacity](https://github.com/dannylong-math/fugacity). Figures below were measured on commit `5d25e4d`.
+
+## 1. Summary
+
+The tool reads C++ headers and their documentation comments, and turns them into pages inside an Astro website. It uses Clang's library, libclang, to understand the C++, and has its own parser for the comments. **People who use the tool don't need Doxygen.**
+
+Comments keep Doxygen's syntax (`@param`, `@return`, `@ingroup`, `@name` and so on), so existing code works and editors still understand it. In this tool's own tests, Doxygen acts as an independent reference to compare against.
+
+It ships as an Astro integration, so API reference pages and hand-written pages live in one site with one build, one search index and one theme. It also includes a linter and a Claude Code plugin that teaches Claude how to write comments the tool can use well.
+
+## 2. Goals and non-goals
+
+### Goals
+
+1. **Correct.** Every symbol Clang finds in your headers appears on exactly one page, or is hidden by a rule that the build can name. Nothing disappears silently.
+2. **Easy to see where one function ends and the next begins.** This is the main complaint about Sphinx with Breathe, so it is a tested requirement (section 9.2).
+3. **Modern, article-like design** with colours and fonts as settings.
+4. **Good at modern C++:** concepts, `requires` clauses, constrained templates, specialisations, `consteval`, deducing `this`.
+5. **Integrated with hand-written pages:** checked links by symbol name, embedded API docs, tested example code, and backlinks.
+6. **Live preview:** saving a header updates the open page.
+7. **Strict in CI:** a broken link or bad comment fails the build there, and only warns locally.
+
+### Non-goals for the first version
+
+- Writing our own C++ parser. Clang does that part (section 4.1).
+- Supporting every Doxygen command. Section 7.6 lists what is supported; anything else is reported, never silently dropped.
+- Languages other than C++.
+- Combining several libraries in one site. The data model leaves room for it (section 6.2), but it isn't built.
+- Several documentation versions on one site.
+- Browsable source pages. Symbols link to the file and line on GitHub instead.
+- Class diagrams, call graphs, PDF and man pages.
+- Theming beyond the settings in section 9.3.
+
+## 3. Decisions already made
+
+| Topic | Decision |
+| --- | --- |
+| Reading C++ | libclang for the code, our own parser for comments. Doxygen only as a test reference |
+| Foundation | A core with no Astro dependency, Astro components on top, and a thin Starlight adapter for the first site |
+| Audience | Your projects first, public npm package later |
+| JavaScript tooling | Bun for installing packages and running scripts while developing the tool; Node as the runtime (section 6.4) |
+| Pages | One page per class or concept. One page per function family; an untagged function gets its own page, with all its overloads |
+| Family marker | Doxygen syntax: both `@name` blocks and sub-groups |
+| Visible by default | Documented symbols, undocumented public symbols (marked as such), and protected and private members |
+| Hidden by default | Internal namespaces such as `detail` and `impl` |
+| Guides | Link by name, embed API docs, include tested examples, show backlinks |
+| Style | Article layout with aligned tables and a bounded box per function; colours and fonts configurable |
+| Problems | Warn locally, fail in CI |
+
+Each visibility rule is an option (section 5). Fugacity hides private members, so that its new site can be compared with the current one.
+
+The current site also leaves out undocumented functions, including the 44 pointer overloads. The comparison build hides those too, so that both sites show the same symbols. You can turn them back on afterwards.
+
+## 4. What was tested before writing this
+
+I tested the risky assumptions on Fugacity's headers and small C++23 samples, using Clang 18.1.3, libclang 18.1, Doxygen 1.9.8 and 1.18.0, and a throwaway prototype on Astro 7.5.3 with Starlight 0.43.4.
+
+### 4.1 Choosing how to read C++
+
+| Option | Result on Fugacity | Verdict |
+| --- | --- | --- |
+| **libclang, called from Node** | All 94 free functions. 182 of 182 concept constraints resolved to the right concept. About 0.6 s in total. | **Chosen** |
+| Clang's JSON syntax-tree dump | Same functions, but 375 MB unfiltered or 37 MB filtered, and in a format made for debugging | Useful in tests |
+| Clang compiled to WebAssembly, from npm | Nothing to install, but the first run took over a minute | Too slow |
+| tree-sitter, a lightweight grammar | 13 parse problems in 18 files, and it can't tell what a name refers to | Rejected |
+| Doxygen 1.18.0 | See section 4.2 | Test reference only |
+| Our own C++ parser | Not tried. Templates, macros and overloads make this a multi-year job | Rejected |
+
+[MrDocs](https://www.mrdocs.com) is an existing Clang-based documentation generator. I didn't test it. Using it would swap one external program for another, and this tool would still depend on its output format.
+
+### 4.2 Why this is better than Doxygen's XML
+
+| Doxygen 1.18.0 | libclang |
+| --- | --- |
+| Links 0 of 182 concept constraints on function templates | Resolves all 182 |
+| Reports `PengRobinson<N> : BaseCubic<PengRobinson<N>, N>` with `std::dynamic_extent` in place of `N` | Reports it as written |
+| Copies the primary template's members into a full specialisation and reuses their ids | Lists only the real members |
+| Ids can repeat | Every symbol has a unique, stable identifier (its USR) |
+
+The older Doxygen 1.9.8 in Ubuntu 24.04 also drops `[[nodiscard]]` and comments inside `requires { ... }`.
+
+### 4.3 Reading the comments ourselves
+
+A prototype comment parser of about 40 lines, compared with Doxygen 1.18.0 on Fugacity. The comparison ignores spaces and formatting marks:
+
+| Item | Same text |
+| --- | --- |
+| Parameter descriptions | 273 of 273 |
+| Template parameter descriptions | 18 of 18 |
+| Functions' preconditions | 48 of 48 |
+| Return descriptions | 49 of 51; the other two contain `\anchor`, which the prototype didn't handle |
+
+Fugacity uses only ten commands: `param`, `tparam`, `return`, `pre`, `ingroup`, `defgroup`, `code`, `endcode`, `anchor` and formulas.
+
+The prototype also showed where libclang isn't enough by itself:
+
+| Finding | Consequence |
+| --- | --- |
+| Clang loses a comment when a `// NOLINT` line sits between it and the declaration (2 cases in Fugacity) | Attach comments to declarations ourselves, by position |
+| Clang loses `///<` after a type alias (2 cases), and comments on macros | Same |
+| `@name`, `@{`, `@}` and `@defgroup` comments belong to no declaration | Scan all comments in each file |
+| Variable templates such as `ideal_gas_constant` have no proper category in libclang 18 | Recognise them from their tokens; dedicated fixture |
+| `[[nodiscard]]` lies just outside the range Clang reports for a function | Read back to the start of the declaration |
+| **If an include is missing, Clang silently turns unknown types into `int`** | Any Clang error in your headers is reported, and fails CI |
+
+### 4.4 Family markers
+
+- Wrapping Fugacity's pressure functions in one `@name` block groups all 8 correctly, including the 4 undocumented pointer overloads.
+- Doxygen has a trap here: without a blank line after `/// @{`, it merges the first function's comment into the family description. Our parser handles both forms, and the linter recommends the blank line so the comments also work in Doxygen.
+
+### 4.5 Astro
+
+| Finding | Consequence |
+| --- | --- |
+| A Starlight plugin can add API routes, fill them from a content loader, and have them included in the search index. | The architecture in section 6 works |
+| Editing a header updated an existing page in about 0.8 s, and new symbols got a page without a restart. This was measured with Doxygen as the parser. | Live preview is feasible; measure again with libclang |
+| Astro 7 [renders Markdown with Sätteri by default](https://docs.astro.build/en/guides/upgrade-to/v7/), not remark/rehype. A small Sätteri plugin resolved `cpp:` links in both `.md` and `.mdx`. | Write a Sätteri plugin, not a remark plugin |
+| Links written as `/api/...` break when the site is served from a subfolder, as on GitHub Pages. | Every generated link goes through one function that adds `base` |
+
+### 4.6 Not yet tested
+
+- libclang 22, the version matching your current Clang
+- Whether search handles names such as `calc_pressure_dT` well
+- Font switching through Starlight
+- Sidebar generation for large APIs
+- Codebases much larger than Fugacity
+
+Each is assigned to a checkpoint in section 13.
+
+## 5. Using the tool
+
+```js
+// astro.config.mjs
+import { defineConfig } from "astro/config";
+import starlight from "@astrojs/starlight";
+import { satteri } from "@astrojs/markdown-satteri";
+import { cppDocs, cppLinks } from "varde/starlight";
+
+export default defineConfig({
+  site: "https://dannylong-math.github.io",
+  base: "/fugacity",
+  markdown: { processor: satteri({ mdastPlugins: [cppLinks()] }) },
+  integrations: [
+    starlight({
+      title: "Fugacity",
+      plugins: [
+        cppDocs({
+          headers: ["../include/**/*.hpp"],
+          docs: ["../docs/api-groups.dox"],  // files with only comments
+          namespaces: ["fugacity"],          // what to document
+          compile: {
+            std: "c++23",
+            includes: ["../include"],
+            defines: ["FUGACITY_DOCUMENTATION"],
+          },
+          route: "/api",
+          repo: "https://github.com/dannylong-math/fugacity",
+          include: {
+            undocumented: false,            // default is true; off to match the current site
+            protected: true,                // default
+            private: false,                 // default is true
+            internalNamespaces: ["detail", "impl"],
+          },
+          families: { names: true, groups: "auto" },
+          units: { enabled: true, extraSymbols: [] },
+          math: { macros: {} },
+          theme: { preset: "article" },
+          strict: "ci",                     // "ci" | "always" | "never"
+        }),
+      ],
+    }),
+  ],
+});
+```
+
+- All options are validated at startup, and an unknown option is an error.
+- **`compile` is new compared with Doxygen.** Clang needs the same include paths and defines as your compiler. Instead of listing them, you can point to CMake's `compile_commands.json`.
+- Only the listed namespaces are documented, so standard library, Enzyme and third-party names stay out.
+- libclang is found automatically from your Clang installation. The `libclang` option or an environment variable overrides that.
+- The `cppLinks()` line is explicit because Astro allows only one Markdown processor. Checkpoint 5 tests whether the plugin can add it safely by itself.
+
+Command line, for use outside a site build:
+
+| Command | Purpose |
+| --- | --- |
+| `varde doctor` | Check Node, libclang, compile settings and config, and print exact fixes |
+| `varde lint [--json]` | Check comments without building a site |
+| `varde dump` | Write the parsed model as JSON, for debugging and tests |
+
+The site itself is built with the normal `astro dev` and `astro build`.
+
+## 6. Architecture
+
+### 6.1 Pipeline
+
+```text
+headers + compile settings
+   -> 1 read code       libclang: symbols, types, references, locations
+   -> 2 read comments   every comment in every file -> documentation trees
+   -> 3 combine         attach comments, merge redeclarations, apply visibility
+   -> 4 organise        families, overload sets, topics, page and URL assignment
+   -> 5 link            names in comments and signatures -> symbols
+   -> 6 check           lint rules and invariants
+   -> model (JSON, versioned)
+   -> 7 load            Astro content collection
+   -> 8 render          Astro components
+```
+
+Only stage 1 touches libclang. It produces plain data straight away, so stages 2 to 6 are pure functions with no files, clock or network. That makes them easy to test, and the same input always gives the same output.
+
+Stage 1 sits behind a small interface with two implementations: libclang in the product, and Doxygen's XML in the tests. Both produce the same model, which is what makes the comparison in section 11.3 possible.
+
+### 6.2 Data model
+
+- **Symbol:** id (Clang's USR), library key, qualified name, kind, access, signature, documentation, source location, attributes.
+- **Signature:** a list of tokens (text, symbol link, parameter), not a string.
+- **Documentation:** a typed tree (paragraph, list, table, formula, code, note, and so on), never pre-rendered HTML.
+- **Page:** kind (class, concept, family, function, topic, namespace), URL, and the ids it holds.
+- **Suppressed symbol:** id and the rule that hid it.
+
+The library key is always the same for now. It is there so that a combined site can be added later without changing every id.
+
+### 6.3 Repository layout
+
+```text
+src/clang/        stage 1; the only code that calls libclang
+src/core/         stages 2-6; must not import Astro or libclang
+src/astro/        loader, routes, components, Markdown plugin
+src/starlight/    sidebar, search and theme adapter
+src/cli/          doctor, lint, dump
+claude-plugin/    skill and hook for Claude Code
+playground/       small demo site used by browser tests
+test/doxygen/     Doxygen XML -> model, for comparison only
+test/fixtures/    small headers and their approved results
+```
+
+It is one npm package, marked `"private": true` until release. A lint rule enforces the import boundaries, including that nothing in `src` uses `test/doxygen`.
+
+### 6.4 Language and main libraries
+
+TypeScript, because the tool runs inside Astro's own process. It calls libclang's C interface directly, so there is no C++ to compile. [Clang's documentation](https://clang.llvm.org/docs/LibClang.html) describes that interface as relatively stable between releases, unlike its C++ one.
+
+| Need | Choice |
+| --- | --- |
+| Calling libclang | `koffi`, tested in the prototype |
+| Markdown in comments | Sätteri's parser, the same one Astro uses for your guides |
+| Doxygen XML, tests only | `fast-xml-parser` in order-preserving mode |
+| Validation | Zod, which Astro already uses |
+| Math | KaTeX at build time, fonts served locally, invalid TeX is an error |
+| Code colours | Shiki for examples; signatures use our own tokens so that links survive |
+| Search | Pagefind, through Starlight |
+
+**Bun and Node.** Bun installs packages and runs scripts while we develop the tool. Node runs the tool, the tests and the site builds, because that is what most Astro users have, Fugacity's CI included.
+
+- In a trial, `bun install` took 1 s where `npm install` took 27 s (one run each).
+- The libclang prototype, the Astro build, live preview and a small Vitest test all ran on Bun 1.4.4 and 1.5.0 as well, with the same results. Speed was about the same, because the heavy work is in Clang and Astro.
+- [Astro's guide](https://docs.astro.build/en/recipes/bun/) warns that using Bun may reveal rough edges.
+- The published package may not use Bun-only features such as `Bun.file`. CI runs the main tests on both, so people can use either.
+
+## 7. Behaviour in detail
+
+### 7.1 Symbol linking
+
+**In code**, Clang already knows what each name refers to, so types, constraints and base classes are linked exactly. For example, Fugacity has functions with a template parameter called `EoS` and also a class called `fugacity::EoS`; Clang doesn't confuse them.
+
+**In comments and guides**, a name is only text, so it is looked up:
+
+1. Look in the enclosing class, then each enclosing namespace, then the global scope.
+2. Link only when there is exactly one visible match. **A missing link is better than a wrong one.**
+3. Names of the function's own parameters and template parameters are never linked.
+
+Names from `std::` stay as text for now.
+
+### 7.2 Function families
+
+**Marker A, `@name` block.** Use it when the functions sit together in the header.
+
+```cpp
+/// @name Pressure
+/// Pressure and its partial derivatives.
+/// @{
+
+/// @brief Pressure \f$p = cRT\,(1 + \lambda^{\text{res}}_{0,1})\f$.
+/// @ingroup core
+template<...> Number calc_pressure(...);
+
+/// @brief Temperature derivative of pressure.
+/// @ingroup core
+template<...> Number calc_pressure_dT(...);
+
+/// @}
+```
+
+**Marker B, sub-group.** Use it when the functions are scattered.
+
+```cpp
+/** @defgroup pressure Pressure
+ *  Pressure and its partial derivatives.
+ *  @ingroup core */
+
+/// @brief Pressure.
+/// @ingroup pressure
+template<...> Number calc_pressure(...);
+```
+
+Rules:
+
+1. A `@name` block outside a class that contains at least one function is a family.
+2. A group is a family when it is nested in another group and holds only functions, variables, type aliases or macros. A group with classes, concepts or its own sub-groups stays a topic page. `families.groups` can be `"auto"`, `"off"`, or an explicit list.
+3. Inside a class, `@name` makes a section on the class page, not a new page.
+4. With no marker, a function gets its own page, shared by all overloads of the same qualified name.
+5. If one overload is in a family, all overloads go on that family's page, and the linter mentions it.
+6. If both markers apply, `@name` wins, with a warning.
+
+### 7.3 Units
+
+**Recommendation: keep `[unit]` at the end of the description, with a strict grammar.**
+
+```cpp
+/// @param T Temperature [K].
+/// @param x Mole fractions [-].
+/// @return Molar entropy [J/(mol K)].
+double T_c;   ///< Critical temperature \f$T_c\f$ [K].
+```
+
+The main alternative was a custom `@unit{K}` command. The bracket form is better here for three reasons:
+
+- It reads naturally in the header and in VS Code's hover text. A custom command would show up there as raw markup.
+- It needs no Doxygen alias, so the comments still work with any other tool.
+- Fugacity already uses it everywhere.
+
+Its weakness is ambiguity, since `[0, 1]` could be an interval. The grammar handles that:
+
+- Only a bracket at the very end counts, with an optional full stop after it.
+- It must be `-` or a product of known unit symbols with powers and at most one `/`.
+- Anything else stays in the text unchanged. To force that, write it in backticks.
+- `units.extraSymbols` adds project-specific units.
+
+A trial version of this grammar accepted all 25 different units in Fugacity's comments and rejected every bracket that wasn't a unit. Units apply to parameters, return values and documented data members, and are displayed as m³ rather than m^3.
+
+### 7.4 URLs and anchors
+
+- Pages: `/api/fugacity/PengRobinson/`, `/api/fugacity/pressure/`.
+- A function name is an anchor on its page (`#calc_pressure`). Each overload also has an anchor with a short hash of its parameter types, so reordering overloads doesn't break links.
+- Names that differ only in case would collide on macOS and Windows. Collisions are detected without regard to case and resolved with a fixed suffix.
+- Operators and specialisations get readable names, such as `operator-eq`. The page title always shows the full C++ name.
+
+### 7.5 Page contents
+
+**Class:** summary, include line, declaration, description, base classes, public members, then protected and private members in a collapsed section, specialisations, backlinks, and a link to the source line.
+
+**Concept:** summary, definition with links, the documentation of each requirement, and the list of symbols constrained by it.
+
+**Family or function:** title, description, then one bounded section per function name. Overloads share a section. If only one is documented, it leads and the others are listed as further signatures.
+
+**Topic (Doxygen group) and namespace:** description and an index of what they contain.
+
+### 7.6 Comment syntax
+
+Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands may start with `@` or `\`.
+
+| Group | Supported in the first version |
+| --- | --- |
+| Describing | `brief`, `details`, `param` (with `[in]`, `[out]`, `[in,out]`), `tparam`, `return`, `retval`, `throws` |
+| Conditions | `pre`, `post`, `invariant` |
+| Notes | `note`, `warning`, `attention`, `remark`, `deprecated`, `since`, `todo`, `see`, `par` |
+| Structure | `defgroup`, `addtogroup`, `ingroup`, `name`, `{` and `}`, `file`, `namespace`, `anchor`, `ref`, `internal` |
+| Code and math | `code`, `snippet`, `verbatim`, `c`, `p`, `f$`, `f[`, `f{` |
+| Reuse | `copydoc`, `copybrief`, `copydetails` |
+
+- The first paragraph is the brief description, with or without `@brief`.
+- Everything else is ordinary Markdown, read by the same parser as your guides.
+- An unknown command is shown as written, and reported with its file and line. In CI this is an error. New commands are added when a real project needs them.
+- Comments attach to the next declaration, skipping ordinary `//` lines such as `// NOLINT`. Trailing `///<` attaches to the declaration before it.
+
+## 8. Hand-written pages
+
+| Feature | Syntax | Failure behaviour |
+| --- | --- | --- |
+| Link | `[Peng-Robinson](cpp:fugacity::PengRobinson)` | Unresolved or ambiguous: reported with file name |
+| Automatic link | `` `fugacity::EoS` `` in inline code, fully qualified | Unresolved: stays as code, with a warning |
+| Embed | `<CppSymbol name="fugacity::calc_pressure" show={["signature", "params"]} />` | Unresolved: error |
+| Example code | `<CppSnippet file="examples/tutorial.cpp" tag="state" />` | Missing file or tag: error |
+
+- Example files mark regions with Doxygen's own `//! [tag]` comments, so the same region also works with `@snippet` in a header comment.
+- The tool only extracts example code. Compiling and running it is a job for your CMake tests, so the examples shown are the examples tested.
+- **Backlinks:** each API page lists the guides that link to it or embed it. They are collected by scanning guide source files before pages render, using the same name resolver.
+
+These features fix a real gap: Fugacity's guides have 17 lines whose class links all go to `/api/` instead of the class.
+
+## 9. Design
+
+### 9.1 Direction
+
+- Article-like: a comfortable reading width, clear titles, equations centred and given space.
+- Reference facts in aligned tables: name, description, units. Return value and preconditions are rows in the same table.
+- Links look like links. No decorative gradients or cards within cards.
+- Light and dark mode, both designed rather than inverted.
+- Works at phone width. Long signatures wrap at parameters; nothing makes the whole page scroll sideways.
+
+### 9.2 Required: visible boundaries between functions
+
+1. Every function has its own bordered section with a header bar showing its name.
+2. All of its content is inside that section: signatures, description, equations, tables, notes.
+3. The gap between two functions is at least twice any gap inside one.
+4. The name stays visible at the top while you scroll through a long section.
+5. The contents list highlights the current function.
+6. Boundaries are also in the HTML, as one labelled `<section>` per function, for screen readers.
+
+### 9.3 Theme settings
+
+```js
+theme: {
+  preset: "article",              // "article" | "neutral" | "slate"
+  colors: {
+    light: { accent: "#8c2f1b", background: "#fdfcf8" },
+    dark:  { accent: "#e0957f" },
+  },
+  fonts: {
+    prose: "Source Serif 4",
+    headings: "Source Serif 4",
+    interface: "Inter",
+    code: "JetBrains Mono",
+  },
+  width: "46rem",
+}
+```
+
+- A preset sets everything; any single value can be overridden.
+- **article** is the warm design you approved. **neutral** is the same layout on white. **slate** is cool grey with sans-serif text. This shows that the settings really work.
+- Each value becomes a CSS variable, so you can also restyle with a small CSS file.
+- Components may not contain literal colours or font names. A lint rule enforces this.
+- Font files are served from the site, not from a third party.
+- The build warns when a chosen colour pair has contrast below 4.5:1.
+
+## 10. Linter and Claude Code plugin
+
+### 10.1 Lint rules
+
+| Rule | Finds |
+| --- | --- |
+| `unresolved-link` | A symbol reference that matches nothing, or several things |
+| `param-mismatch` | Documented parameters that don't match the signature |
+| `param-missing` | A documented function with undocumented parameters or return value |
+| `family-first-member` | No blank line after `@{`; this tool copes, but Doxygen doesn't |
+| `group-unbalanced` | `@{` without `@}`, or the reverse |
+| `family-conflict` | Both markers used, or overloads split between families |
+| `unit-suspect` | A final bracket that looks like a unit but doesn't parse, such as `[J/molK]` |
+| `math-invalid` | TeX that KaTeX can't render |
+| `unknown-command` | A command the tool doesn't support, or a typing mistake |
+| `orphan-comment` | A documentation comment that belongs to nothing |
+| `undocumented` | Public symbols with no documentation; off by default |
+| `clang-error` | Any error Clang finds in your headers, because types may then be wrong |
+
+Every message has a rule name, file, line and suggested fix. `--json` gives the same data to editors and to Claude. `param-mismatch` is our own check because Fugacity had to switch off Doxygen's version, which gave false alarms on constrained functions.
+
+### 10.2 Plugin
+
+```text
+claude-plugin/
+  .claude-plugin/plugin.json
+  skills/cpp-doc-comments/SKILL.md     how to write comments for this tool
+  skills/cpp-doc-comments/examples/    good comments, one per kind of symbol
+  hooks/hooks.json                     run the linter after a header is edited
+```
+
+The skill covers comment structure, both family markers and when to use each, units, math, preconditions, example regions and `cpp:` links. It also tells Claude to change only comments, not to guess units or physical meaning, and to ask when the code doesn't make them clear.
+
+The skill is tested too:
+
+- Every example in it must pass the linter in CI, so it can't drift from the tool.
+- **Trial task:** give Claude an undocumented copy of a Fugacity header. The result passes when the linter is clean and Clang's token stream, with comments removed, is unchanged. You judge whether the wording is right.
+
+## 11. Proving it is correct
+
+The main danger is a site that looks fine but is wrong: a missing overload, a dropped precondition, a link to the wrong class. Tests that only compare output with earlier output can't find that, so the plan combines independent checks.
+
+### 11.1 Approved examples
+
+About 35 small headers, each covering one feature: constrained templates, specialisations, nested classes, operators, friends, macros, enums, variable templates, every supported comment command, both family markers, and each trap from section 4. For each, the repo stores the expected model. You or I review an expected result by reading it before it is committed.
+
+### 11.2 Nothing ignored in the code
+
+libclang labels every declaration with a kind. A test requires each kind that appears in the fixtures and in Fugacity to be either handled or listed as "ignored, because...". An unfamiliar kind fails the build instead of vanishing. That is how `ideal_gas_constant` would have been caught.
+
+### 11.3 Comparison with Doxygen
+
+Doxygen 1.18.0 parses both C++ and comments with completely separate code, so agreement is strong evidence. A test converts its XML into our model and compares, for Fugacity and every fixture:
+
+- Names, kinds, access, overload counts and parameters
+- The text of every brief, parameter, return value, precondition and note
+- Group and family membership
+- Every formula and code block
+
+Differences must be fixed or listed with a reason. Section 4.2 gives the first entries: places where Doxygen is wrong. The list is checked both ways, so an entry that no longer applies also fails.
+
+Doxygen's own test suite and documentation can supply extra comment samples later, after checking their licence.
+
+### 11.4 Nothing lost
+
+Checked on every build, not only in tests:
+
+- Each symbol in the documented namespaces is on exactly one page or in the suppressed list.
+- Each documentation comment in your headers is attached to something or reported.
+- Joining a signature's tokens gives back the source text, ignoring spaces.
+- The number of formulas rendered equals the number in the visible comments.
+- Every word of every visible comment appears in the final HTML. Units and formulas are compared separately, because their form changes.
+- Every internal link and anchor in the final HTML exists, both at `/` and under a subfolder.
+
+### 11.5 Randomised tests
+
+`fast-check` generates cases for: unique URLs for any set of names, unit parsing, scope lookup, and comments. Any random text must be parsed without crashing and without losing words. Failing seeds are saved as permanent tests.
+
+### 11.6 Testing the tests
+
+A script introduces known faults one at a time, such as dropping an overload, attaching a comment to the wrong function, pointing a link at the wrong class, deleting a precondition or removing a function's border. Each fault must make a test fail. If one doesn't, the missing test gets written.
+
+### 11.7 In a real browser
+
+Playwright runs the demo site and a Fugacity build at phone, laptop and wide sizes, in light and dark mode, with each preset:
+
+- Function sections don't overlap and meet the spacing rule in section 9.2.
+- No sideways scrolling, no console errors, no failed requests.
+- Searching `calc_pressure`, `PengRobinson` and `calc_pressure_dT` puts the right page first.
+- Accessibility checks with axe, plus keyboard navigation.
+- Screenshots compared with approved ones.
+- Editing a header updates the open page within 2 seconds.
+
+### 11.8 Fugacity acceptance figures
+
+From commit `5d25e4d`, counted in the model before visibility rules hide anything. Clang and Doxygen agree on the function and concept counts:
+
+| Item | Expected |
+| --- | --- |
+| Classes and structs | 17 (11 + 6) |
+| Concepts | 3 |
+| Topic groups | 3 |
+| Free functions | 94, with 49 distinct names |
+| Property families once tagged | 11, with 4 function names each |
+| Functions outside those families | 5 names, one page each |
+| Concept constraints on function templates linked | 182 of 182 |
+| Parameter descriptions on documented functions | 273 |
+| Clang errors | 0 |
+| Names from `detail` or Enzyme | 0 |
+
+## 12. Unit tests and tooling
+
+### 12.1 Unit tests
+
+- **Runner:** Vitest, with tests next to the code. Most tests cover the pure stages 2 to 6 and need neither Clang, Doxygen nor a browser, so they should run in a few seconds.
+- **Components:** rendered to HTML with Astro's container API, then checked by structure rather than by comparing whole strings.
+- **Loader:** run against a fake Astro store, including a parsing failure halfway through. The old pages must stay in place.
+- **Method:** for each feature, write the fixture and expected model first, see the test fail, then implement.
+- **Coverage:** 100% of lines and branches for `src/core` and `src/clang`, in line with Fugacity's rule. No fixed number for components, where browser tests matter more.
+
+| Level | Runs | When |
+| --- | --- | --- |
+| Unit, randomised | Vitest | On every save and commit |
+| Real libclang, and comparison with Doxygen | Vitest with the real programs | Before each commit to `main`, and in CI |
+| Browser | Playwright | Before each checkpoint, and in CI |
+| Introduced faults | Script | At each checkpoint, and weekly in CI |
+
+### 12.2 What you need to install
+
+I haven't been able to see which versions your own system has, so please run the check commands.
+
+| Tool | Needed for | Check |
+| --- | --- | --- |
+| Node.js 24 | Everything. Astro 7.5.3 needs at least 22.23.4 | `node --version` |
+| Bun 1.4.4 or newer | Developing this tool only | `bun --version` |
+| Clang 18 or newer, with libclang | Everything | see below |
+| Doxygen 1.18.0 | **Developing this tool only**, for the comparison test | `doxygen --version` |
+| Playwright's Chromium | Developing this tool only | installed by the command below |
+
+On Ubuntu 26.04, Clang and libclang come from Ubuntu's own packages:
+
+```sh
+sudo apt install clang-22 libclang1-22
+```
+
+Ubuntu 26.04's Node package is 22.22.1, which is too old for Astro 7.5.3, so Node comes from [nvm](https://github.com/nvm-sh/nvm):
+
+```sh
+nvm install 24
+nvm alias default 24
+npm install -g bun
+```
+
+For the comparison test, install Doxygen for your user, without touching the system package:
+
+```sh
+mkdir -p ~/.local/opt && cd ~/.local/opt
+curl -LO https://github.com/doxygen/doxygen/releases/download/Release_1_18_0/doxygen-1.18.0.linux.bin.tar.gz
+echo "14fa81bdc34171edb5f1f02b1d60e74802f0439b77fa44e592565d517d72df90  doxygen-1.18.0.linux.bin.tar.gz" | sha256sum -c
+tar xzf doxygen-1.18.0.linux.bin.tar.gz
+```
+
+I computed that checksum from my own download of the official release. It confirms that you have the same file I tested, not that Doxygen's authors signed it. The tests look for this copy by path, so Fugacity's current docs build keeps using your system Doxygen.
+
+Once the project exists: `bun install`, then `bunx playwright install --with-deps chromium`. The second command asks for your password to install system libraries.
+
+### 12.3 Tools that help Claude work accurately
+
+- **A `CLAUDE.md` in this repo** with the commands, the import boundaries, and the rule that expected results are never regenerated just to make a test pass.
+- **Playwright**, so that Claude looks at real pages instead of guessing from CSS.
+- **Astro's documentation MCP server.** Astro 7 is newer than most examples online, and older advice about remark plugins is now wrong. Add it with `claude mcp add --transport http astro-docs-mcp https://mcp.docs.astro.build/mcp` ([Astro's guide](https://docs.astro.build/en/guides/build-with-ai/)).
+- **`varde dump`**, to inspect the model directly when a page is wrong.
+- **Type checking and linting** (`tsc`, `astro check`, ESLint) in one `bun run check` command.
+- **A pinned copy of Fugacity** fetched by a script, so tests don't change when Fugacity does.
+
+## 13. Checkpoints
+
+Each checkpoint ends with a commit, passing automated checks, and something for you to look at. Work stops there until you approve it.
+
+| # | Result | Automated exit test | You check |
+| --- | --- | --- | --- |
+| 0 | Repo, CI, `doctor`, demo site skeleton, libclang loading from Node | CI passes on a clean machine with Clang 18 and 22, and on Node and Bun | `doctor` finds libclang on your computer |
+| 1 | Reading code: every Fugacity symbol, with signatures and links | Counts in 11.8; 182 of 182 constraints; agrees with Doxygen on symbols | Read the dump for `EoS` and `calc_pressure` against the headers |
+| 2 | Reading comments: commands, Markdown, math, units, groups, families | Agrees with Doxygen on comment text; random-input tests | The list of accepted differences, and the proposed pages and URLs |
+| 3 | First real pages: `PengRobinson`, `EquationOfState`, Pressure | Browser checks on those pages | **Design review.** Changes are cheapest here |
+| 4 | Whole Fugacity reference, sidebar, search, all presets | Link check at `/` and in a subfolder; search and accessibility tests | Find five things by browsing and five by searching |
+| 5 | Guides: links, embeds, examples, backlinks | Broken versions of each fail with file and line | Convert one Fugacity guide |
+| 6 | Live preview | Edit, add, rename and delete a symbol; broken code keeps the last good page | Use it for a normal editing session |
+| 7 | Linter, CI strictness, Claude Code plugin | One bad fixture per rule; skill examples lint clean | Try the plugin on a real header |
+| 8 | Fugacity switched over, on a branch | Old URLs redirect; figures in 11.8; its existing docs checks pass or are replaced | Compare the old and new sites side by side, built from the same commit and showing the same symbols. Then merge yourself |
+| 9 | Public release (later) | Installs in an empty project; a second C++ library builds | Name, licence, README |
+
+**Decision point after checkpoint 2.** If the comment parser turns out much harder than the prototype suggests, the test-only Doxygen reader can become a temporary second source without changing anything from checkpoint 3 on.
+
+Checkpoint 3 comes before the full reference on purpose: a wrong design found there affects three pages.
+
+Checkpoint 8 also needs changes to Fugacity's `AGENTS.md`, CMake target, dependency pins and docs workflow. Its rules require your approval for those, and leave pushing to you.
+
+## 14. Pitfalls
+
+| Pitfall | Prevention |
+| --- | --- |
+| **Clang can't find an include and guesses `int`** | Any Clang error is reported, and fails CI |
+| **Rebuilding all of Doxygen by accident** | Fixed command list in 7.6; additions need a real use |
+| **A comment attached to the wrong declaration** | Our own attachment rules, tested against Doxygen |
+| Clang versions behave differently | CI runs the oldest and newest supported versions; libclang's own headers are always taken from the same installation |
+| libclang is native code, so a mistake can crash Node | All calls in one small module; data copied out at once; memory released in one place |
+| Code hidden by `#ifdef` isn't documented | Documented defines in `compile`; the linter lists skipped blocks that contain doc comments |
+| **Astro and Starlight change quickly** (Starlight is still 0.x) | Exact pins; all Starlight code in one folder; no Astro in `core` |
+| **Astro 7 removes spaces between inline elements** by default, which would corrupt signatures | Signature text is checked in the final HTML, not only in the model |
+| Following old examples that use remark plugins | Noted in `CLAUDE.md`; Sätteri plugin only |
+| A confident link to the wrong symbol | Clang's own references in code; only unique matches in comments; tests with deliberate name clashes |
+| `@snippet` or `@code` directly after `@return` becomes part of the return text | Fixture; explained in the skill |
+| Saving mid-edit gives Clang broken code | Keep the last good model, show the error, retry on the next save |
+| Several quick saves start overlapping runs | Wait briefly, then run one at a time |
+| Private symbols leak through links, search or the sidebar | Hidden names are searched for in the whole output |
+| Approved results updated without being read | Updating needs a separate command and its own commit |
+| `bun test` starts Bun's own test runner, not ours | Tests always run through `bun run test`; noted in `CLAUDE.md` |
+| Raw HTML in comments, once other people use the tool | Off by default |
+| Building too much before seeing it | Design review at checkpoint 3 |
+
+## 15. Open decisions
+
+1. **Name.** Decided: `varde`. Check that it is still free on npm before checkpoint 9.
+2. **Standard library links.** Useful, but not planned until after checkpoint 8.
+3. **How public users get libclang.** Requiring Clang is fine for you. For the public release, the tool could offer a ready-made libclang (about 60 MB) as an optional download. Decide at checkpoint 9.
