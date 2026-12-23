@@ -1,0 +1,23 @@
+---
+/** Starlight's sidebar, without the contents of closed groups if it is long: see `menu.ts`. */
+import SidebarPersister from "@astrojs/starlight/components/SidebarPersister.astro";
+import SidebarSublist from "@astrojs/starlight/components/SidebarSublist.astro";
+import MobileMenuFooter from "virtual:starlight/components/MobileMenuFooter";
+import { loadSite } from "../astro/data.ts";
+import { menuOf } from "./menu-data.ts";
+import { shorten } from "./menu.ts";
+import SharedMenu from "./SharedMenu.astro";
+
+const { sidebar } = Astro.locals.starlightRoute;
+const site = await loadSite();
+const { menu } = menuOf(site);
+const short = menu && shorten(sidebar, menu, site.urls.page(""));
+---
+
+<SidebarPersister>
+  {short
+    ? <SharedMenu src={site.urls.menu(menu.name)} indexes={short.indexes}><SidebarSublist sublist={short.sidebar} /></SharedMenu>
+    : <SidebarSublist sublist={sidebar} />}
+</SidebarPersister>
+
+<div class="md:sl-hidden"><MobileMenuFooter /></div>

@@ -7,6 +7,7 @@ import type { Block, Model } from "../../core/model.ts";
 import { createUrls } from "../urls.ts";
 import { checkOutput } from "./check.ts";
 import type { Fragment } from "./check.ts";
+import type { MenuEntry } from "./menu.ts";
 
 let pages: Map<string, string>;
 const urls = createUrls("/", "/api");
@@ -28,6 +29,27 @@ function changed(path: string, change: (html: string) => string): Map<string, st
   expect(after).not.toBe(before);
   return new Map(pages).set(path, after);
 }
+
+describe("the rest of a long sidebar", () => {
+  const SRC = "/api/_menu/1f.json";
+  const run = (menus: Map<string, string>, model = demoModel) => {
+    const html = new Map([...pages].map(([path, text]) => [path, text.replace("<main", `<varde-menu data-src="${SRC}"></varde-menu><main`)]));
+    return checkOutput({ model, base: "/", urls, html, files: [...html.keys(), ...OTHERS, ...menus.keys()], fragments: null, menus }).map(({ rule, message }) => `${rule} ${message}`);
+  };
+  const file = (...entries: MenuEntry[]) => new Map([["api/_menu/1f.json", JSON.stringify([["API", entries]])]]);
+
+  it("is there, and leads somewhere", () => {
+    expect(run(file(["Pressure", "/api/fugacity/pressure/"]))).toEqual([]);
+    expect(run(new Map())).toEqual(["invariant The rest of the sidebar was not built: /api/_menu/1f.json"]);
+    // Once, and not for each page.
+    expect(run(file(["Models", [["Cubic", "/api/fugacity/Cubic/"]]]))).toEqual(["unresolved-link The page /api/ links to /api/fugacity/Cubic/, but there is no such page"]);
+  });
+
+  it("has no names that should be hidden", () => {
+    const model: Model = { ...demoModel, suppressed: [...demoModel.suppressed, { id: "s", qualifiedName: "fugacity::SecretCache", kind: "class", rule: "private" }] };
+    expect(run(file(["SecretCache", "/api/fugacity/pressure/"]), model)).toEqual(["invariant /api/ shows fugacity::SecretCache, which should be hidden"]);
+  });
+});
 
 it("finds nothing wrong with the pages of the hand-written model", () => {
   expect(check(pages)).toEqual([]);

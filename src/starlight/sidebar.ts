@@ -7,7 +7,7 @@ export type SidebarItem = { label: string; path: string; anchor?: string } | { l
 
 /** Lists longer than this get a group of their own, which is closed until someone wants it. */
 const LONG = 12;
-/** The sidebar is in the HTML of every page. In larger APIs, the pages of topics and namespaces list the functions. */
+/** Every page has to make this list, and people to look through it. In larger APIs, the pages of topics and namespaces list the functions. */
 const LIMIT = 300;
 
 const count = (items: SidebarItem[]): number => items.reduce((sum, item) => sum + ("items" in item ? count(item.items) : 1), 0);
@@ -44,7 +44,10 @@ const breakable = (name: string): string => {
   return at < 0 ? name : name.slice(0, at) + name.slice(at).replace(/<(?!>)|::|,/g, "$&\u200b");
 };
 
-const whole = (items: SidebarItem[]): SidebarItem => ({ label: INDEX_TITLE, items: [{ label: "Overview", path: "" }, ...items], collapsed: false });
+/** The first link of a group, to the page that lists what is in it. */
+export const OVERVIEW = "Overview";
+
+const whole = (items: SidebarItem[]): SidebarItem => ({ label: INDEX_TITLE, items: [{ label: OVERVIEW, path: "" }, ...items], collapsed: false });
 
 function build(model: Model, groups: Group[]): SidebarItem[] {
   const pages = Object.values(model.pages);
@@ -88,7 +91,7 @@ function build(model: Model, groups: Group[]): SidebarItem[] {
   const group = (page: Page, contents: SidebarItem[]): SidebarItem =>
     contents.length === 0
       ? { label: page.title, path: page.path }
-      : { label: page.title, items: [{ label: "Overview", path: page.path }, ...contents], collapsed: true };
+      : { label: page.title, items: [{ label: OVERVIEW, path: page.path }, ...contents], collapsed: true };
 
   const topic = (page: Page, above: Page[]): SidebarItem => {
     const children = childrenOf(model, page);

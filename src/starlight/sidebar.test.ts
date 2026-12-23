@@ -3,7 +3,7 @@ import { model as makeModel, page, symbol } from "../../test/model/build.ts";
 import { fullIndex } from "../astro/outline.ts";
 import { createUrls } from "../astro/urls.ts";
 import type { Page } from "../core/model.ts";
-import { placeSidebar } from "./place-sidebar.ts";
+import { placeSidebar, withAddresses } from "./place-sidebar.ts";
 import { apiSidebar } from "./sidebar.ts";
 import type { SidebarItem } from "./sidebar.ts";
 
@@ -100,7 +100,7 @@ describe("the sidebar", () => {
     ]);
     // Without functions when it is long, but types stay as long as classes do.
     expect(show(apiSidebar(made, 6)).slice(2)).toEqual(["  + lib", "    Overview > lib", "    Tree > lib/Tree", "    Kind > lib#Kind", "    Row > lib#Row", "  Global scope > global"]);
-    const placed = placeSidebar([], apiSidebar(made), (path, anchor) => createUrls("/docs", "/api").page(path, anchor), "/docs/api/lib/");
+    const placed = placeSidebar([], withAddresses(apiSidebar(made), (path, anchor) => createUrls("/docs", "/api").page(path, anchor)), "/docs/api/", "/docs/api/lib/");
     expect(JSON.stringify(placed)).toContain('"label":"Kind","href":"/docs/api/lib/#Kind","isCurrent":false');
     expect(JSON.stringify(placed)).toContain('"label":"Overview","href":"/docs/api/lib/","isCurrent":true');
   });
@@ -114,7 +114,7 @@ describe("the sidebar", () => {
 
 describe("its place", () => {
   const urls = createUrls("/docs", "/api");
-  const place = (sidebar: Parameters<typeof placeSidebar>[0], pathname: string) => placeSidebar(sidebar, apiSidebar(model), (path) => urls.page(path), pathname);
+  const place = (sidebar: Parameters<typeof placeSidebar>[0], pathname: string) => placeSidebar(sidebar, withAddresses(apiSidebar(model), (path) => urls.page(path)), urls.page(""), pathname);
   const link = (label: string, href: string) => ({ type: "link" as const, label, href, isCurrent: false, badge: undefined, attrs: {} });
 
   it("is last, or where the site has a link to the first page", () => {

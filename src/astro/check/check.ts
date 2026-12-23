@@ -11,6 +11,7 @@ import { REFERENCES } from "../../core/build/files.ts";
 import { docsByPage, referenceDocs, said, symbolsByPage } from "./expected.ts";
 import { attributesOf, scanHtml } from "./html.ts";
 import type { Scan } from "./html.ts";
+import { linksOf } from "./menu.ts";
 
 /** A page of Pagefind's index. */
 export interface Fragment {
@@ -36,6 +37,8 @@ export interface Output {
   hasSearch?: boolean;
   /** The style sheets, by their paths in the output folder. */
   styles?: ReadonlyMap<string, string>;
+  /** The files with the rest of the sidebar, by their paths in the output folder. */
+  menus?: ReadonlyMap<string, string>;
   /** The hand-written pages. */
   guides?: readonly Guide[];
   /** By the keys of pages, what they list below "Mentioned in". */
@@ -81,7 +84,7 @@ function normal(path: string): string {
   }
 }
 
-export function checkOutput({ model, base, urls, html, files, fragments, hasSearch = false, styles, guides = [], backlinks = new Map(), flexible = [] }: Output): Problem[] {
+export function checkOutput({ model, base, urls, html, files, fragments, hasSearch = false, styles, menus = new Map(), guides = [], backlinks = new Map(), flexible = [] }: Output): Problem[] {
   const problems: Problem[] = [];
   const start = base.replace(/\/$/, "");
   const known = new Set([...files].flatMap((path) => addressesOf(path, start).map(normal)));
@@ -100,6 +103,13 @@ export function checkOutput({ model, base, urls, html, files, fragments, hasSear
   const docs = docsByPage(model);
   const symbols = symbolsByPage(model);
   const index = normal(urls.page(""));
+  // The pages leave out only what is the same on all of them, so it is enough to look at it once.
+  const menuFiles = new Map([...menus].flatMap(([path, text]) => addressesOf(path, start).map((address): [string, string] => [normal(address), text])));
+  for (const menu of new Set([...scans.values()].flatMap((scan) => scan.menu ?? []))) {
+    const text = menuFiles.get(normal(menu));
+    if (text === undefined) problems.push(mistake(`The rest of the sidebar was not built: ${menu}`));
+    else byAddress.get(index)?.links.push(...linksOf(text));
+  }
   const own = new Map<string, { scan: Scan; docs: Documentation[] }>();
   const expected = [
     { address: index, comments: [...docs.get("") ?? [], ...documentedFiles(model).map((file) => file.docs)], key: null },

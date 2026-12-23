@@ -24,6 +24,8 @@ export interface Scan {
   labels: string[];
   /** Whether the page has a formula that needs the styles of KaTeX, here or in another part. MathML needs none. */
   hasFormula: boolean;
+  /** The file with the rest of the sidebar. */
+  menu: string | null;
   /** TeX of the formulas in `content`, also of those that KaTeX can't read. */
   formulas: string[];
 }
@@ -75,7 +77,7 @@ function areasOf(tag: string, classes: string[], isInContent: boolean): Area[] {
 }
 
 export function scanHtml(html: string): Scan {
-  const scan: Scan = { ids: [], names: [], contentIds: [], links: [], text: "", headings: [], content: "", labels: [], hasFormula: false, formulas: [] };
+  const scan: Scan = { ids: [], names: [], contentIds: [], links: [], text: "", headings: [], content: "", labels: [], hasFormula: false, menu: null, formulas: [] };
   const open: { tag: string; areas: Area[] }[] = [];
   const depth: Record<Area, number> = { content: 0, math: 0, list: 0, heading: 0, annotation: 0 };
   let heading = "";
@@ -116,6 +118,7 @@ export function scanHtml(html: string): Scan {
       }
       continue;
     }
+    if (tag === "varde-menu") scan.menu = attribute(attributes, "data-src");
     const id = depth.math > 0 ? null : attribute(attributes, "id");
     if (id !== null) scan.ids.push(id);
     if (id !== null && depth.content > 0) scan.contentIds.push(id);

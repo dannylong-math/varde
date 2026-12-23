@@ -8,5 +8,5 @@
     "moduleResolution": "Bundler",
     "jsx": "preserve"
   },
-  "include": ["src/**/*.astro", "src/astro/env.d.ts", "src/starlight/env.d.ts", "test/demo"]
+  "include": ["src/**/*.astro", "src/astro/env.d.ts", "src/starlight/env.d.ts", "src/starlight/virtual.d.ts", "test/demo"]
 }

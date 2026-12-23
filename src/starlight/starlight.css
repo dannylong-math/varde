@@ -5,6 +5,10 @@
 @layer starlight, varde;
 
 @layer varde {
+  varde-menu {
+    display: contents;
+  }
+
   :root,
   ::backdrop {
     --sl-color-white: var(--varde-color-strong);

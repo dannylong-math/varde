@@ -205,6 +205,7 @@ export const collections = {
 - Without Starlight, `varde(options)` from `varde/astro` in `integrations` makes the same pages. `varde(options, { layout: "src/layouts/Api.astro" })` puts them in the site's own layout.
 - An error always stops a build: the result can't be trusted. A warning does so in strict mode: in CI by default, always or never. What is left out on purpose, low contrast and missing links to the source are only listed. A broken rule of section 11.4 is an error, and a mistake in this tool.
 - In Starlight's sidebar, the API comes last, or where the site's own sidebar has a link to `route`. Pages from comments and topics come first, then the rest by namespace. If there are several namespaces, they are in a group "Namespaces", which is closed when something stands above it.
+- A sidebar of the API with more than 100 links is not repeated in every page. Closed groups have only a link there, to a page that lists the same, and a script fills them from one file, `_menu/<hash>.json` below `route`, which the browser keeps while it is open. Without JavaScript, the link stays. The development server, and a site with a `Sidebar` component of its own, have the whole sidebar in each page.
 - All options are validated at startup, and an unknown option is an error.
 - While `astro dev` runs, a changed header updates the pages. Code with new Clang errors never replaces good pages: they stay, with a notice, until the next good save. Errors that were there at the start don't hold anything back. Changes of `varde.config.mjs` need a restart, and a notice says so.
 - **`compile` is new compared with Doxygen.** Clang needs the same include paths and defines as your compiler. Instead of listing them, you can point to CMake's `compile_commands.json`.
@@ -802,6 +803,7 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 7.4 | Who gets the plain address when two names clash, and topics below `/api/topics/` |
 | 7.5 | One place for each variable, alias, enum and macro; the page "Global scope"; "Operators and friends"; include lines on function pages |
 | 7.5 | **Not everything is always listed.** Above 300 entries, the sidebar leaves out functions, constants and macros, and then everything but pages from comments, topics and namespaces. Above 500, the first page lists only those |
+| 5 | **Weaker without JavaScript:** what is in the closed groups of a long sidebar comes from one file for all pages. Without JavaScript, each of them has only a link to a page that lists the same |
 | 7.4, 7.5, 7.6 | Pages from comments, with sections. The text and title of `@mainpage` are on the first page |
 | 7.5 | Using declarations in classes are listed as "Inherited members". They are no pages or symbols of their own, so the search finds them only on the page of the class |
 | 7.5 | A page with references, if comments cite any |

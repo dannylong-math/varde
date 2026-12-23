@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-import { PORT, SITES } from "./test/demo/sites.js";
+import { MENU_SITE, PORT, SITES } from "./test/demo/sites.js";
 import { FUGACITY_SITES } from "./test/fugacity/sites.js";
 
 /**
@@ -32,5 +32,6 @@ export default defineConfig({
       preview(demo, "--config demo.config.mjs", { VARDE_DEMO_PRESET: preset, VARDE_DEMO_BASE: base }, base),
     ),
     ...FUGACITY_SITES.filter(({ name }) => isUsed(`fugacity-${name}`)).map(({ name, base, port: fugacity }) => preview(fugacity, "", { VARDE_SITE: name }, base, "test/fugacity")),
+    ...(isUsed("menu") ? [preview(MENU_SITE.port, "", {}, MENU_SITE.base, "test/menu")] : []),
   ],
 });
