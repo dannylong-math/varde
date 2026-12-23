@@ -1,0 +1,99 @@
+---
+/**
+ * The facts of a function in one table: parameters, return value, conditions and exceptions, with units.
+ *
+ * The spaces between the cells are for the search index, which would otherwise join the words on both sides.
+ */
+import type { DocParam, Documentation } from "../../core/model.ts";
+import { arrange } from "../outline.ts";
+import type { Site } from "../site.ts";
+import Blocks from "./Blocks.astro";
+import Inlines from "./Inlines.astro";
+import Name from "./Name.astro";
+import Unit from "./Unit.astro";
+
+interface Props {
+  site: Site;
+  docs: Documentation;
+  level: number;
+}
+const { site, docs, level } = Astro.props;
+const { conditions } = arrange(docs);
+
+const CONDITIONS = { pre: "Requires", post: "Ensures", invariant: "Invariant" };
+const DIRECTIONS = { in: "in", out: "out", "in,out": "in, out" };
+const groups = (["pre", "post", "invariant"] as const)
+  .map((kind) => ({ label: CONDITIONS[kind], list: conditions.filter((condition) => condition.kind === kind) }))
+  .filter(({ list }) => list.length > 0);
+
+const params: { title: string; list: DocParam[] }[] = [
+  { title: "Template parameter", list: docs.tparams },
+  { title: "Parameter", list: docs.params },
+].filter(({ list }) => list.length > 0);
+const hasResults = docs.returns !== null || docs.retvals.length + docs.throws.length + groups.length > 0;
+const hasUnits = (docs.returns?.unit ?? null) !== null || [...docs.params, ...docs.tparams].some(({ unit }) => unit !== null);
+const isEmpty = params.length === 0 && !hasResults;
+---
+
+{!isEmpty && (
+  // The roles are those that the elements have anyway. Browsers drop them when a phone shows the rows as a grid.
+  <table class="varde-table" role="table">
+    {params.map(({ title, list }, index) => {
+      // A table can have only one `thead`.
+      const Head = index === 0 ? "thead" : "tbody";
+      return <Fragment>
+        <Head role="rowgroup" class="varde-head" data-pagefind-ignore>
+          <tr role="row">
+            <th role="columnheader" scope="col">{title}</th>
+            <th role="columnheader" scope="col">Description</th>
+            {hasUnits && <th role="columnheader" scope="col">Unit</th>}
+          </tr>
+        </Head>
+        <tbody role="rowgroup">
+          {list.map((param) => (
+            <tr role="row">
+              <th role="rowheader" scope="row">
+                {param.names.map((name, at) => <Fragment>{at > 0 && ", "}<code><Name name={name} /></code></Fragment>)}
+                {param.direction && " "}{param.direction && <span class="varde-direction">{DIRECTIONS[param.direction]}</span>}
+              </th>{" "}
+              <td role="cell"><Blocks site={site} blocks={param.description} level={level} /></td>{" "}
+              {hasUnits && <td role="cell" class="varde-cell-unit"><Unit unit={param.unit} /></td>}
+            </tr>
+          ))}
+        </tbody>
+      </Fragment>;
+    })}
+    {hasResults && (
+      <tbody role="rowgroup" class="varde-results">
+        {docs.returns && (
+          <tr role="row">
+            <th role="rowheader" scope="row">Returns</th>{" "}
+            <td role="cell"><Blocks site={site} blocks={docs.returns.description} level={level} /></td>{" "}
+            {hasUnits && <td role="cell" class="varde-cell-unit"><Unit unit={docs.returns.unit} /></td>}
+          </tr>
+        )}
+        {docs.retvals.map(({ value, description }) => (
+          <tr role="row">
+            <th role="rowheader" scope="row">Returns <code><Name name={value} /></code></th>{" "}
+            <td role="cell"><Blocks site={site} blocks={description} level={level} /></td>{" "}
+            {hasUnits && <td role="cell" class="varde-cell-unit"></td>}
+          </tr>
+        ))}
+        {groups.map(({ label, list }) => (
+          <tr role="row">
+            <th role="rowheader" scope="row">{label}</th>{" "}
+            <td role="cell">{list.map((condition) => <Blocks site={site} blocks={condition.children} level={level} />)}</td>{" "}
+            {hasUnits && <td role="cell" class="varde-cell-unit"></td>}
+          </tr>
+        ))}
+        {docs.throws.map(({ type, ref, description }) => (
+          <tr role="row">
+            <th role="rowheader" scope="row">Throws <Inlines site={site} inlines={[{ type: "code", text: type, ref }]} /></th>{" "}
+            <td role="cell"><Blocks site={site} blocks={description} level={level} /></td>{" "}
+            {hasUnits && <td role="cell" class="varde-cell-unit"></td>}
+          </tr>
+        ))}
+      </tbody>
+    )}
+  </table>
+)}

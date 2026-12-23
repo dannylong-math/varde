@@ -1,0 +1,65 @@
+---
+/** Running text. Everything is on one line where white space would otherwise change the text. */
+import type { Inline } from "../../core/model.ts";
+import type { Site } from "../site.ts";
+import Math from "./Math.astro";
+
+interface Props {
+  site: Site;
+  inlines: Inline[];
+  /** Inside a link there can be no other one. */
+  linked?: boolean;
+  /** Address of the page that this was written for, when it is shown on another one, as in an index. */
+  page?: string | null;
+}
+const { site, inlines, linked = false, page = null } = Astro.props;
+
+/** What must not go to a new line without the formula before it. */
+const tailOf = (at: number): string => {
+  const next = inlines[at + 1];
+  return inlines[at]?.type === "math" && next?.type === "text" ? (/^[.,;:!?)\]}'"’”…-]+/.exec(next.text)?.[0] ?? "") : "";
+};
+---
+
+{inlines.map((node, at) => {
+  switch (node.type) {
+    case "text":
+      return node.text.slice(tailOf(at - 1).length);
+    case "emphasis":
+      return <em><Astro.self site={site} inlines={node.children} linked={linked} page={page} /></em>;
+    case "strong":
+      return <strong><Astro.self site={site} inlines={node.children} linked={linked} page={page} /></strong>;
+    case "strikethrough":
+      return <del><Astro.self site={site} inlines={node.children} linked={linked} page={page} /></del>;
+    case "code": {
+      const url = !linked && node.ref && site.refUrl(node.ref);
+      return url ? <a href={url}><code>{node.text}</code></a> : <code>{node.text}</code>;
+    }
+    case "math":
+      return <Math site={site} tex={node.tex} tail={tailOf(at)} />;
+    case "link": {
+      const url = linked ? null : site.written(node.url, page);
+      return url === null
+        ? <Astro.self site={site} inlines={node.children} linked={linked} page={page} />
+        : <a href={url} title={node.title}><Astro.self site={site} inlines={node.children} linked page={page} /></a>;
+    }
+    case "symbol": {
+      const url = linked ? null : site.refUrl(node.ref);
+      return url === null
+        ? <Astro.self site={site} inlines={node.children} linked={linked} page={page} />
+        : <a href={url}><Astro.self site={site} inlines={node.children} linked page={page} /></a>;
+    }
+    case "image": {
+      const url = site.written(node.url, page);
+      return url === null ? node.alt : <img src={url} alt={node.alt} title={node.title} loading="lazy" />;
+    }
+    case "anchor":
+      return page === null && <span id={node.id} class="varde-anchor"></span>;
+    case "break":
+      return <br />;
+    case "html":
+      return <code>{node.html}</code>;
+    case "unknown-command":
+      return <code class="varde-invalid" title="This command is not supported">{node.text}</code>;
+  }
+})}

@@ -30,7 +30,8 @@
 import { z } from "zod";
 
 const path = z.string().min(1);
-const color = z.string().min(1);
+/** A CSS colour. What would end the CSS declaration is refused here, before it can break the whole style sheet. */
+const color = z.string().regex(/^[^;{}]+$/, "Expected a CSS colour such as #8c2f1b");
 
 const compile = z.strictObject({
   /**
@@ -126,13 +127,18 @@ export const optionsSchema = z.strictObject({
   route: z.string().regex(/^(\/[\w.~-]+)+$/, "Expected a path such as /api").default("/api"),
   /** Web address of the repository, for links to the source. Default: no such links. */
   repo: z.url({ protocol: /^https?$/ }).optional(),
+  /** Branch, tag or commit that these links lead to. Default: the commit that is checked out. */
+  ref: z.string().regex(/^[^\s?#]+$/, "Expected a branch, tag or commit").optional(),
   include: include.prefault({}),
   families: families.prefault({}),
   units: units.prefault({}),
   math: math.prefault({}),
   lint: lint.prefault({}),
   theme: theme.prefault({}),
-  /** When problems fail the build: only in CI, always or never. Default: `ci`. */
+  /**
+   * When warnings also stop `astro build`: only in CI, always or never. Errors always do. Using declarations and what
+   * is not about the headers, such as low contrast, are only listed. The development server never stops. Default: `ci`.
+   */
   strict: z.enum(["ci", "always", "never"]).default("ci"),
   /**
    * The libclang to use: the library file, or the folder that LLVM is installed in. Default: the environment

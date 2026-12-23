@@ -1,0 +1,41 @@
+---
+/** The page that lists everything, without its title. */
+import "virtual:varde/theme";
+import "./varde.css";
+import { commonScope, documentedFiles, FILES_PART, fullIndex } from "../outline.ts";
+import type { Site } from "../site.ts";
+import Documentation from "./Documentation.astro";
+import SymbolList from "./SymbolList.astro";
+
+interface Props {
+  site: Site;
+}
+const { site } = Astro.props;
+const parts = fullIndex(site.model);
+const scope = commonScope(site.model, parts.flatMap(({ pages }) => pages));
+const files = documentedFiles(site.model);
+---
+
+<div class="varde not-content" data-kind="index">
+  {parts.length === 0 && <p>The headers contain nothing to show.</p>}
+  {parts.map(({ id, title, pages }) => (
+    <Fragment>
+      <h2 id={id} class="varde-group-heading">{title}</h2>
+      <SymbolList site={site} items={pages} label={title} scope={scope} />
+    </Fragment>
+  ))}
+  {files.length > 0 && (
+    <Fragment>
+      <h2 id={FILES_PART.id} class="varde-group-heading">{FILES_PART.title}</h2>
+      {files.map(({ name, docs }) => (
+        <div class="varde-file">
+          <h3><code>{name}</code></h3>
+          <Documentation site={site} docs={docs} level={3} />
+        </div>
+      ))}
+    </Fragment>
+  )}
+</div>
+<script>
+  import "../client.ts";
+</script>

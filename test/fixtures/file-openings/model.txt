@@ -1,0 +1,23 @@
+page namespace f "f"
+  = namespace f @8-11
+    : The namespace itself.
+  > f/pick
+page function f/pick "f::pick"
+  #pick pick
+    = function f::pick() @10
+      : Picks one.
+page namespace global "Global scope"
+  #PEAR PEAR
+    = macro PEAR @5
+      : Goes into the basket.
+  #PIP PIP
+    = macro PIP @9
+      : About PIP, although it comes before a directive.
+  #CORE CORE
+    = macro CORE @3
+      : About CORE, which is next.
+file a.hpp
+  : Everything about apples.
+  | See {f::pick() -> f/pick#pick}.
+file b.hpp
+  : Everything about pears.

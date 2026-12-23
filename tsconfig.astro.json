@@ -1,0 +1,12 @@
+{
+  // For `astro check`, which reads `.astro` files. It always writes ES modules, so "NodeNext" doesn't work there.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "preserve"
+  },
+  "include": ["src/**/*.astro", "src/astro/env.d.ts", "src/starlight/env.d.ts", "test/demo"]
+}

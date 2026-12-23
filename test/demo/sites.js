@@ -1,0 +1,9 @@
+/** The first of eight ports for the browser tests. Set VARDE_TEST_PORT when something else uses them. */
+export const PORT = Number(process.env["VARDE_TEST_PORT"] ?? 4329);
+
+// The demo site is built once with each preset. One of them is in a subfolder, as on GitHub Pages.
+export const SITES = /** @type {const} */ ([
+  { preset: "article", base: "/", port: PORT + 1 },
+  { preset: "neutral", base: "/library/docs", port: PORT + 2 },
+  { preset: "slate", base: "/", port: PORT + 3 },
+]);

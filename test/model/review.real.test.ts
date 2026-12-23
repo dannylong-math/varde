@@ -9,11 +9,16 @@ const invariants = (model: Model): string[] => problems(model).filter((problem) 
 
 describe("attach", () => {
   it("gives the comment that opens a file to what follows the include guard", () => {
-    const body = "\n#include <cstddef>\nnamespace f {\n/// Go.\nvoid go();\n}\n";
+    const body = "\n\nnamespace f {\n/// Go.\nvoid go();\n}\n";
     for (const guard of ["#ifndef A_H\n#define A_H", "#if !defined(A_H)\n#  define A_H", "#if !defined A_H\n#define A_H // Guard."]) {
       const model = modelOf(`/// Opening.\n${guard}\n${body}#endif // A_H\n`);
       expect(lines(model, /^(= |:)/), guard).toEqual(["= namespace f @6-9", ": Opening.", "= function f::go() @8", ": Go."]);
     }
+  });
+
+  it("gives it to the file when an #include follows", () => {
+    const model = modelOf("/// Opening.\n#ifndef A_H\n#define A_H\n#include <cstddef>\nnamespace f {\n/// Go.\nvoid go();\n}\n#endif\n");
+    expect(lines(model, /^(= |:|file)/)).toEqual(["= namespace f @5-8", "= function f::go() @7", ": Go.", "file a.hpp", ": Opening."]);
   });
 
   it("still documents a macro that only looks like a guard", () => {

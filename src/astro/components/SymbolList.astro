@@ -1,0 +1,44 @@
+---
+/** An index: name and summary of each page or symbol. A search finds the pages themselves, and not this too. */
+import type { Page, Symbol } from "../../core/model.ts";
+import type { Site } from "../site.ts";
+import { isNamed } from "../outline.ts";
+import Inlines from "./Inlines.astro";
+import Name from "./Name.astro";
+
+interface Props {
+  site: Site;
+  items: (Page | Symbol)[];
+  label: string;
+  /** `a::b::`, to leave out of the names of pages. */
+  scope?: string;
+}
+const { site, items, label, scope = "" } = Astro.props;
+/** A function's page has no comment of its own. */
+const docsOf = (page: Page) =>
+  page.docs ??
+  (page.kind === "function"
+    ? page.sections.flatMap(({ symbols }) => symbols).map((id) => site.symbol(id).docs).find((docs) => docs !== null)
+    : null) ??
+  null;
+const rows = items.map((item) =>
+  "path" in item
+    ? { name: isNamed(item) && item.title.startsWith(scope) ? item.title.slice(scope.length) : item.title, isCode: isNamed(item), url: site.urls.page(item.path), docs: docsOf(item) }
+    : { name: item.name + (item.specializationArgs ?? ""), isCode: true, url: site.symbolUrl(item.id), docs: item.docs },
+);
+---
+
+<table class="varde-table varde-index" data-pagefind-ignore role="table" aria-label={label}>
+  <tbody role="rowgroup">
+    {rows.map(({ name, isCode, url, docs }) => (
+      <tr role="row">
+        <th role="rowheader" scope="row">
+          {url === null
+            ? <code><Name name={name} /></code>
+            : <a href={url}>{isCode ? <code><Name name={name} /></code> : name}</a>}
+        </th>{" "}
+        <td role="cell">{docs && docs.brief.length > 0 && <p><Inlines site={site.at(docs.range)} inlines={docs.brief} page={url} /></p>}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>

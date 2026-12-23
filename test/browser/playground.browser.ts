@@ -15,7 +15,9 @@ test("the playground opens without errors, and its search works", async ({ page 
   await expect(page.locator("pre")).toContainText("orchard::fruit_mass");
 
   await page.getByRole("button", { name: "Search" }).click();
-  await page.getByPlaceholder("Search").fill("library");
-  await expect(page.locator(".pagefind-ui__result").first()).toContainText("Orchard");
+  await page.getByPlaceholder("Search").fill("Tree");
+  await expect(page.locator(".pagefind-ui__result").first()).toContainText("orchard::Tree");
+  await page.locator('.pagefind-ui__result a[href="/api/orchard/Tree/#height"]').click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("orchard::Tree");
   expect(problems).toEqual([]);
 });

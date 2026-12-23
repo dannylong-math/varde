@@ -4,7 +4,7 @@ import type { AcceptedDifference } from "./compare.ts";
 const LINKS = "Doxygen shows concepts in front of a template parameter without a link. We link them";
 const BASES = "Doxygen replaces the template parameter of a base class by its default value. We show what is written";
 const OPENING =
-  "The comment that opens the file and the one of the macro belong to the same macro. Doxygen joins their brief descriptions; we make the second one a paragraph";
+  "The comment that opens the file is about the file for us, even without `@file`. Doxygen takes it for the next declaration, or drops it";
 
 const FUNCTION = /fugacity::(?!detail::)\w+\(.*\).*/;
 const base = (subject: string, varde: string, doxygen: string): AcceptedDifference =>
@@ -26,26 +26,19 @@ export const accepted: AcceptedDifference[] = [
   base("fugacity::BaseCubic", "<N>", "<std::dynamic_extent>"),
   base("fugacity::VanDerWaals", "<N>", "<std::dynamic_extent>"),
   base("fugacity::PengRobinson", "<PengRobinson<N>,N>", "<PengRobinson<std::dynamic_extent>,std::dynamic_extent>"),
+  { subject: /file include\/fugacity\/.*\.hpp/, aspect: "exists", varde: "documented file", doxygen: null, count: 15, reason: OPENING },
   {
     subject: "FUGACITY_ASSERT", aspect: "docs.brief", reason: OPENING,
-    varde: "Runtime precondition checks.",
+    varde: "Check a programmer precondition in debug builds.",
     doxygen: "Runtime precondition checks. Check a programmer precondition in debug builds.",
   },
   {
-    subject: "FUGACITY_ASSERT", aspect: "docs.body", reason: OPENING,
-    varde: /Check a programmer precondition in debug builds\. Throw std::logic_error when cond is false\..*/,
-    doxygen: /Throw std::logic_error when cond is false\..*/,
-  },
-  {
     subject: "FUGACITY_ALWAYS_INLINE", aspect: "docs.brief", reason: OPENING,
-    varde: "Compiler attributes used by differentiated kernels.",
+    varde: /Force Clang to inline a function .* Helmholtz kernel\./,
     doxygen: /Compiler attributes used by differentiated kernels\. Force Clang to inline a function .* Helmholtz kernel\./,
   },
-  {
-    subject: "FUGACITY_ALWAYS_INLINE", aspect: "docs.body", reason: OPENING,
-    varde: /Force Clang to inline a function .* Helmholtz kernel\. Annotate small helper functions .*/,
-    doxygen: /Annotate small helper functions .*/,
-  },
+  { subject: "fugacity", aspect: "docs", varde: null, doxygen: /documented\nbrief: Equation-of-state model concepts\..*/s, reason: OPENING },
+  { subject: "enzyme_dup", aspect: "docs", varde: null, doxygen: /documented\nbrief: File core_calculations\.hpp\..*/s, reason: OPENING },
   {
     subject: "FUGACITY_ALWAYS_INLINE", aspect: "exists", varde: null, doxygen: "macro",
     reason: "Doxygen lists both `#define`s, although one of them is in a branch that is not used",

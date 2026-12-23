@@ -1,8 +1,10 @@
 node_modules/
 dist/
+dist-demo/
 .cache
 .astro/
 coverage/
 test-results/
 playwright-report/
 *.tsbuildinfo
+test/site/tmp/

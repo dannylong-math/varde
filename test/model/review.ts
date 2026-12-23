@@ -86,9 +86,9 @@ ${fixtures.join("\n")}
 
 ${plain.problems.map(({ rule, file, line, message }) => `- \`${rule}\`, ${file ?? ""}:${line}: ${message}`).join("\n")}
 
-The comment at the top of \`fugacity.hpp\` is about the file, but doesn't say so. With \`@file\` it would be shown. The
-opening comments of other headers have no \`@file\` either, so they go to whatever comes next, as in Doxygen: often the
-namespace \`fugacity\`, which therefore collects the texts of several headers.
+The comments at the top of the headers are about the files, but don't say so with \`@file\`. Doxygen takes them for
+whatever comes next: often the namespace \`fugacity\`, which would collect the texts of ten headers. An \`#include\` or
+another comment between them and the first declaration tells varde what they are about, and the API's index shows them.
 
 ## Pages as the headers are now
 

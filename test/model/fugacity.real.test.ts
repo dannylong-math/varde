@@ -59,8 +59,16 @@ describe("the pinned headers", () => {
     expect(plain.problems.map(({ rule, file, line }) => `${rule} ${file ?? ""}:${line}`)).toEqual([
       "param-missing include/fugacity/core/eos_pair.hpp:57",
       "param-missing include/fugacity/core/eos_pair.hpp:60",
-      "orphan-comment include/fugacity/fugacity.hpp:4",
     ]);
+  });
+
+  it("have 15 files with a comment about the file, although none says `@file`", () => {
+    const opened = Object.values(plain.files).filter(({ docs }) => docs !== null);
+    expect(opened).toHaveLength(15);
+    expect(plain.symbols[plain.pages["fugacity"]?.symbol ?? ""]?.docs).toBeNull();
+    expect(opened.map(({ docs }) => docs?.brief[0])).toEqual(expect.arrayContaining([
+      { type: "text", text: "Include the complete public API." }, { type: "text", text: "Equation-of-state model concepts." },
+    ]));
   });
 });
 

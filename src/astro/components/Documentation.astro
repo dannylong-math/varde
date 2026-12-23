@@ -1,0 +1,34 @@
+---
+/** A whole documentation comment: summary, text and the reference table. */
+import "./varde.css";
+import type { Documentation } from "../../core/model.ts";
+import { arrange } from "../outline.ts";
+import type { Site } from "../site.ts";
+import Blocks from "./Blocks.astro";
+import Inlines from "./Inlines.astro";
+import ReferenceTable from "./ReferenceTable.astro";
+import Unit from "./Unit.astro";
+
+interface Props {
+  site: Site;
+  docs: Documentation;
+  level: number;
+}
+const { docs, level } = Astro.props;
+const site = Astro.props.site.at(docs.range);
+const { first, text } = arrange(docs);
+const hasText = docs.brief.length + first.length + text.length > 0 || docs.unit !== null;
+---
+
+{hasText && (
+  <div class="varde-text">
+    <Blocks site={site} blocks={first} level={level} />
+    {(docs.brief.length > 0 || docs.unit) && (
+      <p>
+        <Inlines site={site} inlines={docs.brief} />{docs.unit && <Fragment>{docs.brief.length > 0 && " "}<span class="varde-brief-unit">Unit: <Unit unit={docs.unit} /></span></Fragment>}
+      </p>
+    )}
+    <Blocks site={site} blocks={text} level={level} />
+  </div>
+)}
+<ReferenceTable site={site} docs={docs} level={level} />

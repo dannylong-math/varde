@@ -1,0 +1,73 @@
+---
+/** The page around the API pages in a site without Starlight, unless `varde(options, { layout })` names another. */
+import "virtual:varde/theme";
+import Name from "./components/Name.astro";
+import type { LayoutProps } from "./layout.ts";
+import { INDEX_TITLE } from "./outline.ts";
+
+type Props = LayoutProps;
+const { title, isName, headings, indexUrl } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="generator" content={Astro.generator} />
+    <title>{title}</title>
+  </head>
+  <body>
+    {title !== INDEX_TITLE && <nav aria-label={INDEX_TITLE}><a href={indexUrl}>{INDEX_TITLE}</a></nav>}
+    <main data-pagefind-body>
+      <h1 class="varde-title">{isName ? <Name name={title} isTitle /> : title}</h1>
+      {headings.length > 1 && (
+        <details class="varde-contents">
+          <summary>On this page</summary>
+          <ul>{headings.map(({ slug, text, depth }) => <li data-depth={depth}><a href={`#${encodeURIComponent(slug)}`}>{text}</a></li>)}</ul>
+        </details>
+      )}
+      <slot />
+    </main>
+  </body>
+</html>
+<style>
+  body {
+    margin: 0;
+    background: var(--varde-color-background);
+    color: var(--varde-color-text);
+    font-family: var(--varde-font-interface);
+    line-height: 1.5;
+  }
+  nav,
+  main {
+    max-width: var(--varde-width);
+    margin: 0 auto;
+    padding: 1rem;
+  }
+  main {
+    padding-block-end: 6rem;
+  }
+  h1 {
+    margin-block: 0 0.75rem;
+    color: var(--varde-color-strong);
+    font-family: var(--varde-font-headings);
+    font-size: 2.125rem;
+    font-weight: 600;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  a {
+    color: var(--varde-color-accent);
+  }
+  .varde-contents {
+    margin-block-end: 1.5rem;
+    font-size: 0.875rem;
+  }
+  .varde-contents li {
+    overflow-wrap: anywhere;
+  }
+  .varde-contents [data-depth="3"] {
+    margin-inline-start: 1rem;
+  }
+</style>

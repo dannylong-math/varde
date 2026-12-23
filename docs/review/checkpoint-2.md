@@ -11,7 +11,7 @@ reason, and whether you like the addresses, which are hard to change later.
 | --- | --- |
 | Doxygen shows concepts in front of a template parameter without a link. We link them | 189 |
 | Doxygen replaces the template parameter of a base class by its default value. We show what is written | 6 |
-| The comment that opens the file and the one of the macro belong to the same macro. Doxygen joins their brief descriptions; we make the second one a paragraph | 4 |
+| The comment that opens the file is about the file for us, even without `@file`. Doxygen takes it for the next declaration, or drops it | 19 |
 | Doxygen lists both `#define`s, although one of them is in a branch that is not used | 1 |
 | Only in the marked copy: Doxygen puts a whole `@name` block into the group of one of its members. We don't: SPEC.md section 7.2 | 44 |
 
@@ -47,17 +47,17 @@ The names in the last column are folders in `test/fixtures`.
 | Doxygen lists the constraint of the class at each member that is defined outside it. We show it only at the class | 4 | `out-of-class` |
 | Doxygen drops the leading `::` of a name, and a paragraph's end after `\anchor` | 3 | `link-explicit`, `link-scopes` |
 | Two comments are about one file. We put the one in the file itself first; Doxygen takes them in the order of reading | 2 | `file-comments` |
+| The comment opens the file, and an `#include` or another comment stands between it and the first declaration. We take it to be about the file, even without `@file`; Doxygen takes it for the declaration | 5 | `file-openings` |
 | The declaration and the definition name the parameter differently. We use the names of the declaration that is shown, also in the documentation | 3 | `redeclared-docs` |
 
 ## What varde reports about Fugacity
 
 - `param-missing`, include/fugacity/core/eos_pair.hpp:57: The comment of fugacity::EoS::ideal does not describe the return value
 - `param-missing`, include/fugacity/core/eos_pair.hpp:60: The comment of fugacity::EoS::residual does not describe the return value
-- `orphan-comment`, include/fugacity/fugacity.hpp:4: No declaration that can be documented follows this comment
 
-The comment at the top of `fugacity.hpp` is about the file, but doesn't say so. With `@file` it would be shown. The
-opening comments of other headers have no `@file` either, so they go to whatever comes next, as in Doxygen: often the
-namespace `fugacity`, which therefore collects the texts of several headers.
+The comments at the top of the headers are about the files, but don't say so with `@file`. Doxygen takes them for
+whatever comes next: often the namespace `fugacity`, which would collect the texts of ten headers. An `#include` or
+another comment between them and the first declaration tells varde what they are about, and the API's index shows them.
 
 ## Pages as the headers are now
 

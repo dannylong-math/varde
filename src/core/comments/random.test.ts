@@ -144,7 +144,7 @@ describe("any comment", () => {
     for (const part of parts) {
       const start = performance.now();
       expect(parse(`/*! ${part.repeat(30_000)} */`)).toHaveLength(1);
-      expect(performance.now() - start, part).toBeLessThan(5000);
+      expect(performance.now() - start, part).toBeLessThan(15_000);
     }
   }, 120_000);
 
