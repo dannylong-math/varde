@@ -5,8 +5,9 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { pictures } from "./pictures.ts";
 
 let root = "";
-const outside = mkdtempSync(join(tmpdir(), "varde-outside-"));
+let outside = "";
 beforeAll(() => {
+  outside = mkdtempSync(join(tmpdir(), "varde-outside-"));
   root = mkdtempSync(join(tmpdir(), "varde-pictures-"));
   for (const folder of ["one", "two", "more", "one/.hidden"]) mkdirSync(join(root, folder));
   for (const path of ["one/a.svg", "two/A.svg", "two/b.svg", "more/c.PNG", "one/.hidden/d.png"]) writeFileSync(join(root, path), '<svg width="3" height="4"/>');
