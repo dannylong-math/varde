@@ -8,7 +8,7 @@ import type { Span } from "./lexer.ts";
 import { Probes } from "./probe.ts";
 import { collectReferences, isParameterKind, nameLocation, placeOf, targetOf } from "./references.ts";
 import type { HeaderFacts, Locate, Target } from "./references.ts";
-import { isBoundaryText, isNothingText, isPragmaText, isSpecifierText, isTemplateText } from "./syntax.ts";
+import { isBoundaryText, isNothingText, isOpeningText, isPragmaText, isSpecifierText, isTemplateText } from "./syntax.ts";
 import type { Fragment, ParamShape, Range, Shape } from "./syntax.ts";
 
 export interface UnitRequest {
@@ -185,6 +185,7 @@ class UnitReader {
       isSpecifier: lazy(() => isSpecifierText(texts())),
       isTemplate: lazy(() => isTemplateText(texts())),
       isBoundary: lazy(() => isBoundaryText(texts())),
+      isOpening: lazy(() => isOpeningText(texts())),
       isNothing: lazy(() => !isFunctionLike() && isNothingText(texts())),
       isPragma: lazy(() => isPragmaText(texts())),
       isFunctionLike,
@@ -434,7 +435,9 @@ class UnitReader {
       const macro = tokens.find(entry.expansion);
       const last = Math.max(0, ...extents.map(({ end }) => tokens.find(source.index(end.offset) - 1) + 1));
       // What stands before a namespace is another macro, and not about it.
-      return parser.generated(symbol === "namespace" ? macro : Math.min(start, macro), macro, last, symbol === "namespace");
+      const kind = symbol === "namespace" ? symbol : FUNCTIONS.has(symbol) ? "function" : "other";
+      const isOpened = facts.macros.get(entry.expansion)?.isOpening() ?? false;
+      return parser.generated(kind === "namespace" ? macro : Math.min(start, macro), macro, last, kind, isOpened);
     }
     if (symbol === "namespace") return parser.namespace(start, name);
     if (TAGS.has(symbol)) return parser.tag(start, name, symbol === "enum");

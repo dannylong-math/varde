@@ -141,6 +141,29 @@ describe("ids", () => {
     expect(new Set([...clock, ...local].map(({ id }) => id)).size).toBe(2);
   });
 
+  it("finds the end of a body that stands after a macro", () => {
+    const code = [
+      "#define F_TEST(n) void n()",
+      "#define F_OPEN(n) void n() {",
+      "#define F_CLASS(n) struct n { n(); int i;",
+      "F_TEST(a) { if (1) { } }",
+      "F_TEST(b);",
+      "F_OPEN(c) if (1) { } }",
+      "F_CLASS(D) };",
+      "D::D() : i{1} {}",
+      "F_TEST(e);",
+      "int last;",
+    ].join("\n");
+    const { decls, diagnostics } = readText(code);
+    expect(diagnostics).toEqual([]);
+    const text = (name: string): (string | boolean)[] => decls.filter((decl) => decl.name === name && decl.kind !== "macro").flatMap(({ range, isDefinition }) => [code.slice(range.start, range.end), isDefinition]);
+    expect(text("a")).toEqual(["F_TEST(a) { if (1) { } }", true]);
+    expect(text("b")).toEqual(["F_TEST(b);", false]);
+    expect(text("c")).toEqual(["F_OPEN(c) if (1) { } }", true]);
+    expect(text("e")).toEqual(["F_TEST(e);", false]);
+    expect(text("last")).toEqual(["int last;", true]);
+  });
+
   it("doesn't ask Clang for the bodies of functions, except where they matter", () => {
     const { decls, diagnostics } = readText(
       [
