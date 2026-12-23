@@ -61,6 +61,7 @@ export async function loadPages(context: LoadContext, run: Run, read: typeof rea
   const { images: _images, ...loaded } = run.loaded;
   const stored: Loaded = { ...loaded, model: { ...run.loaded.model, suppressed: [], problems: [] }, hasHidden: run.loaded.model.suppressed.length > 0 };
   // As text: Astro looks for images in every value of an entry, each time that a page asks for it.
+  // Left out where it is not needed. The digest still changes with it, and also says whether it is there: Astro keeps an entry with the same one.
   const json = JSON.stringify(stored);
-  context.store.set({ id: ENTRY, data: { json }, digest: context.generateDigest(json) });
+  context.store.set({ id: ENTRY, data: { json: run.isWhole ? "" : json }, digest: context.generateDigest(`${run.isWhole ? "without " : ""}${json}`) });
 }

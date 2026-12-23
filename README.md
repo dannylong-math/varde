@@ -244,6 +244,9 @@ Using declarations, what is left out on purpose (`left-out`), low contrast and m
 - **The theme is for the entire site:** with Starlight, varde sets fonts and colours of your guides too, so that all pages match.
   Change them with `theme`, or with a style sheet in Starlight's `customCss`. Without Starlight, pages of yours that
   `import "virtual:varde/theme"` get the fonts, the colours as CSS variables, and the styles for formulas.
+- **Several cores:** for a library with thousands of pages, `experimental: { parallelPrerender: { workers: 4 } }` in Astro's
+  configuration makes them faster. Each worker needs memory for the entire library, so `true`, which starts one for almost every core, is
+  rarely better. For a small library it is slower.
 - **Large libraries:** a sidebar with more than 100 links is not repeated in every page. What is in its closed groups comes from one
   small file, with JavaScript; without it, each has a link to a page that lists the same. A site with a `Sidebar` component of its own
   keeps that, with the whole sidebar in each page. List other Starlight plugins that bring one before varde.
@@ -289,8 +292,8 @@ example of everything.
 - On a page that a server makes, only full names such as `tank::Tank` become links, and `<CppSnippet>` doesn't work.
 - varde adds its Markdown plugin itself. To choose its place among others, put `cppLinks()` from `varde/starlight` or
   `varde/astro` into `mdastPlugins` of `satteri()`. With another Markdown processor only `cpp:` links work.
-- Pages have to be made in Astro's own process, where varde checks them. So Astro's `experimental.parallelPrerender` can't be used,
-  and with Cloudflare's adapter you need `cloudflare({ prerenderEnvironment: "node" })`.
+- Pages have to be made in Astro's own process, where varde checks them. So with Cloudflare's adapter you need
+  `cloudflare({ prerenderEnvironment: "node" })`.
 
 ## Live preview
 

@@ -37,6 +37,27 @@ describe("the loader", () => {
     expect(context.logger.lines).toEqual(["warn a.hpp:3: About param-missing (param-missing)", expect.stringMatching(/^info Read \d+ pages/)]);
   });
 
+  it("stores no model where all pages find it without, but still says when it has changed", async () => {
+    const [context, other, before] = [fakeContext(), fakeContext(), fakeContext()];
+    await loadPages(before, runWith("build"), read);
+    await loadPages(context, { ...runWith("build"), isWhole: true }, read);
+    await loadPages(other, { ...runWith("build"), isWhole: true }, () => ({ ...read(), sources: { "a.hpp": "x" } }));
+    expect(context.entries.get(ENTRY)?.data).toEqual({ json: "" });
+    expect(context.entries.get(ENTRY)?.digest).not.toBe(before.entries.get(ENTRY)?.digest);
+    expect(context.entries.get(ENTRY)?.digest).not.toBe(other.entries.get(ENTRY)?.digest);
+  });
+
+  it("changes what is stored when only the need for it has changed, as with a new adapter", async () => {
+    const context = fakeContext();
+    const jsonAfter = async (isWhole: boolean): Promise<unknown> => {
+      await loadPages(context, { ...runWith("build"), isWhole }, read);
+      return context.entries.get(ENTRY)?.data["json"];
+    };
+    expect(await jsonAfter(true)).toBe("");
+    expect(await jsonAfter(false)).toContain('"model"');
+    expect(await jsonAfter(true)).toBe("");
+  });
+
   it("stops a build when reading fails, although Astro still has the pages of the last one", async () => {
     const context = fakeContext();
     await loadPages(context, runWith("build"), read);

@@ -24,6 +24,8 @@ export interface Scan {
   labels: string[];
   /** Whether the page has a formula that needs the styles of KaTeX, here or in another part. MathML needs none. */
   hasFormula: boolean;
+  /** Addresses of the style sheets, if it has such a formula. Null if the styles for it are in the page. */
+  styles: string[] | null;
   /** The file with the rest of the sidebar. */
   menu: string | null;
   /** TeX of the formulas in `content`, also of those that KaTeX can't read. */
@@ -76,8 +78,20 @@ function areasOf(tag: string, classes: string[], isInContent: boolean): Area[] {
   return [];
 }
 
+/** Sites and varde itself have rules for `.katex` too, but not for this. */
+export const isKatex = (css: string): boolean => css.includes(".katex-mathml");
+
+function stylesOf(html: string): string[] | null {
+  if ([...html.matchAll(/<style\b[^>]*>([^]*?)<\/style/gi)].some(([, css = ""]) => isKatex(css))) return null;
+  const links = [...html.matchAll(/<link\b((?:[^"'>]|"[^"]*"|'[^']*')*)>/gi)].map(([, attributes = ""]) => attributesOf(attributes));
+  // A style sheet can also start as a `preload`, which a script changes when it has arrived.
+  const isStyle = (link: ReadonlyMap<string, string>): boolean =>
+    (link.get("rel") ?? "").toLowerCase().split(/\s+/).some((rel) => rel === "stylesheet" || (rel === "preload" && link.get("as") === "style"));
+  return links.filter(isStyle).map((link) => link.get("href") ?? "");
+}
+
 export function scanHtml(html: string): Scan {
-  const scan: Scan = { ids: [], names: [], contentIds: [], links: [], text: "", headings: [], content: "", labels: [], hasFormula: false, menu: null, formulas: [] };
+  const scan: Scan = { ids: [], names: [], contentIds: [], links: [], text: "", headings: [], content: "", labels: [], hasFormula: false, styles: [], menu: null, formulas: [] };
   const open: { tag: string; areas: Area[] }[] = [];
   const depth: Record<Area, number> = { content: 0, math: 0, list: 0, heading: 0, annotation: 0 };
   let heading = "";
@@ -143,5 +157,6 @@ export function scanHtml(html: string): Scan {
     open.push({ tag, areas });
   }
   add(decode(html.slice(end)));
+  if (scan.hasFormula) scan.styles = stylesOf(html);
   return scan;
 }

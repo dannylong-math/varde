@@ -24,10 +24,13 @@ export type ProblemSource = "setup" | "model" | "pages" | `guide ${string}` | "c
 /** The one place that collects problems, whatever finds them. */
 export class Problems {
   readonly #lists = new Map<ProblemSource, Map<string, Problem>>();
+  /** In a worker: tells the process that lists them. */
+  onChange: ((type: "set" | "add", source: ProblemSource, problems: readonly Problem[]) => void) | null = null;
 
   /** Replaces what this source has reported. */
   set(source: ProblemSource, problems: readonly Problem[]): void {
     this.#lists.set(source, new Map(problems.map((problem) => [keyOf(problem), problem])));
+    this.onChange?.("set", source, problems);
   }
 
   /**
@@ -39,6 +42,7 @@ export class Problems {
     for (const known of this.#lists.values()) for (const other of known.values()) if (isSame(other)) return false;
     const list = this.#lists.get(source) ?? new Map<string, Problem>();
     this.#lists.set(source, list.set(keyOf(problem), problem));
+    this.onChange?.("add", source, [problem]);
     return true;
   }
 
@@ -75,6 +79,8 @@ export interface Run {
   readExample: (file: string) => Promise<Example | OutsideExample | null>;
   /** Whether the site has Pagefind, so that the check misses its index. Set by Starlight's pages, which know it. */
   hasSearch?: boolean;
+  /** Whether `loaded` is there wherever pages are made. Then the store has no model: Astro makes a module of it, and that takes long to load. */
+  isWhole?: boolean;
   /** Set by the pages. Without it, they were made in another process, and nothing that they report arrives. */
   hasRendered?: boolean;
   /** Reads the headers again. In here, so that Vite never sees the code that calls libclang. */
@@ -105,6 +111,9 @@ const shared = globalThis as { [KEY]?: Run };
 export function startRun(run: Run): void {
   shared[KEY] = run;
 }
+
+/** Why a build stops then. */
+export const ELSEWHERE = "The API pages were made in another process, as some adapters and prerenderers do. varde can't check them then, because the problems that they report, and the guides that mention them, are missing. With Cloudflare's adapter, write `cloudflare({ prerenderEnvironment: \"node\" })`";
 
 /** Undefined where the pages are rendered in another process, as with some adapters. */
 export const currentRun = (): Run | undefined => shared[KEY];

@@ -1,5 +1,5 @@
 // Whole builds of sites with hand-written pages: links by name, embedded parts, backlinks and what stops a build.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -115,8 +115,8 @@ it("reports links in the front matter that lead nowhere, and lists the guide on 
   expect(mentioned(read("api/lib/cut/index.html"))).toEqual(["Start /"]);
 });
 
-it("says that formulas have no styles, and that the pages must be made in this process", () => {
-  const { build, write } = start(starlight("", ", math: { guides: false }"), {
+it("says that formulas have no styles", () => {
+  const { build } = start(starlight("", ", math: { guides: false }"), {
     "src/content/docs/index.mdx": guide("Start", '<span class="katex"><span class="katex-html">x</span></span>'), "src/content/docs/a.md": guide("A", "$x$"),
     "include/a.hpp": HEADER.replace("A tree.", "A tree of \\f$x\\f$."),
   });
@@ -124,10 +124,6 @@ it("says that formulas have no styles, and that the pages must be made in this p
   // Not those of the API, which bring their styles.
   expect(output).toContain("The formulas on the page / have no styles (math-invalid)");
   expect(content(read("a/index.html"))).toContain("<p>$x$</p>");
-  write({ "astro.config.mjs": readFileSync(join(project?.folder ?? "", "astro.config.mjs"), "utf8").replace("const site = {", "const site = { experimental: { parallelPrerender: true },") });
-  const parallel = build();
-  expect(parallel.status).not.toBe(0);
-  expect(parallel.output).toContain("varde does not work with `experimental.parallelPrerender`");
 });
 
 it("needs no search index when a plugin after varde has switched the search off", () => {
@@ -238,3 +234,33 @@ const { Content } = await render(Astro.props.entry);
   expect(page).toContain('<span class="katex"');
   expect(mentioned(read("api/lib/cut/index.html"))).toEqual(["One /guides/one/"]);
 });
+
+it("makes the same site on several cores, and finds the same problems", () => {
+  const files = {
+    ...GUIDES,
+    "src/content/docs/wrong.md": guide("Wrong", "[gone](cpp:lib::Gone), `lib::Tree` and [there](/docs/nowhere/)"),
+    "include/a.hpp": HEADER.replace("A tree.", "A tree, as @ref Nothing and\n/// \\f$\\notacommand\\f$ say. \\image html oak.svg"),
+    "pictures/oak.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"/>',
+  };
+  const { build, write, folder } = start(starlight("", ', comments: { images: ["pictures"] }', 'base: "/docs",'), files);
+  // Without what depends on time.
+  const site = (): Record<string, string> => Object.fromEntries(readdirSync(join(folder, "dist"), { recursive: true, encoding: "utf8" })
+    .filter((path) => /\.(?:html|json|svg|css)$/.test(path) && !path.startsWith("pagefind")).map((path) => [path, readFileSync(join(folder, "dist", path), "utf8")]));
+  const problems = (output: string): string[] => output.split("\n").filter((line) => /\([a-z]+(?:-[a-z]+)+\)|varde found/.test(line)).map((line) => line.replace(/^[\d:]+ /, "")).sort();
+  const one = build();
+  expect(one.status, one.output).toBe(0);
+  const [pages, found] = [site(), problems(one.output)];
+  expect(found.length).toBeGreaterThan(3);
+  expect(Object.keys(pages)).toContain("api/_images/oak.svg");
+  expect(mentioned(pages["api/lib/Tree/index.html"] ?? "").map((one) => one.split(" /")[0]).sort()).toEqual(["First steps", "More", "Wrong"]);
+
+  write({ "astro.config.mjs": readFileSync(join(folder, "astro.config.mjs"), "utf8").replace("const site = {", "const site = { experimental: { parallelPrerender: { workers: 3 } },") });
+  const several = build();
+  expect(several.status, several.output).toBe(0);
+  expect(problems(several.output)).toEqual(found);
+  expect(site()).toEqual(pages);
+  // Those of the workers can stop a build too.
+  const strict = build({ CI: "true" });
+  expect(strict.status).not.toBe(0);
+  expect(strict.output).toContain("lib::Gone");
+}, 90_000);

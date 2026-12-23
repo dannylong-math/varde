@@ -9,7 +9,7 @@ import { IMAGES } from "../urls.ts";
 import type { Urls } from "../urls.ts";
 import { REFERENCES } from "../../core/build/files.ts";
 import { docsByPage, referenceDocs, said, symbolsByPage } from "./expected.ts";
-import { attributesOf, scanHtml } from "./html.ts";
+import { isKatex, scanHtml } from "./html.ts";
 import type { Scan } from "./html.ts";
 import { linksOf } from "./menu.ts";
 
@@ -27,8 +27,8 @@ export interface Output {
   /** Astro's `base`. */
   base: string;
   urls: Urls;
-  /** Path in the output folder, such as `api/index.html`, and content of each HTML file. */
-  html: Iterable<[path: string, html: string]>;
+  /** Path in the output folder, such as `api/index.html`, and content of each HTML file, which may have been read already. */
+  html: Iterable<[path: string, html: string | Scan]>;
   /** Paths of all files in the output folder. */
   files: Iterable<string>;
   /** Null if there are none. */
@@ -92,12 +92,12 @@ export function checkOutput({ model, base, urls, html, files, fragments, hasSear
   const byAddress = new Map<string, Scan>();
   const sheets = new Map([...styles ?? []].flatMap(([path, text]) => addressesOf(path, start).map((address): [string, string] => [normal(address), text])));
   const unstyled: string[] = [];
-  for (const [path, text] of html) {
-    const scan = scanHtml(text);
+  for (const [path, content] of html) {
+    const scan = typeof content === "string" ? scanHtml(content) : content;
     scans.set(path, scan);
     const addresses = addressesOf(path, start);
     for (const address of addresses) byAddress.set(normal(address), scan);
-    if (styles && scan.hasFormula && !hasFormulaStyles(text, addresses[1] ?? "", sheets)) unstyled.push(addresses[1] ?? path);
+    if (styles && scan.hasFormula && !hasFormulaStyles(scan, addresses[1] ?? "", sheets)) unstyled.push(addresses[1] ?? path);
   }
 
   const docs = docsByPage(model);
@@ -147,19 +147,11 @@ export function checkOutput({ model, base, urls, html, files, fragments, hasSear
 }
 
 /** Whether a page loads the styles of KaTeX. True if that can't be known. */
-function hasFormulaStyles(html: string, address: string, sheets: ReadonlyMap<string, string>): boolean {
-  // Sites and varde itself have rules for `.katex` too, but not for this.
-  const isTheirs = (css: string): boolean => css.includes(".katex-mathml");
-  if ([...html.matchAll(/<style\b[^>]*>([^]*?)<\/style/gi)].some(([, css = ""]) => isTheirs(css))) return true;
-  const links = [...html.matchAll(/<link\b((?:[^"'>]|"[^"]*"|'[^']*')*)>/gi)].map(([, attributes = ""]) => attributesOf(attributes));
-  // A style sheet can also start as a `preload`, which a script changes when it has arrived.
-  const isStyle = (link: ReadonlyMap<string, string>): boolean =>
-    (link.get("rel") ?? "").toLowerCase().split(/\s+/).some((rel) => rel === "stylesheet" || (rel === "preload" && link.get("as") === "style"));
-  return links.filter(isStyle).some((link) => {
-    const href = link.get("href") ?? "";
+function hasFormulaStyles({ styles }: Scan, address: string, sheets: ReadonlyMap<string, string>): boolean {
+  return styles === null || styles.some((href) => {
     const url = URL.canParse(href, ORIGIN + address) ? new URL(href, ORIGIN + address) : null;
     const css = url?.origin === ORIGIN ? sheets.get(normal(url.pathname)) : undefined;
-    return css === undefined || isTheirs(css);
+    return css === undefined || isKatex(css);
   });
 }
 

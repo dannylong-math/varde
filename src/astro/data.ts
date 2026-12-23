@@ -1,6 +1,7 @@
 /** The site that the pages show: what the loader has read, with the settings of the integration. Vite loads this file. */
 import { getCollection, getEntry } from "astro:content";
 import { base, ending, guides as settings, macros, namespaces, route } from "virtual:varde/config";
+import "./join.ts";
 import type { OutsideExample } from "../load/examples.ts";
 import { formatProblem } from "../core/format.ts";
 import type { Problem, Suppressed } from "../core/model.ts";
@@ -9,7 +10,7 @@ import { backlinksOf, guideAddress } from "./guides/backlinks.ts";
 import type { Backlink, Guide } from "./guides/backlinks.ts";
 import type { Example, GuideMention } from "./guides/files.ts";
 import type { Loaded } from "./loader.ts";
-import { currentRun, isCI, logProblems } from "./run.ts";
+import { currentRun, ELSEWHERE, isCI, logProblems } from "./run.ts";
 import { createSite } from "./site.ts";
 import type { Site } from "./site.ts";
 
@@ -27,7 +28,7 @@ let current: { from: string | Loaded; hidden: readonly Suppressed[] | null; site
 export async function loadSite(): Promise<Site> {
   const run = currentRun();
   // Not from the store: Astro keeps the middleware that it has loaded, and with it the store as it was at that time.
-  const from = (run?.live ? run.loaded : null) ?? await readStore();
+  const from = (run?.live || run?.isWhole ? run.loaded : null) ?? await readStore();
   // The store doesn't have their names, so that no server gets them. Guides are checked where the headers are read.
   const hidden = run?.loaded?.model.suppressed ?? null;
   if (current?.from === from && current.hidden === hidden) return current.site;
@@ -51,6 +52,8 @@ export async function loadSite(): Promise<Site> {
 
 async function readStore(): Promise<string> {
   const entry = (await getEntry(COLLECTION, "model")) as { data: { json: string } } | undefined;
+  // This build has left it out, because the pages should find it without the store.
+  if (entry?.data.json === "") throw new Error(ELSEWHERE);
   if (!entry) {
     throw new Error(
       `There are no C++ pages to show. Add this to the collections in src/content.config.ts: ` +
