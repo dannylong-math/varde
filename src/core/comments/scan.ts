@@ -63,6 +63,12 @@ export function countWhere<T>(list: readonly T[], condition: (item: T) => boolea
 /** Where each line of a text starts. */
 export const startsOfLines = (text: string): number[] => [0, ...Array.from(text.matchAll(/\n/g), ({ index }) => index + 1)];
 
+/** The place of an index in a file. */
+export function positionIn(text: string, offset: number): Position {
+  const before = text.slice(0, offset);
+  return { offset, line: before.split("\n").length, column: offset - before.lastIndexOf("\n") };
+}
+
 /** Where a character of the comment's text stands in the file. `at` may also be the end of the text. */
 export function positionAt(comment: DocComment, at: number): Position {
   const { segments } = comment;

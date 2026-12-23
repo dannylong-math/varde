@@ -20,7 +20,7 @@ import type { Part } from "./attach.ts";
 import { type Entity, isCallable, isMeasured, type Names, squeeze, textOf } from "./entities.ts";
 import type { Lookup, Place } from "./lookup.ts";
 import { MISSES, suggestName } from "./misses.ts";
-import type { SourceText } from "./source.ts";
+import { isLineOf, type SourceText } from "./source.ts";
 import { changeDocs } from "./tree.ts";
 
 /** What the documentation is about, for looking up names. */
@@ -133,8 +133,12 @@ export class Documents {
       });
       const [other] = others;
       if (other !== undefined && this.#isShown(entity)) {
-        const message = `${others.join(", ")} is also described in line ${(knownOf(other) as DocParam).line} of ${first.range.file}, and only that is shown`;
-        this.#problem("param-mismatch", message, "Keep one of the two descriptions", second.range.file, { ...second.range, line: param.line, column: 1 });
+        const known = (knownOf(other) as DocParam).line;
+        const message = `${others.join(", ")} is also described in line ${isLineOf(first.range, known) ? known : first.range.line} of ${first.range.file}, and only that is shown`;
+        const { range } = second;
+        const source = this.#context.sources.get(range.file) as SourceText;
+        const position = source.findFrom(range, param.line, other);
+        this.#problem("param-mismatch", message, "Keep one of the two descriptions", range.file, position);
       }
       return withNames(param, (name) => !knownOf(name));
     })];

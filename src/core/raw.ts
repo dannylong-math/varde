@@ -177,6 +177,7 @@ export interface UnhandledKind {
   kind: string;
   file: string;
   line: number;
+  column: number;
 }
 
 export interface RawProgram {

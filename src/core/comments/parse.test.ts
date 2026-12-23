@@ -615,16 +615,66 @@ describe("commands after punctuation", () => {
 });
 
 describe("mistakes", () => {
+  /** When the parser has no better idea. */
+  const PLAIN = "Correct the name, or put it in backticks if it is only text";
+
   it("shows unknown commands as written, and reports them", () => {
     const { entries, problems } = parse(lines("A \\alpha{x} *b @foo*", "@returns c"));
     expect(entries).toMatchObject([
       { docs: { brief: [t("A "), unknown("\\alpha"), t("{x} "), { type: "emphasis", children: [t("b "), unknown("@foo")] }, t(" "), unknown("@returns"), t(" c")] } },
     ]);
     expect(problems).toEqual([
-      { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 1, column: 7, message: "Unknown command \\alpha", suggestion: null },
-      { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 1, column: 20, message: "Unknown command @foo", suggestion: null },
+      { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 1, column: 7, message: "Unknown command \\alpha", suggestion: PLAIN },
+      { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 1, column: 20, message: "Unknown command @foo", suggestion: PLAIN },
       { rule: "unknown-command", severity: "warning", file: "a.hpp", line: 2, column: 5, message: "Unknown command @returns", suggestion: "Write @return" },
     ]);
+  });
+
+  describe("dollars, which are no formulas", () => {
+    const inDollars = (text: string) => {
+      const { entries, problems } = parse(lines(text));
+      return [entries.map((entry) => (entry.type === "docs" ? entry.docs?.brief : entry.type)), problems.map(({ rule, line, column, suggestion }) => [rule, line, column, suggestion])];
+    };
+    const [inline, block] = ["Write \\f$ ... \\f$", "Write \\f[ ... \\f]"];
+
+    it.each([
+      ["The set $\\{a\\}$ here.", [t("The set "), unknown("$\\{a\\}$"), t(" here.")], 13, inline],
+      ["A $x$ and $\\frac{a}{b} \\in \\{1\\}$", [t("A $x$ and "), unknown("$\\frac{a}{b} \\in \\{1\\}$")], 15, inline],
+      ["Go $$\\{a\\}$$", [t("Go "), unknown("$$\\{a\\}$$")], 8, block],
+      // What Markdown takes as an escape is part of the formula.
+      ["Set $\\|x\\| \\in \\{a\\}$", [t("Set "), unknown("$\\|x\\| \\in \\{a\\}$")], 9, inline],
+      // A price is not the start of it.
+      ["Costs $5 for each of $\\{a, b\\}$", [t("Costs $5 for each of "), unknown("$\\{a, b\\}$")], 26, inline],
+    ])("explains %s", (text, brief, column, suggestion) => {
+      expect(inDollars(text)).toEqual([[brief], [["malformed-command", 1, column, suggestion]]]);
+    });
+
+    it("also over two lines, and for each formula", () => {
+      expect(inDollars("$\\{a,\n/// b\\}$ $\\{c\\}$")).toEqual([
+        [[unknown("$\\{a, b\\}$"), t(" "), unknown("$\\{c\\}$")]], [["malformed-command", 1, 5, inline], ["malformed-command", 2, 10, inline]],
+      ]);
+    });
+
+    it.each([
+      "\\{ a \\}", "Costs $5 \\{ or $6 \\}", "$a \\{\n///\n/// b$ \\}", "$a \\{ b \\f$x\\f$ \\}", "$a \\{ $$b \\}", "$x$\\{ a$ \\}", "$a @{ b$ @}",
+      "$a \\{ b\n/// @note c$ \\}",
+    ])("leaves the groups in %s", (text) => {
+      const { entries, problems } = parse(lines(text));
+      expect(entries.map(({ type }) => type)).toEqual(expect.arrayContaining(["open", "close"]));
+      expect(problems.filter(({ message }) => message.includes("formula in documentation"))).toEqual([]);
+    });
+  });
+
+  it.each([
+    ["@code{.sh}", "@endcode"], ["```", "```"], ["~~~", "~~~"], ["@verbatim", "@endverbatim"],
+  ])("does not look for the end of a formula in the code after %s", (start, end) => {
+    const { entries, problems } = parse(lines("Sets $HOME to \\path first:", start, 'echo "$HOME"', end));
+    expect(problems.map(({ message }) => message)).toEqual(["Unknown command \\path"]);
+    expect(JSON.stringify(entries)).toContain('echo \\"$HOME\\"');
+  });
+
+  it("does not take a dollar in backticks for the end of a formula", () => {
+    expect(parse(lines("Sets $HOME to \\path as in `$a$`")).problems.map(({ message }) => message)).toEqual(["Unknown command \\path"]);
   });
 
   it("reports \\n, which Doxygen reads as a line break, also after a word", () => {
@@ -634,9 +684,9 @@ describe("mistakes", () => {
   });
 
   it.each([
-    ["@parm", "Write @param"], ["@paramm", "Write @param"], ["@pbram", "Write @param"], ["@raram", "Write @param"], ["@barm", null],
-    ["@bireft", null], ["@breif", "Write @brief"], ["@tpram", "Write @tparam"], ["@d", null], ["@sa", "Write @see"], ["@Note", "Write @note"],
-    ["@constructor", null],
+    ["@parm", "Write @param"], ["@paramm", "Write @param"], ["@pbram", "Write @param"], ["@raram", "Write @param"], ["@barm", PLAIN],
+    ["@bireft", PLAIN], ["@breif", "Write @brief"], ["@tpram", "Write @tparam"], ["@d", PLAIN], ["@sa", "Write @see"], ["@Note", "Write @note"],
+    ["@constructor", PLAIN],
   ])("suggests a command for %s", (command, suggestion) => {
     expect(parse(lines(command)).problems).toMatchObject([{ rule: "unknown-command", suggestion }]);
   });

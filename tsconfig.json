@@ -25,7 +25,7 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "test", "scripts", "eslint", "*.ts", "*.js"],
+  "include": ["src", "test", "scripts", "eslint", "claude-plugin", "*.ts", "*.js"],
   // Built sites, and what only Astro can check.
   "exclude": ["node_modules", "dist", "test/site/tmp", "test/fugacity/dist", "test/fugacity/.astro", "test/fugacity/node_modules", "test/fugacity/src"]
 }

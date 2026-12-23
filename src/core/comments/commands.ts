@@ -95,6 +95,15 @@ const START = new RegExp(
   "gmu",
 );
 
+/**
+ * A formula between dollars: the text before a command in it, and the text from there on. As in Markdown dialects that
+ * have such formulas, no space stands inside the dollars and no digit after them, so prices don't count.
+ */
+const DOLLAR_START = /(?<![\\$\p{L}\p{N}])(\${1,2})(?![\s$])(?:[^$\n]|\n(?![ \t]*\n))*$/u;
+const DOLLAR_PAIR = /(?<!\\)(\${1,2})(?![\s$])(?:[^$\n]|\n(?![ \t]*\n))*(?<!\s)\1(?!\d)/g;
+/** Code ends the search, because its dollars mean something else. */
+const DOLLAR_END = new RegExp(`(?:(?![@\\\\](?:code|verbatim)(?!\\w))[^$\\n\`]|\\n(?![ \\t]*(?:\\n|~~~|${DIVIDER})))*(?<!\\s|[@\\\\]f)([$]{1,2})(?!\\d)`, "y");
+
 /** The name of a group or an anchor. */
 const LABEL = "[\\p{L}\\p{N}_-]+";
 /** Pieces of a word that may contain spaces: `(int, A<B> (*)(int))`, `<A, B<C, D>>` and `[a, b]`. */
@@ -176,7 +185,7 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
     /** Without the list marks before a fence. */
     const mark = fence === undefined ? start : pos - fence.length;
     const openFence = () =>
-      mistakes.push({ rule: "malformed-command", message: `${fence} needs a ${fence} at its end`, suggestion: null, at: mark });
+      mistakes.push({ rule: "malformed-command", message: `${fence} needs a ${fence} at its end`, suggestion: `Put ${fence} on a line of its own after the code`, at: mark });
 
     const inside = code[countWhere(code, (span) => span.start <= mark) - 1];
     if (inside && mark < inside.end) {
@@ -186,17 +195,31 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
       tokens.push({ type: "protected", start: Math.max(inside.start, last), end: pos });
       continue;
     }
+    // TeX has `\{` and many names of its own. Without this, each would be reported as something else than what is wrong.
+    if (command !== undefined && match[0].startsWith("\\") && (/^[{}]$/.test(command) || !COMMANDS.includes(command))) {
+      const dollars = findDollars(tokens.at(-1)?.end ?? 0, start);
+      if (dollars) {
+        const message = "$ ... $ is not a formula in documentation comments, as in Doxygen";
+        const isBlock = text.startsWith("$$", dollars.start);
+        const suggestion = isBlock ? "Write \\f[ ... \\f]" : "Write \\f$ ... \\f$";
+        mistakes.push({ rule: "malformed-command", message, suggestion, at: dollars.start });
+        const written = text.slice(dollars.start, dollars.end).replace(/[ \t]*\n[ \t]*/g, " ");
+        tokens.push({ type: "item", item: { display: "inline", value: { type: "unknown-command", text: written } }, ...dollars });
+        pos = dollars.end;
+        continue;
+      }
+    }
     const inline = (value: Inline): TokenContent => ({ type: "item", item: { display: "inline", value } });
     const block = (value: Block): TokenContent => ({ type: "item", item: { display: "block", value } });
     const section = (section: Section): TokenContent => ({ type: "section", section });
     const structure = (structure: Structure): TokenContent => ({ type: "structure", structure });
     /** Keeps the command as written and reports it. */
-    const reject = (rule: RuleName, message: string, suggestion: string | null): TokenContent => {
+    const reject = (rule: RuleName, message: string, suggestion: string): TokenContent => {
       pos = start + match[0].length;
       mistakes.push({ rule, message, suggestion, at: start });
       return inline({ type: "unknown-command", text: match[0] });
     };
-    const malformed = (expected: string, suggestion: string | null = null) =>
+    const malformed = (expected: string, suggestion = "Complete the command, or put it in backticks if it is only text") =>
       reject("malformed-command", `${match[0]} needs ${expected}`, suggestion);
 
     /**
@@ -208,7 +231,7 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
       const body = takeUntil(`[@\\\\]end${name}(?!\\w)`);
       if (body === null) pos = text.length;
       if (body === null || new RegExp(`^[ \\t]*[@\\\\]${name}(?!\\w)`, "m").test(body)) {
-        mistakes.push({ rule: "malformed-command", message: `@${name} needs an @end${name}`, suggestion: null, at: start });
+        mistakes.push({ rule: "malformed-command", message: `@${name} needs an @end${name}`, suggestion: `Put @end${name} on a line of its own after the code`, at: start });
       }
       return trimCode(body ?? text.slice(from));
     };
@@ -308,7 +331,7 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
       const note = NOTES.find((kind) => kind === name);
       if (note) return section({ type: "note", kind: note });
       const known = SYNONYMS.get(name) ?? COMMANDS.find((candidate) => isTypo(name, candidate));
-      return reject("unknown-command", `Unknown command ${match[0]}`, known === undefined ? null : `Write @${known}`);
+      return reject("unknown-command", `Unknown command ${match[0]}`, known === undefined ? "Correct the name, or put it in backticks if it is only text" : `Write @${known}`);
     };
 
     /** Null when it turns out to be plain text. */
@@ -352,6 +375,16 @@ export function findCommands(text: string, code: readonly Span[] = []): { tokens
 
     const content = readContent();
     if (content) tokens.push({ ...content, start, end: pos });
+  }
+
+  /** The formula between dollars around a command, if the text since `from` has the start of one. */
+  function findDollars(from: number, command: number): Span | null {
+    const before = text.slice(from, command).replace(DOLLAR_PAIR, (pair) => " ".repeat(pair.length));
+    const opening = DOLLAR_START.exec(before);
+    if (!opening) return null;
+    DOLLAR_END.lastIndex = command;
+    const closing = DOLLAR_END.exec(text);
+    return closing?.[1] === opening[1] ? { start: from + opening.index, end: DOLLAR_END.lastIndex } : null;
   }
 
   /** The next word without the punctuation and the Markdown marks after it. */

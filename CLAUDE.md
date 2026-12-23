@@ -14,6 +14,7 @@ C++ documentation tool for Astro. `SPEC.md` is the source of truth; section numb
 - `bun run fugacity:build [name]`: only Fugacity's sites, or one of `test/fugacity/sites.js`.
 - `bun run test:faults [words]`: puts each fault of `test/faults.js` into a temporary copy and requires the test that is meant for it (`noticedBy`) to fail. When code that a fault changes has moved, update the fault.
 - `bun run test:package`: installs the packed package in empty projects, with and without Starlight, and builds the playground's pages there, on plain Node.
+- `node test/plugin/trial.ts`: the trial task for the skill in `claude-plugin`; the file says how.
 - `bun run fugacity`: fetch the pinned Fugacity commit into `.cache/fugacity`.
 
 Unit tests are `*.test.ts` next to the code; `*.component.test.ts` render components with Astro's container API; tests that need real programs are `*.real.test.ts`; `*.site.test.ts` need both. `test/site` builds whole small sites.
@@ -31,6 +32,7 @@ Node can strip, and import with `.ts` extensions.
 - `src/load` reads a project from disk and joins the two: it calls `src/clang`, then `src/core`, and reads the files for
   `@snippet`. The command line and Astro start there. It imports no Astro.
 - Nothing in `src` imports from `test`.
+- Which problems fail a build or a command is decided only in `src/core/severity.ts`.
 - All Starlight code is in `src/starlight`.
 - The product must run on Node: no Bun-only APIs such as `Bun.file`.
 
@@ -39,6 +41,7 @@ Node can strip, and import with `.ts` extensions.
 - `src/core/raw.ts` and `src/core/model.ts` are the contract between stages. Change them deliberately and update every user in the same commit.
 - **Never regenerate an expected result just to make a test pass.** Work out by reading the C++ what is right, then fix the code or the expectation. Updating approved results is a separate command and a separate commit.
 - Write the fixture and expected model first, see the test fail, then implement.
+- A new lint rule needs a bad header in `test/lint/bad` and a line in the skill's `references/lint-rules.md`. All C++ in the skill is linted in the tests.
 - Nothing disappears silently: what can't be handled becomes a `Problem` or a suppressed symbol with a rule.
 - A missing link is better than a wrong one.
 - 100% line and branch coverage for `src/core` and `src/clang`. Don't add ignore pragmas to get there.

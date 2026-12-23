@@ -18,7 +18,7 @@ import type { ResolvedOptions } from "../options.ts";
 import type { RawProgram, Requirement, Token } from "../raw.ts";
 import { parseComment } from "../comments/parse.ts";
 import { type AnnotatedFile, type Attachments, attachComments, type GroupDraft, type Membership, type Part, redirectTypedefs, type SectionDraft } from "./attach.ts";
-import { checkMath, checkParams, checkReading, checkUndocumented } from "./checks.ts";
+import { checkMath, checkParams, checkReading, checkUndocumented, sortProblems } from "./checks.ts";
 import { Documents, type Label } from "./documents.ts";
 import { type Entity, listSuppressed, mergeDeclarations, suppress } from "./entities.ts";
 import { findFamilies } from "./families.ts";
@@ -107,7 +107,7 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   ];
   const model: Model = {
     version: MODEL_VERSION, files: sourceFiles, symbols, groups, namedSections, pages,
-    placements: Object.fromEntries(plan.placements), suppressed: listSuppressed(entities, rules), problems: sorted(problems, sources),
+    placements: Object.fromEntries(plan.placements), suppressed: listSuppressed(entities, rules), problems: sortProblems(problems, [...sources.keys()]),
   };
   const evidence = { program, sources, parsed: files.flatMap(({ parsed }) => parsed), used: documents.used };
   return { ...model, problems: [...checkInvariants(model, evidence), ...model.problems] };
@@ -210,11 +210,4 @@ function checkNamespaces(named: ReadonlyMap<string, Part[]>, entities: ReadonlyM
     suggestion: "Write its full name after @namespace", file: entry.range.file, line: entry.range.line, column: entry.range.column,
   })));
   return [...missing, ...orphans];
-}
-
-/** By place: first what has none, then the files in their order, then files that are not configured. */
-function sorted(problems: readonly Problem[], sources: ReadonlyMap<string, SourceText>): Problem[] {
-  const order = new Map([...sources.keys()].map((path, i) => [path, i]));
-  const rank = ({ file }: Problem): number => (file === null ? -1 : (order.get(file) ?? order.size));
-  return problems.toSorted((a, b) => rank(a) - rank(b) || a.line - b.line || a.column - b.column);
 }

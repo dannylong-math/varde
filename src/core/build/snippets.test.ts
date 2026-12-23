@@ -44,7 +44,7 @@ describe("fillSnippets", () => {
 
   it("fills in every place, and leaves other blocks alone", () => {
     const rule: Block = { type: "rule" };
-    const { symbols, problems } = fillSnippets(withDocs(docs({ body: [snippet("a.cpp"), rule] })), read);
+    const { symbols, problems } = fillSnippets(withDocs(docs({ body: [snippet("a.cpp"), rule] })), read, new Map());
     const filled = [{ ...snippet("a.cpp"), text: "one();" }, rule];
     expect(symbols["C"]?.docs?.body).toEqual(filled);
     expect(symbols["C"]?.requirements.map((item) => item.docs?.body)).toEqual([filled, undefined]);
@@ -52,10 +52,20 @@ describe("fillSnippets", () => {
   });
 
   it("reports what is missing, once for each comment", () => {
-    const { problems } = fillSnippets(withDocs(docs({ body: [snippet("a.cpp", "y"), snippet("b.cpp")] })), read);
+    const { problems } = fillSnippets(withDocs(docs({ body: [snippet("a.cpp", "y"), snippet("b.cpp")] })), read, new Map());
     expect(problems.map(({ rule, message, suggestion }) => [rule, message, suggestion])).toEqual([
       ["missing-snippet", "a.cpp has no region [y]", "Mark the region with two lines //! [tag]"],
       ["missing-snippet", "There is no example file b.cpp", "Correct the name, or add its folder to `examples`"],
+    ]);
+  });
+
+  it("reports where the command stands, in the order of the headers", () => {
+    const header = "\n/// A. @snippet a.cpp z\n/// \\snippet  a.cpp  [y (1)]\n/// @snippet b.cpp\n/// @snippet b.cppx\n";
+    const range = { file: "a.hpp", start: 1, end: header.length, line: 2, column: 1, endLine: 5 };
+    const written = withDocs(docs({ range, body: [snippet("a.cpp", "[y (1)]"), snippet("b.cpp", null), snippet("copied.cpp")] }));
+    const { problems } = fillSnippets({ ...written, files: { "a.hpp": { path: "a.hpp", include: null, docs: null } } }, read, new Map([["a.hpp", header]]));
+    expect(problems.map(({ message, line, column }) => [message, line, column])).toEqual([
+      ["There is no example file copied.cpp", 2, 1], ["a.cpp has no region [[y (1)]]", 3, 5], ["There is no example file b.cpp", 4, 5],
     ]);
   });
 });

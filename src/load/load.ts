@@ -30,7 +30,9 @@ export function loadProject(options: ResolvedOptions, root: string): Project {
     return path === null ? null : readFileSync(path, "utf8");
   };
   const program = readProgram(options, root);
-  const model = fillSnippets(buildModel(program, options), read);
+  // Not through `read`: headers can be outside the folders that examples may come from.
+  const headers = new Map(program.files.map(({ path, text }) => [path, text]));
+  const model = fillSnippets(buildModel(program, options), read, headers);
   return { model, inputs: [...program.includes, ...examples] };
 }
 

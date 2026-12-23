@@ -209,7 +209,7 @@ Command line, for use outside a site build:
 | Command | Purpose |
 | --- | --- |
 | `varde doctor` | Check Node, libclang, compile settings and config, and print exact fixes |
-| `varde lint [--json]` | Check comments without building a site |
+| `varde lint [--json] [files]` | Check comments without building a site. With files, report only what is in those |
 | `varde dump` | Write the parsed model as JSON, for debugging and tests |
 
 The site itself is built with the normal `astro dev` and `astro build`.
@@ -408,6 +408,7 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 
 - The first paragraph is the brief description, with or without `@brief`.
 - Everything else is ordinary Markdown, read by the same parser as your guides.
+- `$ ... $` is not a formula, as in Doxygen 1.18.0. When it contains TeX commands, or `\{`, which would else open a group, it is shown as written, and reported once as `malformed-command` with the right form.
 - An unknown command is shown as written, and reported with its file and line. In CI this is an error. New commands are added when a real project needs them.
 - When a symbol is declared more than once, all its comments count, in order of precedence: those inside its class or namespace first, then friends and definitions outside it. The first brief description stays the brief, later ones become paragraphs, and the first description of a parameter counts.
 - `@internal` hides the rest of its comment, and the symbol too when nothing comes before it, whatever its other comments say. With a template, its specialisations and deduction guides are hidden too. A namespace stays when another comment documents it.
@@ -499,7 +500,7 @@ theme: {
 | `skipped-code` | Code that the preprocessor skipped and that has documentation comments |
 | `missing-snippet` | `@snippet` with a file or region that doesn't exist |
 | `malformed-command` | A command without what it needs, such as `@param` without a name |
-| `unhandled-declaration` | A declaration that this tool doesn't list. A using declaration in a class is only a warning |
+| `unhandled-declaration` | A declaration that this tool doesn't list. A using declaration in a class, or a comment about one, is only a warning, and never fails |
 | `invariant` | A broken rule of section 11.4, which is a mistake in this tool |
 | `clang-error` | Any error Clang finds in your headers, because types may then be wrong |
 

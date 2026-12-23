@@ -35,7 +35,7 @@ export default defineConfig(
   { files: tests, rules: { "@typescript-eslint/no-unsafe-assignment": "off" } },
   // `const { unwanted, ...rest } = object` is how to leave something out.
   { rules: { "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true }] } },
-  { files: ["scripts/**", "eslint/**", "playground/*.mjs", "test/**/*.js", "test/**/*.mjs"], languageOptions: { globals: { console: false, process: false, performance: false, URL: false } } },
+  { files: ["scripts/**", "eslint/**", "playground/*.mjs", "test/**/*.js", "test/**/*.mjs", "claude-plugin/**/*.mjs"], languageOptions: { globals: { console: false, process: false, performance: false, URL: false } } },
 
   // Boundaries. Tests may use what they need.
   {
