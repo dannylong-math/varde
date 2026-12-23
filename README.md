@@ -1,5 +1,7 @@
 # varde
 
+[![Coverage](https://codecov.io/gh/dannylong-math/varde/branch/main/graph/badge.svg)](https://codecov.io/gh/dannylong-math/varde)
+
 varde makes a website from the documentation comments in C++ headers. It is an integration for
 [Astro](https://astro.build), so API reference and hand-written guides share one site, one search and one theme, with
 [Starlight](https://starlight.astro.build) or without. Comments keep Doxygen's syntax, but Doxygen itself is not needed: varde

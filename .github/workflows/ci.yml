@@ -83,6 +83,15 @@ jobs:
         # V8's coverage does not exist on Bun.
         if: matrix.runtime == 'node'
         run: bun run test:coverage
+      - name: Send the coverage to Codecov
+        # One report is enough for the badge. The step before has already failed if the coverage is too low.
+        if: matrix.runtime == 'node' && matrix.clang == 22
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: false
       - run: $RUN playground:build
       - name: Install the package in an empty project
         if: matrix.runtime == 'node'
