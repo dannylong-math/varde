@@ -14,6 +14,7 @@
 
 const DEMO = { site: "demo-article", tests: "article, (phone|laptop), light" };
 const SIDEBAR = { site: "fugacity-article", tests: "Fugacity article, laptop the menu" };
+const SECTIONS = { site: "demo-article", tests: "a link into a closed section opens it: in the (contents|address)" };
 const SEARCH = { site: "fugacity-article", tests: "the search article: (Nasa7::SpeciesInput|calc_pressure)$" };
 /** @param {string} test */
 const live = (test) => ({ site: null, tests: `live\\.browser.* ${test}` });
@@ -765,6 +766,14 @@ export const FAULTS = [
     to: "",
     browser: live("a restart by Astro keeps the good pages"),
   },
+  {
+    name: "open all sections again at each save",
+    noticedBy: "sections stay as the reader has set them",
+    file: "src/astro/client.ts",
+    from: "if (!import.meta.hot || !keepSections()) reveal(location.hash);",
+    to: "reveal(location.hash);",
+    browser: live("sections stay as the reader has set them"),
+  },
   // ------------------------------------------------------------ what only a browser can see
   {
     name: "remove a function's border",
@@ -797,6 +806,22 @@ export const FAULTS = [
     from: "isCurrent: one.anchor === undefined && plain(urlOf(one.path)) === here",
     to: "isCurrent: here === null",
     browser: SIDEBAR,
+  },
+  {
+    name: "leave a section closed when a link leads to its heading",
+    noticedBy: "in the address, and with Back",
+    file: "src/astro/client.ts",
+    from: 'addEventListener("hashchange", () => reveal(location.hash));\n',
+    to: "",
+    browser: SECTIONS,
+  },
+  {
+    name: "do nothing when a link is used for the second time",
+    noticedBy: "in the contents list",
+    file: "src/astro/client.ts",
+    from: "reveal(link.hash);",
+    to: "label();",
+    browser: SECTIONS,
   },
   {
     name: "find a nested class only by its full name",
