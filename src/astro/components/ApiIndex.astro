@@ -5,6 +5,7 @@ import "./varde.css";
 import { commonScope, documentedFiles, FILES_PART, fullIndex } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Documentation from "./Documentation.astro";
+import Inlines from "./Inlines.astro";
 import SymbolList from "./SymbolList.astro";
 
 interface Props {
@@ -14,9 +15,13 @@ const { site } = Astro.props;
 const parts = fullIndex(site.model);
 const scope = commonScope(site.model, parts.flatMap(({ items }) => items));
 const files = documentedFiles(site.model);
+// The text of `@mainpage`.
+const docs = site.model.mainPage?.docs ?? null;
 ---
 
 <div class="varde not-content" data-kind="index">
+  {docs && docs.brief.length > 0 && <p class="varde-lead"><Inlines site={site.at(docs.range)} inlines={docs.brief} /></p>}
+  {docs && <Documentation site={site} docs={{ ...docs, brief: [] }} level={1} />}
   {parts.length === 0 && <p>The headers contain nothing to show.</p>}
   {parts.map(({ id, title, items }) => (
     <Fragment>

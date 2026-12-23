@@ -18,7 +18,7 @@ export interface Scan {
   text: string;
   /** The title of the page, and names of functions and others in headings. */
   headings: string[];
-  /** The text of varde's own part, without formulas and without lists of other pages. */
+  /** The text of varde's own part, without formulas, lists of other pages and what comments on other pages say. */
   content: string;
   /** What only some readers see, such as tooltips and names for screen readers, in varde's own part. */
   labels: string[];
@@ -59,7 +59,7 @@ function areasOf(tag: string, classes: string[], isInContent: boolean): Area[] {
   if (classes.includes("varde") && tag === "div") return ["content"];
   if (classes.includes("katex")) return ["math"];
   if (tag === "annotation") return ["annotation"];
-  if (classes.includes("varde-index") || classes.includes("varde-context") || classes.includes("varde-backlinks")) return ["list"];
+  if (["varde-index", "varde-context", "varde-backlinks", "varde-summary"].some((name) => classes.includes(name))) return ["list"];
   // Other headings on the page are words, not names.
   if (tag === "h1" || (isInContent && classes.includes("varde-symbol__heading"))) return ["heading"];
   return [];

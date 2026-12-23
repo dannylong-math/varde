@@ -14,6 +14,7 @@ import MemberTable from "./MemberTable.astro";
 import Name from "./Name.astro";
 import Signature from "./Signature.astro";
 import Source from "./Source.astro";
+import UsingTable from "./UsingTable.astro";
 
 interface Props {
   site: Site;
@@ -34,6 +35,8 @@ const anchorOf = (id: string) => {
 };
 const isMixed = new Set(symbols.map(({ access }) => access)).size > 1;
 const lists = blocksOfMembers(site.model, symbols.flatMap((symbol) => membersOf(site.model, symbol)), symbols);
+/** Those of a class without a name, which has no page. */
+const usings = symbols.flatMap((symbol) => symbol.usings ?? []);
 const include = hasInclude ? commonInclude(symbols) : null;
 /** Overloads can come from different headers. */
 const ownInclude = ({ include: own }: Symbol) => (hasInclude && include === null ? own : null);
@@ -77,5 +80,6 @@ const access = symbols[0]?.access ?? "public";
         <MemberTable site={site} symbols={members} label={block?.title ?? `Members of ${section.title}`} level={level} access={access} />
       </Fragment>
     ))}
+    {usings.length > 0 && <UsingTable site={site} usings={usings} label="Inherited members" level={level} />}
   </div>
 </section>
