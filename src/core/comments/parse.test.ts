@@ -282,6 +282,21 @@ describe("notes and conditions", () => {
     expect(body("vector<std::string> and <https://example.org>")).toEqual([p("vector<std::string> and ", { type: "link", url: "https://example.org", title: null, children: [t("https://example.org")] })]);
   });
 
+  it("ends at a blank line inside a list of HTML that is around it", () => {
+    const see: Block = { type: "note", kind: "see", title: null, children: [p({ type: "symbol", ref: { ...ref("calc"), isPlain: true }, children: [t("calc")] })] };
+    const terms = (...items: Block[][]): Block => ({ type: "list", ordered: false, start: 1, items });
+    const term = (name: string) => p({ type: "strong", children: [t(name)] });
+    expect(body("<dl>", "<dt>T</dt>", "<dd>one", "", "@see calc", "", "</dd>", "<dt>U</dt>", "<dd>steel, wood, stone</dd>", "</dl>"))
+      .toEqual([terms([term("T"), p("one")]), see, terms([term("U"), p("steel, wood, stone")])]);
+  });
+
+  it("goes on after a blank line in a list of HTML of its own, also inside another", () => {
+    const list = (...items: Block[][]): Block => ({ type: "list", ordered: false, start: 1, items });
+    const note = (...children: Block[]): Block => ({ type: "note", kind: "note", title: null, children });
+    expect(body("<ul><li>a", "@note b <ul><li>c", "", "d</li></ul>", "", "</li><li>e</li></ul>"))
+      .toEqual([list([p("a")]), note(p("b"), list([p("c"), p("d")])), list([p("e")])]);
+  });
+
   it("finds symbols in @see", () => {
     const symbol = (name: string): Inline => ({ type: "symbol", ref: { ...ref(name), isPlain: true }, children: [t(name)] });
     const see = (source: string) => (body(`@see ${source}`)?.[0] as Extract<Block, { type: "note" }>).children;

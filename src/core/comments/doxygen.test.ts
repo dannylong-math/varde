@@ -186,6 +186,17 @@ describe("small commands", () => {
     expect(read(source)).toEqual(expected);
   });
 
+  it.each<[string, string, Block[]]>([
+    ["signs after @", "a@<b@> @# @& @% @\"x@\" a@@b", [p("a<b> # & % \"x\" a@b")]],
+    ["signs after @ in code of HTML", "<tt>cell-@>f(A@<int@>)</tt>", [p({ type: "code", text: "cell->f(A<int>)", ref: null })]],
+    ["% before a word", "%Box, (%Box) and a::%Box", [p("Box, (Box) and a::Box")]],
+    ["% before a word in bold", "<b>%Box</b> **%Box**", [p({ type: "strong", children: [t("Box")] }, " ", { type: "strong", children: [t("Box")] })]],
+    ["% before a word in code of HTML", "<code>%Box a</code>", [p({ type: "code", text: "Box a", ref: null })]],
+    ["% that is something else", "50% of 5%of `%d` [a](b/%C3%A4) a%b 5 % c", [
+      p("50% of 5%of ", { type: "code", text: "%d", ref: null }, " ", { type: "link", url: "b/%C3%A4", title: null, children: [t("a")] }, " a%b 5 % c"),
+    ]],
+  ])("read escapes: %s", (_, written, expected) => expect(read(written)).toEqual(expected));
+
   it("have other names for some sections", () => {
     const docs = docsOf(parse("x\n@returns r\n@result s\n@exception E e"));
     expect([docs?.returns?.description, docs?.throws.map(({ type }) => type)]).toEqual([[p("r"), p("s")], ["E"]]);

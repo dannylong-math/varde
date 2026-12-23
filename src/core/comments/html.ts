@@ -103,7 +103,7 @@ const isTagToken = (token: Token): token is TagToken => token.type === "item" &&
  * was meant to go. So does a part of a list or table that is in none, except for `<li>`, which needs no list. Right after
  * a word, as in `Point<b>` or `Step<dt>`, it is probably no tag at all.
  *
- * Returns where the elements are that a blank line doesn't end, without those inside others.
+ * Returns where the elements are that a blank line doesn't end.
  */
 export function pairTags(text: string, tokens: Token[], mistakes: Mistake[]): { start: number; end: number }[] {
   const open = new Map<string, TagToken[]>();
@@ -127,9 +127,7 @@ export function pairTags(text: string, tokens: Token[], mistakes: Mistake[]): { 
       continue;
     }
     start.item.value.pair = tag.pair = count++;
-    if (!CONTAINERS.has(meaning)) continue;
-    while ((elements.at(-1)?.start ?? -1) > start.start) elements.pop();
-    if ((elements.at(-1)?.end ?? 0) <= start.start) elements.push({ start: start.start, end: token.end });
+    if (CONTAINERS.has(meaning)) elements.push({ start: start.start, end: token.end });
   }
   const isAttached = ({ start }: TagToken): boolean => /[\p{L}\p{N}_]$/u.test(text.slice(Math.max(0, start - 2), start));
   /** Makes text of a tag. Without a message, it is not reported. */

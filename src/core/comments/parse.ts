@@ -399,11 +399,6 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
     return index < (tokens[countWhere(tokens, (token) => token.start < index) - 1] as Token).end;
   }
 
-  /** Whether an index is inside an element of HTML that starts before it. */
-  function isInElement(index: number): boolean {
-    return index < (elements[countWhere(elements, (element) => element.start < index) - 1]?.end ?? 0);
-  }
-
   function endOfLine(start: number, limit: number): number {
     for (let index = start; index < limit; index++) if (text[index] === "\n" && !isInToken(index)) return index;
     return limit;
@@ -415,10 +410,12 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
    */
   function endOfParagraph(start: number, limit: number): number {
     let list: number | null = null;
+    // Only elements that the text itself starts. One around the command, such as a <dl>, has more than this text.
+    const own = elements.filter((element) => element.start >= start && element.start < limit);
     for (let end = endOfLine(start, limit); end < limit; end = endOfLine(end + 1, limit)) {
       const rest = text.slice(end + 1, limit);
       const indentation = rest.search(/[^ \t]|$/);
-      if (isInElement(end)) continue;
+      if (own.some((element) => element.start < end && end < element.end)) continue;
       if (/^(?:#{1,6}[ \t]|[ \t]*<h[1-6][ \t>])/i.test(rest)) return end;
       if (LIST_ITEM.test(rest)) list ??= indentation;
       else if (/^[ \t]*(?:\n|$)/.test(rest)) {

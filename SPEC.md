@@ -440,6 +440,7 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 | Code and math | `code`, `snippet`, `verbatim`, `f$`, `f[`, `f{` |
 | Reuse | `copydoc`, `copybrief`, `copydetails` |
 
+- `@@`, `@<`, `@>`, `@&`, `@$`, `@#`, `@%` and `@"` stand for the sign after the `@`, and `%Word` for the word, except in code between backticks.
 - The first paragraph is the brief description, with or without `@brief`.
 - Everything else is ordinary Markdown, read by the same parser as your guides.
 - **Aliases:** `comments.aliases` defines commands, as `ALIASES` of Doxygen does. They are replaced before anything else is read, but not in code and formulas, so the text can have commands and blocks. Problems in it are reported where the alias is used. Commas in the braces of another alias belong to that one. One without the right number of texts, that contains itself, or that is more than 100 deep in others, is `malformed-command`.

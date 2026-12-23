@@ -111,8 +111,10 @@ const startWith = (dollars: boolean): RegExp => new RegExp(
     "^[ \\t]*(?:(?:[-*+]|\\d{1,9}[.)]|>)[ \\t]+)*(?<fence>`{3,}(?![^\\n]*`)|~{3,})",
     "(?<ticks>`+)",
     "(?<html><!--)",
-    // `@@` stands for `@`. After a backslash, Markdown takes punctuation as it is.
-    "(?<at>@@)",
+    // `@@` stands for `@`, and `@<` for `<`. After a backslash, Markdown takes punctuation as it is.
+    "@(?<at>[@<>&$#%\"])",
+    // Keeps Doxygen from linking a word, but `%C3` in an address is something else.
+    "(?<unlinked>(?<![\\p{L}\\p{N}_%/.=&?-])%(?=[\\p{L}_]))",
     "\\\\[!-/:-@[-`|~]",
     // Sätteri drops the first and changes the second.
     "(?<odd>[\\uFEFF\\p{Cs}])",
@@ -234,7 +236,7 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
     if (!match) return { tokens, mistakes };
     const start = match.index;
     pos = START_HERE.lastIndex;
-    const { fence, ticks, html, at, odd, formula, command, dollars: opening, end: slash, tag, attributes } = match.groups as Record<string, string | undefined>;
+    const { fence, ticks, html, at, unlinked, odd, formula, command, dollars: opening, end: slash, tag, attributes } = match.groups as Record<string, string | undefined>;
     /** Without the list marks before a fence. */
     const mark = fence === undefined ? start : pos - fence.length;
     const openFence = () =>
@@ -593,7 +595,7 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
         return null;
       }
       if (html !== undefined) return takeUntil("-->") === null ? null : { type: "protected" };
-      if (at !== undefined) return inline({ type: "text", text: "@" });
+      if (at !== undefined || unlinked !== undefined) return inline({ type: "text", text: at ?? "" });
       if (odd !== undefined) return inline({ type: "text", text: odd });
       if (formula === "$") {
         const tex = takeUntil(`${NEXT_PARAGRAPH}|[@\\\\]f\\$`);

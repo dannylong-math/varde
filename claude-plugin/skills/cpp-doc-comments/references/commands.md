@@ -2,7 +2,8 @@
 
 A command starts with `@` or `\`, except formulas, which are best written with `\`. varde knows only the commands below.
 Anything else is shown as written and reported as `unknown-command`. Doxygen's other names also work, such as `@returns`,
-`@exception` and `@sa`, but write `@return`, `@throws` and `@see`, unless the project has the others everywhere. `@@` gives a plain `@`.
+`@exception` and `@sa`, but write `@return`, `@throws` and `@see`, unless the project has the others everywhere. `@@` gives a plain `@`, and `@<` a `<`.
+`%Box` is the word `Box`, which Doxygen then does not link.
 A project can also have commands of its own: see `comments.aliases` in `varde.config.mjs`.
 
 Comments are `///`, `//!`, `/** */` or `/*! */` before a declaration, or `///<` and `/**< */` after it. Ordinary comments such as
