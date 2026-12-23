@@ -20,7 +20,7 @@ import type { SourceRange } from "../raw.ts";
 import type { Part } from "./attach.ts";
 import { type Entity, isCallable, isMeasured, type Names, squeeze, textOf } from "./entities.ts";
 import type { Lookup, Place } from "./lookup.ts";
-import { describeMiss, suggestName } from "./misses.ts";
+import { byName, describeMiss, suggestName } from "./misses.ts";
 import { isLineOf, type SourceText } from "./source.ts";
 import { changeDocs } from "./tree.ts";
 
@@ -56,6 +56,8 @@ export const refIn = (url: string): string | undefined => /^[@\\]ref\s+(.+?)(?:\
 
 export class Documents {
   readonly #context: DocumentContext;
+  /** The visible symbols. */
+  readonly #byName: ReadonlyMap<string, readonly Entity[]>;
   readonly problems: Problem[] = [];
   /** The parts whose text is in the model or belongs to a hidden symbol. */
   readonly used = new Set<DocsEntry>();
@@ -64,6 +66,7 @@ export class Documents {
 
   constructor(context: DocumentContext) {
     this.#context = context;
+    this.#byName = byName([...context.entities.values()].filter(context.isVisible));
   }
 
   /** The documentation of a symbol. */
@@ -265,7 +268,7 @@ export class Documents {
   /** For `@ref` and `@see`, which must lead somewhere. */
   #explicit(query: string, children: Inline[], range: SourceRange, subject: Subject): Inline {
     const link = (ref: Omit<SymbolRef, "query">, content = children): Inline => ({ type: "symbol", ref: { query, ...ref }, children: content });
-    const { entities, isVisible, lookup, labels, sources } = this.#context;
+    const { lookup, labels, sources } = this.#context;
     const resolution = lookup.resolve(query, subject.place);
     const named = labels.get(query) ?? [];
     if (resolution.kind === "found" && named.length === 0) {
@@ -284,7 +287,7 @@ export class Documents {
       const report = (message: string, suggestion: string): void => this.#problem("unresolved-link", message, suggestion, range.file, position);
       if (resolution.kind === "found" || (isAmbiguous && resolution.kind !== "ambiguous")) report(`${query} means several things`, "Give the group or anchor a name of its own");
       else {
-        const suggestion = suggestName(query, resolution, [...entities.values()].filter(isVisible), (name) => lookup.resolve(name, subject.place), "put it in backticks if it needs no link");
+        const suggestion = suggestName(query, resolution, this.#byName, (name) => lookup.resolve(name, subject.place), "put it in backticks if it needs no link");
         report(describeMiss(query, resolution), suggestion);
       }
     }

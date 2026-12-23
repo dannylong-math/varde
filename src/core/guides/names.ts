@@ -7,7 +7,7 @@
 import { type Entity, textOf } from "../build/entities.ts";
 import { namespaceNames, namespacesCalled } from "../build/inline.ts";
 import { Lookup, parseQuery, type Place, type Resolution } from "../build/lookup.ts";
-import { describeMiss, suggestName } from "../build/misses.ts";
+import { byName, describeMiss, suggestName } from "../build/misses.ts";
 import { push } from "../build/tree.ts";
 import type { Model, Page, Suppressed, Symbol, SymbolRef } from "../model.ts";
 import type { RawDecl, SourceRange } from "../raw.ts";
@@ -27,7 +27,8 @@ export class Names {
   readonly #model: Model;
   readonly #lookup: Lookup;
   readonly #entities: ReadonlyMap<string, Entity>;
-  readonly #visible: Entity[];
+  /** What pages show. */
+  readonly #byName: ReadonlyMap<string, readonly Entity[]>;
   /** A guide is in no namespace, like the comment about a file. */
   readonly #anywhere: Place;
   /** For guesses, only full names count. */
@@ -46,11 +47,12 @@ export class Names {
     this.#model = model;
     this.#entities = entities;
     this.#lookup = new Lookup(entities, new Map(Object.entries(model.placements)));
-    this.#visible = Object.keys(model.symbols).map((id) => entities.get(id) as Entity);
+    const visible = Object.keys(model.symbols).map((id) => entities.get(id) as Entity);
+    this.#byName = byName(visible);
     this.#full = { scopes: [null], fallback: [], params: new Set() };
     const names = namespaceNames([...entities.values()].flatMap(({ decls }) => decls));
     const listed = new Set(namespaces.flatMap((name) => namespacesCalled(name, names)));
-    this.#anywhere = { ...this.#full, fallback: this.#visible.filter(({ main, decls: [first] }) => main.kind === "namespace" && listed.has(first?.qualifiedName as string)) };
+    this.#anywhere = { ...this.#full, fallback: visible.filter(({ main, decls: [first] }) => main.kind === "namespace" && listed.has(first?.qualifiedName as string)) };
   }
 
   /** Where a link leads that its author has written as one. */
@@ -148,7 +150,7 @@ export class Names {
   #miss(name: string, resolution: Failed, otherwise = "write it without a link", place = this.#anywhere): Miss {
     const resolve = (other: string): Resolution => this.#lookup.resolve(other, place);
     const parts = parseQuery(name)?.params ? this.#overloads(name).filter((other) => resolve(other).kind === "found") : [];
-    const suggestion = parts.length > 0 ? `Write one of these: ${parts.join(", ")}` : suggestName(name, resolution, this.#visible, resolve, otherwise);
+    const suggestion = parts.length > 0 ? `Write one of these: ${parts.join(", ")}` : suggestName(name, resolution, this.#byName, resolve, otherwise);
     return { kind: "missing", message: describeMiss(name, resolution), suggestion };
   }
 
