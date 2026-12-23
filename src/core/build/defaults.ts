@@ -5,10 +5,14 @@ import type { SourceText } from "./source.ts";
 
 /**
  * Adds them to the declaration that is shown, whose signature gets the default values too: in C++ they count for all
- * declarations, and a reader sees only this one.
+ * declarations, and a reader sees only this one. A signature doesn't get one that would name something it doesn't have.
+ * @param outer The template parameters of the classes around `main`.
  */
-export function withDefaults(main: RawDecl, decls: readonly RawDecl[], sources: ReadonlyMap<string, SourceText>): RawDecl {
+export function withDefaults(main: RawDecl, decls: readonly RawDecl[], outer: ReadonlySet<string>, sources: ReadonlyMap<string, SourceText>): RawDecl {
   const { code } = sources.get(main.range.file) as SourceText;
+  const own = new Set([...main.templateParams, ...main.params].map(({ name }) => name));
+  // A definition outside its class has the names of `outer` only in its signature.
+  const around = new Set([...outer, ...main.signature.flatMap(({ kind, text }) => (kind === "param" ? [text] : []))].filter((name) => !own.has(name)));
   const added: { count: number; value: Token[] }[] = [];
   const complete = <T extends Param | TemplateParam>(get: (decl: RawDecl) => readonly T[]): T[] => get(main).map((param, i) => {
     const name = param.name ?? find(decls, (decl) => get(decl)[i]?.name);
@@ -17,8 +21,10 @@ export function withDefaults(main: RawDecl, decls: readonly RawDecl[], sources: 
     if (!from) return { ...param, name };
     // It can name the parameters before it, which may be called something else here.
     const names = new Map([...from.templateParams.map((one, at) => [one.name, main.templateParams[at]?.name] as const), ...from.params.map((one, at) => [one.name, main.params[at]?.name] as const)]);
-    const value = (get(from)[i]?.default as Token[]).map((token): Token => (token.kind === "param" ? { kind: "param", text: names.get(token.text) ?? token.text } : token));
-    added.push({ count: code.slice(main.range.start, param.range.end).replace(/\s+/g, "").length, value });
+    const given = get(from)[i]?.default as Token[];
+    const value = given.map((token): Token => (token.kind === "param" ? { kind: "param", text: names.get(token.text) ?? token.text } : token));
+    const isClear = given.every(({ kind, text }) => kind !== "param" || names.has(text) || around.has(text));
+    if (isClear) added.push({ count: code.slice(main.range.start, param.range.end).replace(/\s+/g, "").length, value });
     return { ...param, name, default: value };
   });
   const templateParams = complete((decl) => decl.templateParams);

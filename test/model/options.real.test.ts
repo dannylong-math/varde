@@ -44,3 +44,11 @@ it("says what is wrong with patterns that match nothing", () => {
   const missing = { ...program, diagnostics: [{ severity: "error" as const, message: "No files match x", suggestion: "Correct it", file: null, line: 0, column: 0 }] };
   expect(buildModel(missing, options).problems).toMatchObject([{ rule: "clang-error", suggestion: "Correct it" }]);
 });
+
+it("documents what is in a namespace that only another header opens", () => {
+  const source = { "a.hpp": '#include "b.h"\n/// Goes.\nvoid g::go();\n', "b.h": "namespace g { void go(); }" };
+  const model = modelOf(source, { namespaces: ["g"] });
+  expect(Object.values(model.symbols).map(({ qualifiedName }) => qualifiedName)).toEqual(["g::go"]);
+  expect(model.problems).toEqual([]);
+  expect(modelOf(source, { namespaces: ["h"] }).problems.map(({ message }) => message)).toEqual(["There is no namespace h in the headers"]);
+});

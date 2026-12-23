@@ -51,6 +51,9 @@ export interface DocumentContext {
 
 const CODE_NAME = /(?<![\p{L}\p{N}_:./~\\@-])(?:(?:::)?(?:[\p{L}_][\p{L}\p{N}_]*::)+~?[\p{L}_][\p{L}\p{N}_]*(?:\(\))?|[\p{L}_][\p{L}\p{N}_]*\(\))(?![\p{L}\p{N}_:(<])/gu;
 
+/** The name in a link such as `[text](@ref name "title")`; undefined for other addresses. */
+export const refIn = (url: string): string | undefined => /^[@\\]ref\s+(.+?)(?:\s+".*")?$/.exec(url)?.[1];
+
 export class Documents {
   readonly #context: DocumentContext;
   readonly problems: Problem[] = [];
@@ -237,7 +240,7 @@ export class Documents {
           return [node];
         case "link": {
           // The parser has done those without a title.
-          const [, query] = /^[@\\]ref\s+(.+?)(?:\s+".*")?$/.exec(node.url) ?? [];
+          const query = refIn(node.url);
           if (query !== undefined) return [this.#explicit(query, node.children, range, subject)];
           this.#checkAddress(node.url, range, subject);
           return [node];

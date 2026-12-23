@@ -28,6 +28,8 @@ export interface MacroUse {
   /** Whether it is `RawFile.noise`: on its own, or with its arguments. */
   isNothing: () => boolean;
   isPragma: () => boolean;
+  /** Whether it has parameters. */
+  isFunctionLike: () => boolean;
 }
 
 export type ParameterKind = "function" | "type" | "value" | "template";

@@ -99,7 +99,8 @@ class UnitReader {
   /** The places and kinds of `#entries`. */
   readonly #spots = new Set<string>();
   /** The last definition of each macro. */
-  readonly #macroDefinitions = new Map<string, Cursor>();
+  /** By name, in the order of the code. */
+  readonly #macroDefinitions = new Map<string, { cursor: Cursor; order: number }[]>();
   /** How often each USR was used for a macro, and the ids by place. */
   readonly #macroCounts = new Map<string, number>();
   readonly #macroIds = new Map<string, string>();
@@ -115,9 +116,15 @@ class UnitReader {
     const unit = this.#unit;
     const top = unit.children(unit.root());
     const definitions = top.filter((cursor) => unit.kind(cursor) === "macro definition");
-    for (const cursor of definitions) this.#macroDefinitions.set(unit.spelling(cursor), cursor);
     const macros = definitions.filter((cursor) => this.#locateCursor(cursor));
-    for (const cursor of top) if (unit.kind(cursor) === "macro expansion") this.#macroUse(cursor);
+    top.forEach((cursor, order) => {
+      const kind = unit.kind(cursor);
+      if (kind === "macro definition") {
+        const known = this.#macroDefinitions.get(unit.spelling(cursor)) ?? [];
+        known.push({ cursor, order });
+        this.#macroDefinitions.set(unit.spelling(cursor), known);
+      } else if (kind === "macro expansion") this.#macroUse(cursor, order);
+    });
     for (const cursor of top) this.#visit(cursor, false);
 
     const { skipped, noise } = this.#lexHeaders(macros);
@@ -159,32 +166,37 @@ class UnitReader {
     return this.#locate(nameLocation(this.#unit, cursor));
   }
 
-  #macroUse(cursor: Cursor): void {
+  #macroUse(cursor: Cursor, order: number): void {
     const unit = this.#unit;
     const found = this.#locateCursor(cursor);
     const definition = found && unit.referenced(cursor);
     if (!definition) return;
-    const texts = lazy(() => this.#expansion(definition));
+    const texts = lazy(() => this.#expansion(definition, order));
+    const isFunctionLike = lazy(() => this.#isFunctionLike(definition));
     found.facts.macros.set(found.index, {
       target: targetOf(unit, this.#locate, definition),
       isSpecifier: lazy(() => isSpecifierText(texts())),
       isTemplate: lazy(() => isTemplateText(texts())),
       isBoundary: lazy(() => isBoundaryText(texts())),
-      isNothing: lazy(() => !unit.is(definition, "functionLikeMacro") && isNothingText(texts())),
+      isNothing: lazy(() => !isFunctionLike() && isNothingText(texts())),
       isPragma: lazy(() => isPragmaText(texts())),
+      isFunctionLike,
     });
   }
 
-  /** The tokens that a macro stands for, with other macros in them replaced. What the arguments of those say is left out. */
-  #expansion(definition: Cursor, within: readonly string[] = []): string[] {
+  /**
+   * The tokens that a macro stands for, with other macros in them replaced. What the arguments of those say is left out.
+   * @param order Where it is used. Other macros mean what they mean there, and not where this one is defined.
+   */
+  #expansion(definition: Cursor, order: number, within: readonly string[] = []): string[] {
     const names = [...within, this.#unit.spelling(definition)];
     const texts = this.#replacement(definition);
     const result: string[] = [];
     for (let i = 0; i < texts.length; i++) {
       const text = texts[i] as string;
-      const nested = names.includes(text) ? undefined : this.#macroDefinitions.get(text);
-      result.push(...(nested ? this.#expansion(nested, names) : [text]));
-      if (!nested || !this.#unit.is(nested, "functionLikeMacro") || texts[i + 1] !== "(") continue;
+      const nested = names.includes(text) ? undefined : this.#macroDefinitions.get(text)?.findLast((one) => one.order < order)?.cursor;
+      result.push(...(nested ? this.#expansion(nested, order, names) : [text]));
+      if (!nested || !this.#isFunctionLike(nested) || texts[i + 1] !== "(") continue;
       let depth = 0;
       do {
         i++;
@@ -192,6 +204,15 @@ class UnitReader {
       } while (depth > 0 && i < texts.length);
     }
     return result;
+  }
+
+  /** Whether a macro has parameters. Clang itself says no for one that `#undef` removes later. */
+  #isFunctionLike(definition: Cursor): boolean {
+    const unit = this.#unit;
+    const { start, end } = unit.extent(definition);
+    if (start.file === null) return unit.is(definition, "functionLikeMacro");
+    const [name, next] = unit.tokens({ file: start.file, start: start.offset, end: end.offset });
+    return next?.text === "(" && next.extent.start.offset === name?.extent.end.offset;
   }
 
   /** The tokens in the definition of a macro. */
@@ -209,7 +230,7 @@ class UnitReader {
       return (texts.at(-1) ?? "1").split(/(\W)/).filter((text) => text.trim() !== "");
     }
     const texts = unit.tokens({ file: start.file, start: start.offset, end: end.offset }).map(({ text }) => text);
-    return texts.slice(unit.is(definition, "functionLikeMacro") ? texts.indexOf(")") + 1 : 1);
+    return texts.slice(this.#isFunctionLike(definition) ? texts.indexOf(")") + 1 : 1);
   }
 
   /** Collects the declarations at and below a cursor. */
@@ -314,6 +335,8 @@ class UnitReader {
     if (tokens.text(template) === "template" && tokens.text(template + 1) !== "<") return null;
     if (kind === "EnumDecl" && tokens.text(first) === "using") return null;
     let symbol = this.#symbolKind(cursor, kind);
+    // `friend class ::a::B;` can only name what is declared elsewhere. In templates, Clang looks for that too late.
+    if (entry.isFriend && symbol !== null && TAGS.has(symbol) && tokens.text(tokens.find(index) - 1) === "::") return null;
     if (symbol === null) {
       if (IGNORED_STATEMENTS.has(tokens.text(first))) return null;
       if (GUIDE.test(spelling)) symbol = "deduction-guide";
@@ -510,7 +533,9 @@ class UnitReader {
     // What comes out of a macro has no name in the file.
     const own = entry.name !== null && !isGenerated(entry) && { id, range: symbol === "conversion" ? ([shape.name[0], shape.name[0] + 1] as const) : shape.name };
     const emit = (tokens: readonly number[]): Token[] => this.#emit(facts, tokens);
-    const isImpliedInline = symbol === "namespace" && unit.is(cursor, "inlineNamespace") && !shape.attributes.includes("inline");
+    // In `namespace a::inline b::c`, only `b` is inline.
+    const attributes = symbol !== "namespace" ? shape.attributes
+      : [...(unit.is(cursor, "inlineNamespace") ? ["inline"] : []), ...shape.attributes.filter((one) => one !== "inline")];
     return {
       id,
       kind: symbol,
@@ -533,7 +558,7 @@ class UnitReader {
       params: this.#params(entry),
       returnType: this.#returnType(entry),
       type: this.#type(entry),
-      attributes: isImpliedInline ? ["inline", ...shape.attributes] : shape.attributes,
+      attributes,
       qualifiers: this.#qualifiers(entry),
       bases: this.#bases(entry),
       requirements: shape.requirements.map(({ tokens, range }) => ({ tokens: emit(list(tokens)), range: this.#range(facts, range) })),
@@ -686,7 +711,7 @@ class UnitReader {
     const hash = source.text.lastIndexOf("#", index);
     const signature: Token[] = [text("#define "), { kind: "symbol", text: name, target: id }];
     const params: Param[] = [];
-    if (unit.is(cursor, "functionLikeMacro")) {
+    if (this.#isFunctionLike(cursor)) {
       const close = tokens.findIndex((token) => token.text === ")");
       signature.push(text("("));
       let previous: Param | undefined;

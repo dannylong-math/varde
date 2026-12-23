@@ -300,7 +300,7 @@ TypeScript, because the tool runs inside Astro's own process. It calls libclang'
 Names from `std::` stay as text for now.
 
 - The innermost scope that knows the first part of a name decides, as in C++. That includes base classes and the names of the classes themselves. If what it finds is hidden, there is no link, rather than one to something else further out. Using directives and declarations are not followed.
-- Inline namespaces are left out of the names, titles and addresses that the site shows, so `fmt::v12::format` is `fmt::format`, and links survive the next version. Both forms can be written. Where that would give two things the same name, both keep their full names; one that is documented itself keeps its page.
+- Inline namespaces are left out of the names, titles and addresses that the site shows, so `fmt::v12::format` is `fmt::format`, and links survive the next version. Both forms can be written. Where that would give two things the same name, both keep their full names; one that is documented itself, or is in a group, keeps its page. A comment before a macro that opens `fmt` and `v12` together is about `fmt`.
 - The name of an overloaded function leads to the section of all its overloads, and `f(int)` or `f() const` to one of them.
 - `@ref`, `@see` and `@copydoc` must lead somewhere, or `unresolved-link` reports them. Names in backticks, and names with `::` or `()` in running text, are guesses: they become links when they match and stay as they are when they don't.
 - In comments that are in no namespace, such as those of files and groups, names are looked up in the listed namespaces.
@@ -414,12 +414,12 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 - Everything else is ordinary Markdown, read by the same parser as your guides.
 - `$ ... $` is not a formula, as in Doxygen 1.18.0. When it contains TeX commands, or `\{`, which would else open a group, it is shown as written, and reported once as `malformed-command` with the right form.
 - An unknown command is shown as written, and reported with its file and line. In CI this is an error. New commands are added when a real project needs them.
-- A default value that only another declaration has is added to the signature that is shown, because it counts for that one too.
+- A default value that only another declaration has is added to the signature that is shown, because it counts for that one too, unless it names something that this one calls otherwise.
 - When a symbol is declared more than once, all its comments count, in order of precedence: those inside its class or namespace first, then friends and definitions outside it. The first brief description stays the brief, later ones become paragraphs, and the first description of a parameter counts.
 - `@internal` hides the rest of its comment, and the symbol too when nothing comes before it, whatever its other comments say. With a template, its specialisations and deduction guides are hidden too. A namespace stays when another comment documents it.
 - A comment that opens a file is about the file, also without `@file`, when an `#include` or another documentation comment stands between it and the first declaration. It stays with the declaration when it has something that only a declaration can have, such as `@param` or `@ingroup`; when the other comment only adds to it, as one with nothing but `@return` or `@ingroup` does; and when only a `//` line without an empty line separates the two.
 - Comments attach to the next declaration, skipping ordinary `//` lines such as `// NOLINT`. Trailing `///<` attaches to the declaration before it. A comment before the include guard belongs to what follows the guard, as in Doxygen.
-- Some macros say nothing to a reader: those without arguments that stand for nothing here or only for `dllexport`, `visibility` and the like, and those for pragmas. They count as comments: a comment before one is about the declaration after it, and signatures leave them out. A macro for attributes such as `[[nodiscard]]` stays, and so does one with arguments. A comment never belongs to a class or namespace that a macro before it has opened.
+- Some macros say nothing to a reader: those without arguments that stand for nothing here or only for `dllexport`, `visibility` and the like, and those for pragmas. They count as comments: a comment before one is about the declaration after it, and signatures leave them out, except as arguments of another macro. What a macro stands for is decided where it is used. A macro for attributes such as `[[nodiscard]]` stays, and so does one with arguments. A comment never belongs to a class or namespace that a macro before it has opened.
 
 ## 8. Hand-written pages
 

@@ -29,6 +29,15 @@ describe("a default value that only another declaration has is in the signature"
     expect(textOf((called(model, "A")[0] as Symbol).signature)).toBe("template <class T> template <class U = T*> struct B<T>::A");
   });
 
+  it("but not when it names something that this one calls otherwise", () => {
+    const signature = (code: string, name: string): string[] =>
+      Object.values(modelOf(`namespace f { ${code} }`).symbols).filter((symbol) => symbol.name === name).map((symbol) => textOf(symbol.signature));
+    expect(signature("template <class T> struct B { template <class U = T*> struct A; }; template <class X> template <class U> struct B<X>::A {};", "A")).toEqual(["template <class X> template <class U> struct B<X>::A"]);
+    expect(signature("template <class T> struct B { template <class U = T*> struct A; }; template <class T> template <class U> struct B<T>::A {};", "A")).toEqual(["template <class T> template <class U = T*> struct B<T>::A"]);
+    expect(signature("template <class T> struct B { void go(int); }; template <class T> void B<T>::go(int a = sizeof(T)) {}", "go")).toEqual(["void go(int = sizeof(T))"]);
+    expect(signature("template <class T> struct B { void go(int); }; template <class X> void B<X>::go(int a = sizeof(X)) {}", "go")).toEqual(["void go(int)"]);
+  });
+
   it("but not where a macro makes the parameters", () => {
     const model = modelOf("#define ARGS (int a, int b)\nnamespace f {\nvoid go(int a, int b = 3);\n/// About it.\nvoid go ARGS;\n}");
     expect(textOf((called(model, "go")[0] as Symbol).signature)).toBe("void go ARGS");

@@ -215,6 +215,8 @@ export interface Suppressed {
   qualifiedName: string;
   kind: SymbolKind;
   rule: SuppressionRule;
+  /** Only for inline namespaces, which names can leave out. */
+  isInline?: true;
 }
 
 // ---------------------------------------------------------------- problems

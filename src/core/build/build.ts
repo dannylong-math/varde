@@ -47,7 +47,11 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   const attached = attachComments(files);
   redirectTypedefs(program.decls, attached.decls);
   const names = namespaceNames(program.decls);
-  const namespaces = options.namespaces.flatMap((name) => (name === "::" ? [name] : namespacesCalled(name, names)));
+  const namespaces = options.namespaces.flatMap((name) => {
+    const called = namespacesCalled(name, names);
+    // `::`, or one that only other headers open, as for `void g::go();`.
+    return called.length > 0 ? called : [name];
+  });
   redirectNamespaces(attached.namespaces, names);
   const entities = mergeDeclarations(program, attached, sources);
   const internalNamespaces = options.include.internalNamespaces.flatMap((name) => [name, ...namespacesCalled(name, names)]);
@@ -106,7 +110,7 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
     ...files.flatMap(({ parsed }) => parsed.flatMap((comment) => comment.problems)),
     ...attached.problems,
     ...checkNamespaces(attached.namespaces, { names, entities, isVisible }, options),
-    ...checkBlocks(attached, isVisible, entities),
+    ...checkBlocks(attached, { program, sources, isVisible, entities }),
     ...checkGroups(entities, attached.groups),
     ...families.problems,
     ...documents.problems,
@@ -214,14 +218,28 @@ function labelsOf(
   return labels;
 }
 
+interface BlockContext {
+  program: RawProgram;
+  sources: ReadonlyMap<string, SourceText>;
+  isVisible: (entity: Entity) => boolean;
+  entities: ReadonlyMap<string, Entity>;
+}
+
 /** An `@name` block that nothing is in has no place on any page. One whose members are hidden is hidden too. */
-function checkBlocks({ sections, memberships }: Attachments, isVisible: (entity: Entity) => boolean, entities: ReadonlyMap<string, Entity>): Problem[] {
+function checkBlocks({ sections, memberships }: Attachments, { program, sources, isVisible, entities }: BlockContext): Problem[] {
   const used = new Set([...memberships.values()].map(({ section }) => section));
   const isShown = (scope: SectionDraft["scope"]): boolean => {
     const around = shownScope(entities.get(scope?.id ?? "") ?? null);
     return around === null || isVisible(around);
   };
-  return sections.filter(({ id, scope }) => !used.has(id) && isShown(scope)).map(({ title, location: { file, line, column } }) => ({
+  // Code that isn't shown has its own message, or none on purpose.
+  const hasOther = ({ block: { start, end }, scope, location: { file } }: SectionDraft): boolean => {
+    const source = sources.get(file) as SourceText;
+    const last = Math.min(end, scope?.range.end ?? end);
+    const isWithin = (line: number): boolean => source.startOfLine(line) >= start && source.startOfLine(line) < last;
+    return source.skipped.some(({ startLine }) => isWithin(startLine)) || program.unhandled.some((one) => one.file === file && isWithin(one.line));
+  };
+  return sections.filter((section) => !used.has(section.id) && isShown(section.scope) && !hasOther(section)).map(({ title, location: { file, line, column } }) => ({
     rule: "orphan-comment", severity: "warning", message: `The block @name ${title} has no members`,
     suggestion: "Put it right before what belongs to it, in the same scope, or remove it", file, line, column,
   }));
@@ -262,14 +280,17 @@ function checkNamespaces(
     return isInternal ? [] : [short];
   }))];
   const about = (severity: Problem["severity"], message: string, suggestion: string): Problem => ({ rule: "unresolved-link", severity, message, suggestion, file: null, line: 0, column: 0 });
-  const isMissing = (name: string): boolean => name !== "::" && namespacesCalled(name, names).length === 0;
+  // Of a namespace that only headers without documentation open, nothing but its members is known.
+  const isElsewhere = (name: string): boolean =>
+    [...entities.values()].some(({ decls: [first] }) => first?.parent !== null && !entities.has(first?.parent as string) && first?.qualifiedName.startsWith(`${name}::`));
+  const isMissing = (name: string): boolean => name !== "::" && namespacesCalled(name, names).length === 0 && !isElsewhere(name);
   const missing = namespaces.flatMap((name): Problem[] => {
     if (isMissing(name)) {
       // Whatever its author wanted to show is not there, so no page can be trusted to be complete.
       return [about("error", `There is no namespace ${name} in the headers`, others.length > 0
         ? `Correct \`namespaces\`: the headers have ${listNames(others, 8)}` : 'Write "::" in `namespaces` for what is in no namespace')];
     }
-    const called = namespacesCalled(name, names);
+    const called = [name, ...namespacesCalled(name, names)];
     const isUseful = name === "::" || [...entities.values()].some((entity) => isVisible(entity) && isIn(entity, called) &&
       (entity.main.kind !== "namespace" || entity.isDocumented));
     return isUseful ? [] : [about("warning", `The namespace ${name} has nothing to document`, "Correct `namespaces`, or `include` if what it has is hidden")];

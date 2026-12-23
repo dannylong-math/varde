@@ -330,10 +330,12 @@ export class Parser {
     const key = this.#classKey(start, name);
     if (name === null) shape.name = [key, key + 1];
     const [, end] = shape.name;
-    this.#specifiers([...this.#list([start, key]), ...this.#list([key + 1, name ?? key + 1])], shape);
     // In `namespace a::b {`, the brackets belong to both.
     const body = this.#scan(end, new Set(["{"]));
-    return this.#close(shape, end, this.#tokens.partner(body) + 1, false);
+    // GNU's attributes stand after the name.
+    const signatureEnd = this.#isAttribute(end) ? body : end;
+    this.#specifiers([...this.#list([start, key]), ...this.#list([key + 1, name ?? key + 1]), ...this.#list([end, signatureEnd])], shape);
+    return this.#close(shape, signatureEnd, this.#tokens.partner(body) + 1, false);
   }
 
   /** A declaration that comes out of a macro, whose parts can't be seen in the file. `last` is where Clang says it ends. */
