@@ -423,11 +423,11 @@ class UnitReader {
     return true;
   }
 
-  /** Whether it is a function with a body of which one bracket comes out of a macro, so that the file doesn't show where it ends. */
+  /** Whether it is a function with a body whose end the file doesn't show: a bracket is missing, or comes out of a macro. */
   #isOpen(entry: Found): boolean {
     const { symbol, facts, shape, expansion } = entry;
-    if (!isGenerated(entry) || !FUNCTIONS.has(symbol)) return false;
-    return facts.macros.get(expansion)?.isOpening() || facts.tokens.text(shape.range[1] - 1) === "{";
+    if (!FUNCTIONS.has(symbol)) return false;
+    return facts.tokens.text(shape.range[1] - 1) === "{" || (isGenerated(entry) && facts.macros.get(expansion)?.isOpening() === true);
   }
 
   /** Whether it is a function with a body in the text of a macro that it comes out of. */

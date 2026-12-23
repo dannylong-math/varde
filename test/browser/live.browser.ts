@@ -542,7 +542,8 @@ test("Fugacity: a symbol is added, renamed and deleted, and broken code is survi
   fugacitySite.save(PENG, added("made_down"));
   await see(entry(page, "made_down")).toHaveCount(1);
   await expect(entry(page, "made_up")).toHaveCount(0);
-  fugacitySite.save(PENG, added("made_wrong").replace("return a;", "return b +;"));
+  // Not in its body: varde shows nothing of that, so a mistake there does not make the pages wrong.
+  fugacitySite.save(PENG, added("made_wrong").replace("(int a)", "(int a = b +)"));
   await see(notice(page)).toContainText("errors");
   await expect(entry(page, "made_down")).toHaveCount(1);
   fugacitySite.save(PENG, good);
