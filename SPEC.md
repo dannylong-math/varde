@@ -168,6 +168,12 @@ export default defineConfig({
           },
           families: { names: true, groups: "auto" },
           units: { enabled: true, extraSymbols: [] },
+          comments: {
+            aliases: {},                  // own commands, as Doxygen's ALIASES: { license: "@note See \\1." }
+            dollars: false,               // true: $x$ and $$x$$ are formulas in comments too
+            images: [],                   // folders in which @image looks for files
+            bibliography: [],             // BibTeX files for @cite
+          },
           math: { macros: {}, guides: true }, // guides: also formulas on hand-written pages
           examples: [],                   // folders in which @snippet looks for files
           lint: { undocumented: false },  // default; true reports public symbols without documentation
@@ -195,7 +201,7 @@ export const collections = {
 
 - Links to the source are made for headers that git has, in the repository that the site is in. Generated headers and those of a submodule get none, and are listed. If git fails, there are no such links, and its message is shown. For headers outside git, such as a downloaded release, `repoRoot` names the folder that corresponds to the root of the repository.
 - Without Starlight, `varde(options)` from `varde/astro` in `integrations` makes the same pages. `varde(options, { layout: "src/layouts/Api.astro" })` puts them in the site's own layout.
-- An error always stops a build: the result can't be trusted. A warning does so in strict mode: in CI by default, always or never. Using declarations, low contrast and missing links to the source are only listed. A broken rule of section 11.4 is an error, and a mistake in this tool.
+- An error always stops a build: the result can't be trusted. A warning does so in strict mode: in CI by default, always or never. Using declarations, what is left out on purpose, low contrast and missing links to the source are only listed. A broken rule of section 11.4 is an error, and a mistake in this tool.
 - In Starlight's sidebar, the API comes last, or where the site's own sidebar has a link to `route`. Topics come first, then the rest by namespace.
 - All options are validated at startup, and an unknown option is an error.
 - While `astro dev` runs, a changed header updates the pages. Code with new Clang errors never replaces good pages: they stay, with a notice, until the next good save. Errors that were there at the start don't hold anything back. Changes of `varde.config.mjs` need a restart, and a notice says so.
@@ -385,7 +391,7 @@ A trial version of this grammar accepted all 25 different units in Fugacity's co
 
 ### 7.5 Page contents
 
-**Class:** summary, include line, declaration, description, base classes, public members, then protected and private members in a collapsed section, derived classes, "Operators and friends", specialisations, backlinks, and a link to the source line. "Operators and friends" links to functions that are documented elsewhere but belong to the class: its friends, and free operators with a parameter of its type.
+**Class:** summary, include line, declaration, description, base classes, public members, then protected and private members in a collapsed section, derived classes, "Operators and friends", specialisations, backlinks, and a link to the source line. "Operators and friends" links to functions that are documented elsewhere but belong to the class: its friends, free operators with a parameter of its type, and functions that name it with `@relates`.
 
 **Concept:** summary, definition with links, the documentation of each requirement, and the list of symbols constrained by it.
 
@@ -395,24 +401,34 @@ A trial version of this grammar accepted all 25 different units in Fugacity's co
 
 **First page and sidebar:** all topics, namespaces, concepts, classes, enums, type aliases, families, functions, constants and macros. An entry without a page of its own leads to its section. A long sidebar leaves out functions, constants and macros first, and a very long first page lists only topics and namespaces.
 
+**References:** when comments cite something, a page `references` below `route` lists the works that are used, sorted by author, with links to them. The first page and the sidebar lead to it.
+
 **Where everything else goes:** each symbol has one place. Members of a class are on its page, and nested classes have pages of their own. A variable, type alias, enum or macro is a section on the page of its family, or else of its first topic, or else of its namespace. Macros without a topic, and whatever else is in no documented namespace, are on a page called "Global scope". Enumerators are in the section of their enum.
 
 ### 7.6 Comment syntax
 
 Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands may start with `@` or `\`.
 
-| Group | Supported in the first version |
+| Group | Supported |
 | --- | --- |
-| Describing | `brief`, `details`, `param` (with `[in]`, `[out]`, `[in,out]`), `tparam`, `return`, `retval`, `throws` |
+| Describing | `brief` (`short`), `details`, `param` (with `[in]`, `[out]`, `[in,out]`), `tparam`, `return` (`returns`, `result`), `retval`, `throws` (`throw`, `exception`) |
 | Conditions | `pre`, `post`, `invariant` |
-| Notes | `note`, `warning`, `attention`, `remark`, `deprecated`, `since`, `todo`, `see`, `par` |
-| Structure | `defgroup`, `addtogroup`, `ingroup`, `name`, `{` and `}`, `file`, `namespace`, `anchor`, `ref`, `internal` |
-| Code and math | `code`, `snippet`, `verbatim`, `c`, `p`, `f$`, `f[`, `f{` |
+| Notes | `note`, `warning`, `attention`, `remark`, `deprecated`, `since`, `todo`, `see` (`sa`), `par`, `author` (`authors`), `date`, `version` |
+| Text | `em` (`e`, `a`), `b`, `c`, `p`, `n`, `li` (`arg`), `image html`, `cite` |
+| Structure | `relates` (`related`, `relatesalso`, `relatedalso`), `defgroup`, `addtogroup`, `ingroup`, `name`, `{` and `}`, `file`, `namespace`, `anchor`, `ref`, `internal` |
+| Code and math | `code`, `snippet`, `verbatim`, `f$`, `f[`, `f{` |
 | Reuse | `copydoc`, `copybrief`, `copydetails` |
 
 - The first paragraph is the brief description, with or without `@brief`.
 - Everything else is ordinary Markdown, read by the same parser as your guides.
-- `$ ... $` is not a formula, as in Doxygen 1.18.0. When it contains TeX commands, or `\{`, which would else open a group, it is shown as written, and reported once as `malformed-command` with the right form.
+- **Aliases:** `comments.aliases` defines commands, as `ALIASES` of Doxygen does. They are replaced before anything else is read, but not in code and formulas, so the text can have commands and blocks. Problems in it are reported where the alias is used. One without the right number of texts, or that contains itself, is `malformed-command`.
+- **HTML:** the usual tags mean the same as Markdown: headings, paragraphs, lists, `dl`, tables with `colspan`, `rowspan` and `caption`, quotes, links, pictures, styles and code. `div`, `span`, `center` and the like keep only what is in them. No HTML itself reaches a page, so there are no scripts, styles or event attributes, and addresses are checked as those of Markdown. An unknown tag, such as the `<dim>` of a template, is text, and so is a tag without its counterpart, which is reported. `script` and `style` are left out with their content.
+- **Not shown:** what is only for other formats or in another language, such as `@htmlonly`, `@latexonly`, `@dot`, `@startuml`, `@dotfile` and `@image latex`, is left out, and listed as `left-out`, which never fails.
+- **`@image html file "caption" width=300`** shows a picture of the project's folder or `comments.images`, under the same rules as `@snippet`: nothing hidden, and nothing through links out of these folders. The files become part of the site, below `_images`, with their real size in the HTML. The alternative text is the caption, or else the name of the file. Pictures have the light background in both modes, since diagrams are often dark lines on nothing. Web addresses are used as they are.
+- **`@cite key`** becomes a number that leads to the page with references. The entries come from `comments.bibliography`, read by a small BibTeX reader of our own.
+- KaTeX has no `eqnarray`, so that becomes `darray`. `align` and `gather` in a sentence become `aligned` and `gathered`.
+- With `comments.dollars`, `$ ... $` and `$$ ... $$` are formulas. A closing `$` before a digit is a price, and `\$` is always a dollar.
+- Without it, `$ ... $` is not a formula, as in Doxygen 1.18.0. When it contains TeX commands, or `\{`, which would else open a group, it is shown as written, and reported once as `malformed-command` with the right form.
 - An unknown command is shown as written, and reported with its file and line. In CI this is an error. New commands are added when a real project needs them.
 - A default value that only another declaration has is added to the signature that is shown, because it counts for that one too, unless it names something that this one calls otherwise.
 - When a symbol is declared more than once, all its comments count, in order of precedence: those inside its class or namespace first, then friends and definitions outside it. The first brief description stays the brief, later ones become paragraphs, and the first description of a parameter counts.
@@ -492,7 +508,7 @@ theme: {
 
 | Rule | Finds |
 | --- | --- |
-| `unresolved-link` | A symbol reference that matches nothing, or several things; also an option that names a namespace or group that the headers don't have. A missing one of `namespaces` is an error |
+| `unresolved-link` | A symbol reference that matches nothing, or several things; a key of `@cite` that the bibliography lacks; also an option that names a namespace or group that the headers don't have. A missing one of `namespaces` is an error |
 | `param-mismatch` | Documented parameters that don't match the signature |
 | `param-missing` | A documented function with undocumented parameters or return value |
 | `family-first-member` | No blank line after `@{`; this tool copes, but Doxygen doesn't |
@@ -505,7 +521,9 @@ theme: {
 | `undocumented` | Public symbols with no documentation; off by default |
 | `skipped-code` | Code that the preprocessor skipped and that has documentation comments |
 | `missing-snippet` | `@snippet` with a file or region that doesn't exist |
-| `malformed-command` | A command without what it needs, such as `@param` without a name |
+| `missing-image` | `@image html` with a file that doesn't exist or isn't a picture for browsers |
+| `left-out` | What readers don't get to see, such as `@htmlonly` and `@dot`. It never fails |
+| `malformed-command` | A command without what it needs, such as `@param` without a name, or an HTML tag without its counterpart |
 | `unhandled-declaration` | A declaration that this tool doesn't list. A using declaration in a class, or a comment about one, is only a warning, and never fails |
 | `invariant` | A broken rule of section 11.4, which is a mistake in this tool |
 | `clang-error` | Any error Clang finds in your headers, because types may then be wrong. Also Clang's warnings about them, as warnings |
@@ -732,6 +750,7 @@ For your approval. Each line is something that differs from the draft you saw, w
 | --- | --- |
 | 2, 3, 5 | Errors stop a build locally too; the draft said that problems only warn there |
 | 4.5, 8 | Guides keep marks, and a middleware makes links of them, because Astro keeps the HTML of guides between builds |
+| 5, 7.6 | New options for existing libraries: `comments.aliases`, `comments.dollars`, `comments.images` and `comments.bibliography`. By default, they change nothing |
 | 5 | The site has to add the collection `cpp` to `src/content.config.ts` itself |
 | 5 | New options: `ref`, `repoRoot`, `examples`, `lint.undocumented` and `math.guides`. Without Starlight, also `layout` and `guides` |
 | 5 | `cppLinks()` is added automatically. With other Markdown processors than Sätteri only `cpp:` links work, not names in backticks or formulas |
@@ -739,7 +758,7 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 5 | For an installation as a link, varde changes two settings of Vite for the entire site: `@astrojs/starlight` is loaded only once, and the development server may also send files from the folders of varde, its fonts and KaTeX |
 | 5 | Starlight's search gets the characters of operators, so that it can tell `operator+` from `operator-`. This counts for the entire site, unless it sets `includeCharacters` itself |
 | 5 | Without Starlight, varde has no menu and no search |
-| 5, 10.1 | These warnings never fail, in CI either: `unhandled-declaration`, `low-contrast` and `missing-source` |
+| 5, 10.1 | These warnings never fail, in CI either: `unhandled-declaration`, `left-out`, `low-contrast` and `missing-source` |
 | 5 | A namespace in `namespaces` that the headers don't have is an error |
 | 5 | Clang errors that are there when `astro dev` starts don't hold pages back; only new ones do |
 | 5 | A change of `varde.config.mjs` needs a restart of `astro dev` |
@@ -752,14 +771,18 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 7.5 | One place for each variable, alias, enum and macro; the page "Global scope"; "Operators and friends"; include lines on function pages |
 | 7.5 | **Not everything is always listed.** Above 300 entries, the sidebar leaves out functions, constants and macros, and then everything but topics and namespaces. Above 500, the first page lists only those two |
 | 6 | All headers are read together, in two passes. If one without an include guard causes errors that way, it is left to the header that includes it. If that loses a declaration or an error, or causes a new error, each header is read by itself instead, which is slow for a big library |
+| 7.5 | A page with references, if comments cite any |
+| 7.6 | HTML in comments has a meaning, instead of being shown as text. Known tags are translated, and never passed on |
+| 7.6 | More of Doxygen's commands, and its other names such as `@returns` and `@sa`. `@author`, `@date` and `@version` are shown as paragraphs with a title |
+| 7.6 | Diagrams (`@dot`, `@startuml`) and text for other formats (`@htmlonly`) are not shown, only listed |
 | 7.6 | An opening comment is about the file also without `@file` |
-| 7.6 | All comments of a symbol that is declared more than once count; `@internal` can hide a symbol; `$…$` is not a formula in a comment |
+| 7.6 | All comments of a symbol that is declared more than once count; `@internal` can hide a symbol; `$…$` is not a formula in a comment, unless `comments.dollars` is set |
 | 7.6 | Macros that say nothing to a reader are left out of signatures, and a default value that only another declaration has is shown |
 | 8 | Backlinks leave out drafts, and what is in code blocks. A guide in several languages is listed once |
 | 8 | What looks like a `cpp:` link, but is none in Markdown, is a warning. On a page that a server makes, only full names become links |
 | 8 | Unresolved names in backticks warn only if their beginning is a visible namespace or class |
 | 8 | `<CppSnippet>` shows only files of the project and of `examples`, and works only while a site is built. Examples are never read through links out of these folders, nor from hidden files |
-| 10.1 | New rules: `skipped-code`, `missing-snippet`, `malformed-command`, `unhandled-declaration`, `invariant`, `low-contrast` and `missing-source` |
+| 10.1 | New rules: `skipped-code`, `missing-snippet`, `missing-image`, `left-out`, `malformed-command`, `unhandled-declaration`, `invariant`, `low-contrast` and `missing-source` |
 | 10.1 | `varde lint <file>` counts the errors in other files, and still succeeds |
 | 10.1 | Using declarations are not listed on pages, only reported |
 | 11.4 | **Weaker:** the build no longer proves that every word of every visible comment is in the HTML, only every word that varde has *read* from it. That reading loses none is tested with random comments, but not checked for your headers |
