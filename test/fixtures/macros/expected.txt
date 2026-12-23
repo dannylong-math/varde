@@ -1,0 +1,48 @@
+macro F_SIZE @2
+  = #define @F_SIZE
+macro F_EMPTY @3
+  = #define @F_EMPTY
+macro F_MAX @4
+  = #define @F_MAX($a, $b)
+  p a:
+  p b:
+macro F_LOG @5
+  = #define @F_LOG($format, ...)
+  p format:
+  p _: ...
+macro F_GNU @6
+  = #define @F_GNU($args...)
+  p args: ...
+macro F_NONE @7
+  = #define @F_NONE()
+macro F_LONG @8-10
+  = #define @F_LONG($x)
+  p x:
+macro F_API @11
+  = #define @F_API
+macro F_INLINE @12
+  = #define @F_INLINE
+macro F_SIZE @14
+  = #define @F_SIZE
+namespace f @15-22
+  = namespace @f
+function f::exported @16 decl
+  = {F_API} int @exported(int $x)
+  p x: int
+  returns int
+  attributes F_API
+struct f::Api @17-19
+  = struct {F_API} @Api
+  attributes F_API
+method f::Api::twice @18
+  = {F_INLINE} int @twice(int $x)
+  p x: int
+  returns int
+  attributes F_INLINE
+variable f::sized @20 decl
+  = extern int @sized[{F_SIZE}]
+  type int [{F_SIZE}]
+  attributes extern
+type-alias f::Big @21
+  = using @Big = int[{F_MAX}(1, 2)]
+  type int[{F_MAX}(1, 2)]

@@ -1,0 +1,45 @@
+namespace f @2-23
+  = namespace @f
+union f::Number @3-6
+  = union @Number
+field f::Number::whole @4
+  = int @whole
+  type int
+field f::Number::real @5
+  = double @real
+  type double
+struct f::S @7-18
+  = struct @S
+union f::S::(union) @8-11 anonymous
+  = union
+field f::S::a @9 in f::S::(union)
+  = int @a
+  type int
+field f::S::b @10 in f::S::(union)
+  = float @b
+  type float
+union f::S::(union) @12-14 anonymous
+  = union
+field f::S::c @13 in f::S::(union)
+  = long @c
+  type long
+struct f::S::(struct) @15-17 anonymous
+  = struct
+field f::S::inner @15-17
+  = struct { int {depth -> f::S::depth}; } @inner
+  type struct { int {depth -> f::S::depth}; }
+field f::S::depth @16 in f::S::(struct)
+  = int @depth
+  type int
+type-alias f::Named @19
+  = typedef struct { int {member -> f::Named::member}; } @Named
+  type struct { int {member -> f::Named::member}; }
+struct f::Named @19
+  = struct
+field f::Named::member @19
+  = int @member
+  type int
+namespace f::(namespace) @20-22 anonymous
+  = namespace
+struct f::Local @21 in f::(namespace)
+  = struct @Local

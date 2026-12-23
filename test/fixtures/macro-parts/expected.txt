@@ -1,0 +1,137 @@
+macro F_STRUCT @2
+  = #define @F_STRUCT
+macro F_ENUM @3
+  = #define @F_ENUM
+macro F_NAMESPACE @4
+  = #define @F_NAMESPACE
+macro F_EXPORT @5
+  = #define @F_EXPORT
+macro F_OLD @6
+  = #define @F_OLD
+macro F_OLD_EXPORT @7
+  = #define @F_OLD_EXPORT
+macro F_NAMED @8
+  = #define @F_NAMED($n)
+  p n:
+macro F_FAST @9
+  = #define @F_FAST
+macro F_EXPORT_STRUCT @10
+  = #define @F_EXPORT_STRUCT
+macro F_FINAL @11
+  = #define @F_FINAL
+macro F_LATER @12
+  = #define @F_LATER
+macro F_VALUE @13
+  = #define @F_VALUE
+macro F_BEGIN @14
+  = #define @F_BEGIN
+macro F_END @15
+  = #define @F_END
+macro F_PUSH @16
+  = #define @F_PUSH
+macro F_POP @17
+  = #define @F_POP
+macro F_SLOTS @18
+  = #define @F_SLOTS
+macro F_SIGNALS @19
+  = #define @F_SIGNALS
+macro F_TEMPLATE @20
+  = #define @F_TEMPLATE
+macro F_TEMPLATE_OF @21
+  = #define @F_TEMPLATE_OF(...)
+  p _: ...
+namespace f @22-24
+  = {F_BEGIN}
+function f::within @23 decl
+  = int @within()
+  returns int
+function after @25 decl
+  = int @after()
+  returns int
+namespace f @26-54
+  = namespace @f
+function f::pushed @28 decl
+  = int @pushed()
+  returns int
+function f::direct @30 decl
+  = int @direct()
+  returns int
+function f::nested @32 decl
+  = {F_OLD_EXPORT} int @nested()
+  returns int
+  attributes F_OLD_EXPORT
+function f::fast @33
+  = {F_FAST} int @fast()
+  returns int
+  attributes F_FAST
+class f::Marked @34
+  = class {F_OLD_EXPORT} @Marked
+  attributes F_OLD_EXPORT
+struct f::Base @35
+  = struct @Base
+class f::Last @36
+  = class @Last {F_FINAL} : public {Base -> f::Base}
+  attributes F_FINAL
+  base public {Base -> f::Base} -> f::Base
+field f::Last::a @36 private
+  = int @a
+  type int
+struct f::Alone @37
+  = struct @Alone {F_FINAL}
+  attributes F_FINAL
+field f::Alone::b @37
+  = int @b
+  type int
+type-alias f::Old @38
+  = using @Old {F_LATER} = int
+  type int
+  attributes F_LATER
+type-alias f::Older @39
+  = using @Older __attribute__((deprecated)) = int
+  type int
+  attributes __attribute__((deprecated))
+enum f::Level @40
+  = enum @Level
+enumerator f::Level::low @40
+  = @low {F_LATER} = 2
+  attributes F_LATER
+enumerator f::Level::middle @40
+  = @middle __attribute__((deprecated))
+  attributes __attribute__((deprecated))
+enumerator f::Level::high @40
+  = @high {F_VALUE}
+variable f::spaced @41 decl
+  = extern int @spaced __attribute__((aligned(8)))
+  type int
+  attributes extern | __attribute__((aligned(8)))
+struct f::Window @42-47
+  = struct @Window
+method f::Window::refresh @44 decl
+  = void @refresh()
+  returns void
+method f::Window::closed @46 decl
+  = void @closed()
+  returns void
+namespace f::inner @48
+  = {F_NAMESPACE} @inner
+function f::inner::z @48 decl
+  = int @z()
+  returns int
+enum f::Zone @49
+  = {F_ENUM} @Zone : short
+  type short
+enumerator f::Zone::a @49
+  = @a
+struct f::Shown @50
+  = {F_EXPORT_STRUCT} @Shown
+struct f::Plain @51
+  = {F_STRUCT} @Plain
+field f::Plain::x @51
+  = int @x
+  type int
+function f::from @52 decl
+  = {F_TEMPLATE} $T @from($T $value)
+  p value: $T
+  returns $T
+struct f::Both @53
+  = {F_TEMPLATE_OF}($T, class $U) struct @Both

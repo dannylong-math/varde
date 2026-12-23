@@ -1,0 +1,45 @@
+namespace f @2-14
+  = namespace @f
+concept f::Same @3
+  = template <class $T, class $U> concept @Same = __is_same($T, $U)
+  t type T: class
+  t type U: class
+concept f::Any @4
+  = template <class $T> concept @Any = true
+  t type T: class
+function f::plain @5 decl
+  = void @plain(auto $x, const auto& $y)
+  p x: auto
+  p y: const auto&
+  returns void
+function f::constrained @6
+  = [[nodiscard]] inline {Any -> f::Any} auto @constrained({Any -> f::Any} auto $x, {Same -> f::Same}<int> auto*... $rest)
+  p x: {Any -> f::Any} auto
+  p rest: {Same -> f::Same}<int> auto*...
+  returns {Any -> f::Any} auto
+  attributes nodiscard | inline
+struct f::S @7-9
+  = struct @S
+method f::S::member @8 decl
+  = void @member({Any -> f::Any} auto $x) const
+  p x: {Any -> f::Any} auto
+  returns void
+  qualifiers const
+function f::both @10 decl
+  = template <{Any -> f::Any} $T> void @both($T $t, {Any -> f::Any} auto $x)
+  t type T: {Any -> f::Any}
+  p t: $T
+  p x: {Any -> f::Any} auto
+  returns void
+struct f::Values @11
+  = template <{Any -> f::Any} auto $Value, {Same -> f::Same}<int> auto $Other = 1> struct @Values
+  t value Value: {Any -> f::Any} auto
+  t value Other: {Same -> f::Same}<int> auto = 1
+function f::deduced @12
+  = auto @deduced(int $x)
+  p x: int
+  returns auto
+function f::kept @13
+  = decltype(auto) @kept(int $x)
+  p x: int
+  returns decltype(auto)

@@ -1,0 +1,45 @@
+namespace f @2-21
+  = namespace @f
+struct f::Base @3-5
+  = struct @Base
+constructor f::Base::Base @4 decl
+  = explicit @Base(int)
+  p _: int
+  attributes explicit
+class f::Holder @6-19
+  = template <class $T> class @Holder : {Base -> f::Base}
+  t type T: class
+  base private {Base -> f::Base} -> f::Base
+constructor f::Holder::Holder @8
+  = @Holder() = delete
+  attributes = delete
+constructor f::Holder::Holder @9-10
+  = explicit(sizeof($T) > 4) @Holder($T $value)
+  p value: $T
+  attributes explicit(sizeof(T) > 4)
+constructor f::Holder::Holder @11
+  = @Holder(const {Holder -> f::Holder}& $other) noexcept(noexcept($T(1))) = default
+  p other: const {Holder -> f::Holder}&
+  attributes noexcept(noexcept(T(1))) | = default
+method f::Holder::operator= @12
+  = {Holder -> f::Holder}& @operator=({Holder -> f::Holder}&&) & = default
+  p _: {Holder -> f::Holder}&&
+  returns {Holder -> f::Holder}&
+  attributes = default
+  qualifiers &
+constructor f::Holder::Holder @13
+  = template <class $U> @Holder($U $first, $U $second)
+  t type U: class
+  p first: $U
+  p second: $U
+destructor f::Holder::~Holder @14 decl
+  = virtual @~Holder()
+  attributes virtual
+field f::Holder::value_ @17 private
+  = $T @value_
+  type $T
+field f::Holder::list_ @18 private
+  = int @list_[2]
+  type int [2]
+destructor f::Holder::~Holder @20
+  = template <class $T> {Holder -> f::Holder}<$T>::@~Holder()

@@ -1,0 +1,87 @@
+namespace f @4-25
+  = namespace @f
+struct f::A @5-17
+  = struct @A
+method f::A::operator+= @6 decl
+  = {A -> f::A}& @operator+=(const {A -> f::A}& $other)
+  p other: const {A -> f::A}&
+  returns {A -> f::A}&
+method f::A::operator== @7
+  = bool @operator==(const {A -> f::A}&) const = default
+  p _: const {A -> f::A}&
+  returns bool
+  attributes = default
+  qualifiers const
+method f::A::operator<=> @8 decl
+  = {std -> ext}::{strong_ordering -> ext} @operator<=>(const {A -> f::A}&) const
+  p _: const {A -> f::A}&
+  returns {std -> ext}::{strong_ordering -> ext}
+  qualifiers const
+method f::A::operator() @9 decl
+  = int @operator()(int $x, int $y) const
+  p x: int
+  p y: int
+  returns int
+  qualifiers const
+method f::A::operator[] @10 decl
+  = int @operator[](int $i)
+  p i: int
+  returns int
+method f::A::operator-> @11 decl
+  = {A -> f::A}* @operator->()
+  returns {A -> f::A}*
+method f::A::operator++ @12 decl
+  = {A -> f::A}& @operator++()
+  returns {A -> f::A}&
+method f::A::operator++ @13 decl
+  = {A -> f::A} @operator++(int)
+  p _: int
+  returns {A -> f::A}
+method f::A::operator new @14 decl
+  = void* @operator new({std -> ext}::{size_t -> ext} $size)
+  p size: {std -> ext}::{size_t -> ext}
+  returns void*
+method f::A::operator delete[] @15 decl
+  = void @operator delete[](void* $at)
+  p at: void*
+  returns void
+method f::A::operator! @16 decl
+  = bool @operator !() const
+  returns bool
+  qualifiers const
+function f::operator+ @18 decl
+  = {A -> f::A} @operator+(const {A -> f::A}& $a, const {A -> f::A}& $b)
+  p a: const {A -> f::A}&
+  p b: const {A -> f::A}&
+  returns {A -> f::A}
+function f::operator>> @19 decl
+  = {A -> f::A} @operator>>({A -> f::A} $a, int $by)
+  p a: {A -> f::A}
+  p by: int
+  returns {A -> f::A}
+function f::operator< @20 decl
+  = bool @operator<({A -> f::A} $a, {A -> f::A} $b)
+  p a: {A -> f::A}
+  p b: {A -> f::A}
+  returns bool
+function f::operator> @21 decl
+  = template <class $T> bool @operator>($T $a, {A -> f::A} $b)
+  t type T: class
+  p a: $T
+  p b: {A -> f::A}
+  returns bool
+function f::operator><int> @22 decl
+  = template <> bool @operator><int>(int $a, {A -> f::A} $b)
+  p a: int
+  p b: {A -> f::A}
+  returns bool
+  specializes f::operator>
+function f::operator, @23 decl
+  = void @operator,({A -> f::A} $a, int $b)
+  p a: {A -> f::A}
+  p b: int
+  returns void
+function f::operator""_km @24 decl
+  = long double @operator""_km(long double $value)
+  p value: long double
+  returns long double

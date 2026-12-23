@@ -412,6 +412,17 @@ describe("types", () => {
   });
 });
 
+it("tells the parts of a declaration from declarations", () => {
+  parse("struct A {}; [[deprecated]] A a = A{};", (unit) => {
+    const a = find(unit, "VarDecl");
+    expect(unit.isPart(a)).toBe(false);
+    const parts = unit.children(a);
+    expect(parts.map((part) => unit.kind(part))).toContain("TypeRef");
+    expect(parts.length).toBeGreaterThanOrEqual(3);
+    for (const part of parts) expect(unit.isPart(part)).toBe(true);
+  });
+});
+
 describe("locations and tokens", () => {
   it("counts bytes, not characters", () => {
     const text = "/* é */ int é_a;";

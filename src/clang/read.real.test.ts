@@ -1,0 +1,508 @@
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join as joinPath } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { RawDecl, RawProgram, Token } from "../core/raw.ts";
+import { parseOptions } from "../core/options.ts";
+import { compact } from "../../test/support/compact.ts";
+import { fugacity } from "../../test/support/tools.ts";
+import { openClang } from "./locate.ts";
+import { readProgram } from "./read.ts";
+
+const FIXTURES = fileURLToPath(new URL("../../test/fixtures/", import.meta.url));
+
+/** Reads all headers of a fixture as C++23, with the folder itself as include folder. */
+function readFixture(name: string): RawProgram {
+  const root = `${FIXTURES}${name}`;
+  return readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: { includes: ["."] } }), root);
+}
+
+/** What the source says, without comments, directives and white space. */
+const squeeze = (text: string): string =>
+  text
+    .replace(/("(?:[^"\\]|\\.)*")|\/\/.*|\/\*[^]*?\*\/|^[ \t]*#(?:.*\\\n)*.*$/gm, "$1")
+    .replace(/\s+/g, "");
+
+const join = (tokens: readonly Token[]): string => tokens.map(({ text }) => text).join("");
+
+/** What must hold for every declaration of every program. */
+function checkInvariants({ files, decls }: RawProgram): void {
+  // Without what the preprocessor skipped, but with the same offsets.
+  const texts = new Map(
+    files.map(({ path, text, skipped }) => {
+      const isSkipped = (line: number): boolean => skipped.some((s) => s.startLine <= line && line <= s.endLine);
+      return [path, text.split("\n").map((line, i) => (isSkipped(i + 1) ? " ".repeat(line.length) : line)).join("\n")];
+    }),
+  );
+  const slice = ({ file, start, end }: RawDecl["range"]): string => (texts.get(file) as string).slice(start, end);
+  const byId = new Map(decls.map((decl) => [decl.id, decl]));
+  for (const decl of decls) {
+    // The same id means the same entity.
+    expect(byId.get(decl.id)).toMatchObject({ kind: decl.kind, qualifiedName: decl.qualifiedName });
+    if (decl.parent !== null) expect(byId.has(decl.parent)).toBe(true);
+    const text = texts.get(decl.range.file) as string;
+    const before = text.slice(0, decl.range.start);
+    expect(decl.range.line).toBe(before.split("\n").length);
+    expect(decl.range.column).toBe(decl.range.start - (before.lastIndexOf("\n") + 1) + 1);
+    expect(decl.range.endLine).toBe(text.slice(0, decl.range.end).split("\n").length);
+    expect(decl.nameRange.start).toBeGreaterThanOrEqual(decl.range.start);
+    expect(decl.nameRange.end).toBeLessThanOrEqual(decl.range.end);
+    expect(decl.isAnonymous).toBe(decl.name === "");
+    for (const [i, token] of decl.signature.entries()) {
+      expect(token.text).not.toBe("");
+      expect(token.text).not.toMatch(/\s\s|\n/);
+      if (token.kind === "symbol") expect(token.target).not.toBe("");
+      if (token.kind === "text") expect(decl.signature[i + 1]?.kind).not.toBe("text");
+    }
+    // Later declarators in a statement leave out earlier ones, and macros write their parameters in one way.
+    // Something whose name is not in the file comes out of a macro.
+    const nameText = slice(decl.nameRange);
+    if (/^[\p{L}_]/u.test(decl.name) && !decl.name.startsWith("operator") && decl.signature.some((token) => token.kind === "symbol" && token.target === decl.id)) {
+      expect(nameText).toBe(decl.name);
+    }
+    if (decl.kind === "macro") continue;
+    const isPlain = squeeze(slice(decl.range)).startsWith(squeeze(join(decl.signature)));
+    const statement = decls.filter((other) => other.range.file === decl.range.file && other.range.start === decl.range.start);
+    if (statement.length === 1 || decl.kind === "namespace") expect(isPlain, `${decl.qualifiedName}: ${join(decl.signature)}`).toBe(true);
+  }
+}
+
+describe("fixtures", () => {
+  it.each(readdirSync(FIXTURES))("reads %s", (name) => {
+    const program = readFixture(name);
+    const expected = readFileSync(`${FIXTURES}${name}/expected.txt`, "utf8").trimEnd();
+    expect(compact(program)).toBe(expected);
+    checkInvariants(program);
+    // Plain JSON, and the same every time.
+    expect(JSON.parse(JSON.stringify(program))).toEqual(program);
+    expect(readFixture(name)).toEqual(program);
+  });
+});
+
+const folders: string[] = [];
+afterEach(() => {
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true });
+});
+
+/** Writes files into a new folder and returns its path. */
+function project(files: Readonly<Record<string, string | Buffer>>): string {
+  const root = realpathSync(mkdtempSync(joinPath(tmpdir(), "varde-")));
+  folders.push(root);
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(joinPath(root, path)), { recursive: true });
+    writeFileSync(joinPath(root, path), content);
+  }
+  return root;
+}
+
+/** Reads some C++ as `a.hpp`. */
+function readText(text: string, compile: Record<string, unknown> = {}): RawProgram {
+  return readProgram(parseOptions({ headers: ["a.hpp"], namespaces: ["f"], compile }), project({ "a.hpp": text }));
+}
+
+const named = ({ decls }: RawProgram, name: string): RawDecl[] => decls.filter((decl) => decl.qualifiedName === name);
+const targets = (tokens: readonly Token[]): string[] => tokens.flatMap((token) => (token.kind === "symbol" ? [token.target] : []));
+
+describe("ids", () => {
+  it("are the same for all declarations of one entity, across headers", () => {
+    const program = readFixture("redeclared");
+    for (const name of ["f", "f::A", "f::go", "f::count", "f::get"]) {
+      const ids = named(program, name).map(({ id }) => id);
+      expect(ids).toHaveLength(2);
+      expect(new Set(ids).size).toBe(1);
+    }
+  });
+
+  it("are the same for a member declared in a class and defined outside it", () => {
+    const program = readFixture("out-of-class");
+    for (const name of ["go", "count", "put", "In", "operator T"]) {
+      const ids = named(program, `f::Box::${name}`).map(({ id }) => id);
+      expect(ids).toHaveLength(2);
+      expect(new Set(ids).size).toBe(1);
+    }
+  });
+
+  it("differ for overloads and specialisations that differ only in constraints", () => {
+    const program = readFixture("constraints");
+    expect(new Set(named(program, "f::same_name").map(({ id }) => id)).size).toBe(3);
+    expect(new Set(named(program, "f::Box::only").map(({ id }) => id)).size).toBe(2);
+    const boxes = named(readFixture("class-specializations"), "f::Box");
+    expect(new Set(boxes.map(({ id }) => id)).size).toBe(5);
+  });
+
+  it("differ for conversions to instances of one template", () => {
+    const program = readFixture("conversions");
+    const clock = named(program, "f::Day::operator Clock<int, char>");
+    const local = named(program, "f::Day::operator Local");
+    expect([clock.length, local.length]).toEqual([1, 2]);
+    expect(new Set([...clock, ...local].map(({ id }) => id)).size).toBe(2);
+  });
+
+  it("differ for friends in specialisations that differ only in constraints", () => {
+    const { decls, diagnostics } = readText(
+      [
+        "template <class T> concept Small = sizeof(T) < 4;",
+        "template <class T> struct Box { template <class U> friend bool same(const Box&, U) { return true; } };",
+        "template <class T> requires Small<T> struct Box<T> { template <class U> friend bool same(const Box&, U) { return false; } };",
+      ].join("\n"),
+    );
+    expect(diagnostics).toEqual([]);
+    const friends = decls.filter(({ name }) => name === "same");
+    expect(friends).toHaveLength(2);
+    expect(new Set(friends.map(({ id }) => id)).size).toBe(2);
+  });
+
+  it("differ for anonymous unions in one class, and for what is in them", () => {
+    const { decls } = readFixture("anonymous");
+    const ids = decls.map(({ id }) => id).filter((id) => id !== decls.find(({ name }) => name === "f")?.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("differ for two definitions of a macro, and uses lead to the one that applies", () => {
+    const program = readFixture("macros");
+    const [first, second] = named(program, "F_SIZE") as [RawDecl, RawDecl];
+    expect(second.id).not.toBe(first.id);
+    const sized = named(program, "f::sized")[0] as RawDecl;
+    expect(targets(sized.type ?? [])).toEqual([second.id]);
+  });
+});
+
+describe("names of something that isn't listed", () => {
+  it("lead to Clang's own id", () => {
+    const { decls } = readText("struct P { int x; };\nauto [first] = P{1};\nextern decltype(first) y;\n");
+    const [target] = targets(decls.at(-1)?.type ?? []);
+    expect(target).toBeDefined();
+    expect(decls.map(({ id }) => id)).not.toContain(target);
+  });
+
+  it("don't lead to something else out of the same macro", () => {
+    const { decls } = readText(
+      "#define F_TWO struct In {}; struct Other {}\ntemplate <class T> struct Box { F_TWO; };\nextern Box<int>::In x;\n",
+    );
+    const [box, inner] = targets(decls.at(-1)?.type ?? []);
+    expect(box).toBe(decls.find(({ name }) => name === "Box")?.id);
+    expect(inner).toContain("In");
+    expect(decls.map(({ id }) => id)).not.toContain(inner);
+  });
+});
+
+describe("files", () => {
+  it("reads comment files as text only", () => {
+    const root = project({ "a.hpp": "int a;", "groups.dox": "/** \\defgroup g Größe */", "b/c.hpp": "int c;" });
+    const options = parseOptions({ headers: ["**/*.hpp"], docs: ["*.dox", "a.hpp"], namespaces: ["f"], compile: { includes: ["b"] } });
+    const program = readProgram(options, root);
+    expect(program.files).toEqual([
+      { path: "a.hpp", text: "int a;", include: null, skipped: [] },
+      { path: "b/c.hpp", text: "int c;", include: "c.hpp", skipped: [] },
+      { path: "groups.dox", text: "/** \\defgroup g Größe */", include: null, skipped: [] },
+    ]);
+    expect(program.decls.map(({ name }) => name)).toEqual(["a", "c"]);
+  });
+
+  it("names a header by the innermost include folder", () => {
+    const root = project({ "include/lib/a.hpp": "int a;" });
+    const read = (includes: string[], args: string[] = []): unknown =>
+      readProgram(parseOptions({ headers: ["include/lib/a.hpp"], namespaces: ["f"], compile: { includes, arguments: args } }), root).files[0]
+        ?.include;
+    expect(read(["include"])).toBe("lib/a.hpp");
+    expect(read(["include", "include/lib"])).toBe("a.hpp");
+    expect(read([], ["-isystem", joinPath(root, "include")])).toBe("lib/a.hpp");
+  });
+
+  it("reports patterns without files, and text that is not UTF-8", () => {
+    const root = project({ "a.hpp": Buffer.from([...Buffer.from("// "), 0xe9, ...Buffer.from("\nint a;\n")]) });
+    const options = parseOptions({ headers: ["a.hpp", "none/*.hpp"], docs: ["*.dox"], namespaces: ["f"], compile: {} });
+    const { diagnostics, decls } = readProgram(options, root);
+    expect(diagnostics).toEqual([
+      { severity: "error", message: "No files match none/*.hpp", file: null, line: 0, column: 0 },
+      { severity: "error", message: "No files match *.dox", file: null, line: 0, column: 0 },
+      { severity: "warning", message: "The file is not valid UTF-8", file: "a.hpp", line: 0, column: 0 },
+    ]);
+    expect(decls.map(({ range }) => range.line)).toEqual([2]);
+  });
+
+  it("recognises a header that is included through a link", () => {
+    const root = project({ "real/a.hpp": "#pragma once\nstruct A {};\n", "b.hpp": '#include "link/a.hpp"\nA make();\n' });
+    symlinkSync("real", joinPath(root, "link"));
+    const { decls, diagnostics } = readProgram(parseOptions({ headers: ["b.hpp", "real/a.hpp"], namespaces: ["f"], compile: {} }), root);
+    expect(diagnostics).toEqual([]);
+    expect(decls.map(({ name, range }) => [name, range.file])).toEqual([["make", "b.hpp"], ["A", "real/a.hpp"]]);
+  });
+
+  it("handles Windows line ends", () => {
+    const program = readText("#pragma once\r\n#define F_LONG \\\r\n  1\r\nnamespace f {\r\nint go(int a, // é\r\n  int b);\r\n}\r\n");
+    expect(compact(program)).toBe(
+      ["macro F_LONG @2-3", "  = #define @F_LONG", "namespace f @4-7", "  = namespace @f", "function f::go @5-6 decl",
+        "  = int @go(int $a, int $b)", "  p a: int", "  p b: int", "  returns int"].join("\n"),
+    );
+  });
+});
+
+describe("macros", () => {
+  const read = (text: string, compile: Record<string, unknown>): RawDecl => readText(text, compile).decls.at(-1) as RawDecl;
+
+  it("knows those from the command line", () => {
+    const compile = { defines: ["F_API=__attribute__((noinline))", "F_ONE"], arguments: ["-D", "F_LOCAL=static inline"] };
+    expect(read("F_API void go();", compile).attributes).toEqual(["F_API"]);
+    expect(read("F_LOCAL void go();", compile).attributes).toEqual(["F_LOCAL"]);
+    // These two are not attributes.
+    const array = "template <class T, int N> struct Array {};\n";
+    expect(read(`${array}extern Array<int, F_ONE> x;`, compile).attributes).toEqual(["extern"]);
+    expect(read(`${array}extern Array<int, __CHAR_BIT__> x;`, compile).attributes).toEqual(["extern"]);
+  });
+
+  it("knows those with parameters from the command line", () => {
+    const x = read("F_ALIGN(8) extern int x;", { defines: ["F_ALIGN(n)=__attribute__((aligned(n)))"] });
+    expect(x.attributes).toEqual(["F_ALIGN(8)", "extern"]);
+    expect(join(x.type ?? [])).toBe("int");
+  });
+
+  it("follows macros in the text of others, also when they refer to each other", () => {
+    const text = [
+      "#define F_ONE F_WITH(8) inline",
+      "#define F_WITH(n) __attribute__((aligned(n)))",
+      "#define F_LOOP F_BACK",
+      "#define F_BACK F_LOOP",
+      "struct F_LOOP {};",
+      "F_ONE F_LOOP x;",
+    ].join("\n");
+    const x = read(text, {});
+    expect(x.attributes).toEqual(["F_ONE"]);
+    expect(join(x.type ?? [])).toBe("F_LOOP");
+  });
+
+  it("gives a second definition its own id where Clang doesn't", () => {
+    const { decls } = readText(
+      ["#pragma GCC system_header", "#define F_N 1", "#undef F_N", "#define F_N 2", "extern int a[F_N];"].join("\n"),
+    );
+    const [first, second, a] = decls as [RawDecl, RawDecl, RawDecl];
+    expect(second.id).toBe(`${first.id}~2`);
+    expect(targets(a.type ?? [])).toEqual([second.id]);
+  });
+});
+
+describe("other files", () => {
+  const read = (files: Record<string, string>, headers: string[]): RawProgram => {
+    const program = readProgram(parseOptions({ headers, namespaces: ["f"], compile: {} }), project(files));
+    expect(program.diagnostics).toEqual([]);
+    return program;
+  };
+
+  it("finds what a file that isn't configured includes in a namespace", () => {
+    const { decls } = read(
+      { "a.inc": "struct A {};\n", "other.h": 'namespace outer {\n#include "a.inc"\n}\n', "b.hpp": '#include "other.h"\n' },
+      ["b.hpp", "a.inc"],
+    );
+    expect(decls.map(({ qualifiedName }) => qualifiedName).sort()).toEqual(["A", "outer::A"]);
+    expect(new Set(decls.map(({ id }) => id)).size).toBe(2);
+  });
+
+  it("reads declarations that began elsewhere", () => {
+    const { decls } = read(
+      {
+        "other.h": "#pragma once\nstruct A;\nstruct Base {};\ntemplate <class T> constexpr bool is_a = false;\n",
+        "a.hpp": '#include "other.h"\nstruct A : Base {};\ntemplate <> constexpr bool is_a<A> = true;\n',
+      },
+      ["a.hpp"],
+    );
+    const [a, isA] = decls as [RawDecl, RawDecl];
+    expect(a.bases[0]).toMatchObject({ target: "c:@S@Base" });
+    expect(isA).toMatchObject({ name: "is_a", specializationArgs: "<A>", specializationOf: null });
+  });
+
+  it("finds the primary template of a variable in the global scope", () => {
+    const { decls } = read({ "a.hpp": "template <class T> constexpr int n = 0;\ntemplate <> constexpr int n<int> = 1;\n" }, ["a.hpp"]);
+    expect(decls[1]?.specializationOf).toBe(decls[0]?.id);
+  });
+
+  it("reports skipped lines in a header without anything else", () => {
+    const { files } = read({ "a.hpp": "#if 0\nint a;\n#endif\n" }, ["a.hpp"]);
+    expect(files[0]?.skipped).toEqual([{ startLine: 2, endLine: 2 }]);
+  });
+});
+
+describe("names that need a second look", () => {
+  it("are found when they come from an earlier header", () => {
+    const root = project({
+      "a.hpp": "#pragma once\nstruct Item {};\ntemplate <class T, class U> constexpr bool same = false;\n",
+      "b.hpp": "#pragma once\ntemplate <class T> void go() noexcept(same<Item, T>);\n",
+    });
+    const { decls, diagnostics } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), root);
+    expect(diagnostics).toEqual([]);
+    const id = (name: string): string | undefined => decls.find((decl) => decl.name === name)?.id;
+    expect(targets(decls.at(-1)?.signature ?? [])).toEqual([id("go"), id("same"), id("Item")]);
+  });
+
+  it("don't break a statement that declares a type and a name for it", () => {
+    const { decls } = readText(
+      "using Small = short;\ntypedef enum : Small { a } Kind;\ntemplate <class T> constexpr Kind first = Kind::a;\n",
+    );
+    const first = decls.at(-1) as RawDecl;
+    expect(targets(first.type ?? [])).toEqual([decls.find(({ name, kind }) => name === "Kind" && kind === "type-alias")?.id]);
+  });
+});
+
+it("links a name in an expression to what it names, not to an operator that is called there", () => {
+  const { decls, diagnostics } = readText(
+    [
+      "struct Flag { constexpr operator bool() const { return true; } };",
+      "inline constexpr Flag flag{};",
+      "inline int sized[flag ? 1 : 2];",
+      "constexpr Flag operator+(Flag a, Flag) { return a; }",
+      "using Sum = decltype(flag + flag);",
+    ].join("\n"),
+  );
+  expect(diagnostics).toEqual([]);
+  const id = decls.find(({ name }) => name === "flag")?.id;
+  const typeOf = (name: string): readonly Token[] => decls.find((decl) => decl.name === name)?.type ?? [];
+  expect(targets(typeOf("sized"))).toEqual([id]);
+  expect(targets(typeOf("Sum"))).toEqual([id, id]);
+});
+
+it("uses the libclang from the options", () => {
+  const root = project({ "a.hpp": "int a;" });
+  const options = parseOptions({ headers: ["a.hpp"], namespaces: ["f"], compile: {} });
+  expect(readProgram({ ...options, libclang: openClang().library.path }, root).decls).toHaveLength(1);
+  expect(() => readProgram({ ...options, libclang: "none.so" }, root)).toThrow(joinPath(root, "none.so"));
+});
+
+it("reads the old way to write a literal operator", () => {
+  const { decls } = readText('long double operator"" _km(long double);', { arguments: ["-w"] });
+  expect(decls[0]).toMatchObject({ kind: "function", params: [{ name: null }] });
+  expect(join(decls[0]?.signature ?? [])).toBe('long double operator"" _km(long double)');
+});
+
+describe("problems in the C++", () => {
+  it("survives code that stops halfway", () => {
+    const clang = openClang();
+    for (const name of readdirSync(FIXTURES)) {
+      for (const file of readdirSync(`${FIXTURES}${name}`).filter((path) => path.endsWith(".hpp"))) {
+        const text = readFileSync(`${FIXTURES}${name}/${file}`, "utf8");
+        const root = project({});
+        for (let end = 20; end < text.length; end += 41) {
+          writeFileSync(joinPath(root, "a.hpp"), text.slice(0, end));
+          const options = parseOptions({ headers: ["a.hpp"], namespaces: ["f"], compile: {} });
+          expect(() => readProgram(options, root, clang), `${file} up to ${end}`).not.toThrow();
+        }
+      }
+    }
+  });
+
+  it("reads an attribute that stops halfway", () => {
+    expect(readText("enum E { a, b [").decls.map(({ name }) => name)).toEqual(["E", "a", "b"]);
+  });
+
+  it("keeps what it read when reading the headers apart doesn't help", () => {
+    const root = project({ "a.hpp": "int a(Gone);\n", "b.hpp": '#include "a.hpp"\nint b();\n' });
+    const program = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), root);
+    expect(program.diagnostics.map(({ message }) => message)).toEqual(["unknown type name 'Gone'"]);
+    expect(program.decls.map(({ name }) => name)).toEqual(["a", "b"]);
+  });
+
+  it("keeps what is unhandled when it reads headers apart", () => {
+    const root = project({ "a.hpp": "struct A { int x; };\nauto [y] = A{1};\n", "b.hpp": '#include "a.hpp"\n' });
+    const { diagnostics, unhandled } = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), root);
+    expect(diagnostics).toEqual([]);
+    expect(unhandled.map(({ file, line }) => `${file}:${line}`)).toEqual(["a.hpp:2", "a.hpp:2"]);
+  });
+
+  it("reports errors in other files with their absolute path", () => {
+    const root = project({ "a.hpp": '#include "other.h"\nint a;\n', "other.h": "\n  Unknown x;\n" });
+    const { diagnostics, decls } = readProgram(parseOptions({ headers: ["a.hpp"], namespaces: ["f"], compile: {} }), root);
+    expect(diagnostics).toEqual([
+      { severity: "error", message: "unknown type name 'Unknown'", file: joinPath(root, "other.h"), line: 2, column: 3 },
+    ]);
+    expect(decls.map(({ name }) => name)).toEqual(["a"]);
+  });
+
+  it("reports problems with the command line", () => {
+    const { diagnostics } = readText("int a;", { arguments: ["-Wunknown-varde-warning"] });
+    expect(diagnostics).toEqual([expect.objectContaining({ severity: "warning", file: null, line: 0 })]);
+  });
+
+  it("keeps the errors of a header without include guard that has some of its own", () => {
+    const root = project({ "a.hpp": "struct A { Gone x; };\n", "b.hpp": '#include "a.hpp"\nA b;\n' });
+    const program = readProgram(parseOptions({ headers: ["*.hpp"], namespaces: ["f"], compile: {} }), root);
+    expect(program.diagnostics).toEqual([
+      { severity: "error", message: "unknown type name 'Gone'", file: "a.hpp", line: 1, column: 12 },
+    ]);
+    expect(program.decls.map(({ qualifiedName }) => qualifiedName)).toEqual(["A", "A::x", "b"]);
+  });
+});
+
+describe("Fugacity (SPEC.md 11.8)", () => {
+  let program: RawProgram;
+  beforeAll(() => {
+    program = readFugacity();
+  });
+  const readFugacity = (): RawProgram =>
+    readProgram(
+      parseOptions({
+        headers: ["include/**/*.hpp"], namespaces: ["fugacity"],
+        compile: { std: "c++23", includes: ["include"], defines: ["FUGACITY_DOCUMENTATION"] },
+      }),
+      fugacity(),
+    );
+  const ofKind = (kind: string): RawDecl[] => program.decls.filter((decl) => decl.kind === kind);
+  const isDetail = ({ qualifiedName }: RawDecl): boolean => qualifiedName.startsWith("fugacity::detail::");
+  const isEnzyme = ({ name }: RawDecl): boolean => /^(__)?enzyme_/.test(name);
+  const freeFunctions = (): RawDecl[] => ofKind("function").filter((decl) => !isDetail(decl) && !isEnzyme(decl));
+
+  it("is read without errors, and nothing is left unhandled", () => {
+    expect(program.diagnostics).toEqual([]);
+    expect(program.unhandled).toEqual([]);
+    checkInvariants(program);
+  });
+
+  it("gives the same output again", () => {
+    expect(JSON.stringify(readFugacity())).toBe(JSON.stringify(program));
+  });
+
+  it("has the right numbers of declarations", () => {
+    expect(ofKind("class")).toHaveLength(11);
+    expect(ofKind("struct")).toHaveLength(6);
+    expect(ofKind("concept").map(({ name }) => name).sort()).toEqual(["EquationOfState", "IdealEoS", "ResidualEoS"]);
+    expect(freeFunctions()).toHaveLength(94);
+    expect(new Set(freeFunctions().map(({ id }) => id)).size).toBe(94);
+    expect(new Set(freeFunctions().map(({ name }) => name)).size).toBe(49);
+    expect(ofKind("function").filter(isDetail)).toHaveLength(9);
+    expect(ofKind("function").filter(isEnzyme)).toHaveLength(2);
+    expect(ofKind("variable").filter(isEnzyme)).toHaveLength(4);
+  });
+
+  it("links all 182 constraints on free function templates with Fugacity's concepts", () => {
+    const concepts = new Map(ofKind("concept").map(({ id, name }) => [id, name]));
+    const linked = freeFunctions().flatMap(({ templateParams }) =>
+      templateParams.flatMap(({ introducer }) =>
+        introducer.flatMap((token) => (token.kind === "symbol" && concepts.get(token.target) === token.text ? [token.text] : [])),
+      ),
+    );
+    expect(linked).toHaveLength(182);
+    // The text of the headers says the same: those, and the two of the class `EoS`.
+    const written = program.files.flatMap(({ text }) => text.match(/\b(IdealEoS|ResidualEoS) \w+[,>]/g) ?? []);
+    expect(written).toHaveLength(182 + 2);
+  });
+
+  it("tells a parameter from the class with the same name", () => {
+    const [eos] = program.decls.filter(({ qualifiedName, kind }) => qualifiedName === "fugacity::EoS" && kind === "class");
+    const uses = program.decls.flatMap((decl) =>
+      decl.params.flatMap(({ type }) => type.filter(({ text }) => text === "EoS").map((token) => ({ decl, token }))),
+    );
+    expect(uses.length).toBeGreaterThan(90);
+    for (const { decl, token } of uses) {
+      const isShadowed = decl.templateParams.some(({ name }) => name === "EoS");
+      expect(token).toEqual(isShadowed ? { kind: "param", text: "EoS" } : { kind: "symbol", text: "EoS", target: eos?.id });
+    }
+    expect(uses.filter(({ token }) => token.kind === "param")).toHaveLength(5);
+  });
+
+  it("reads the variable template that libclang gives no kind", () => {
+    const [constant] = named(program, "fugacity::ideal_gas_constant") as [RawDecl];
+    expect(constant.kind).toBe("variable");
+    expect(join(constant.signature)).toBe(
+      "template<std::floating_point Number = double> inline constexpr Number ideal_gas_constant{8.31446261815324}",
+    );
+    expect(constant.templateParams[0]?.introducer.at(-1)).toMatchObject({ kind: "symbol", text: "floating_point" });
+  });
+});

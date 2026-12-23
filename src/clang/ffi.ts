@@ -177,6 +177,9 @@ const FUNCTIONS = {
   clang_visitChildren: ["unsigned int", [CXCursor, CXCursorVisitor, "void *"]],
   clang_equalCursors: ["unsigned int", [CXCursor, CXCursor]],
   clang_getCursorKindSpelling: [CXString, ["int"]],
+  clang_isReference: ["unsigned int", ["int"]],
+  clang_isExpression: ["unsigned int", ["int"]],
+  clang_isAttribute: ["unsigned int", ["int"]],
   clang_getCursorSpelling: [CXString, [CXCursor]],
   clang_getCursorDisplayName: [CXString, [CXCursor]],
   clang_getCursorUSR: [CXString, [CXCursor]],
@@ -471,6 +474,12 @@ export class TranslationUnit {
 
   kind(cursor: Cursor): string {
     return this.#kindName(this.#cursorKinds, "clang_getCursorKindSpelling", cursor.kind);
+  }
+
+  /** Whether it is a reference, expression or attribute, which all belong to the declaration around them. */
+  isPart({ kind }: Cursor): boolean {
+    const api = this.#api;
+    return [api.clang_isReference, api.clang_isExpression, api.clang_isAttribute].some((is) => is(kind) !== 0);
   }
 
   equal(a: Cursor, b: Cursor): boolean {

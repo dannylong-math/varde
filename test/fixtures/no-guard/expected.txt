@@ -1,0 +1,13 @@
+namespace f @2
+  = namespace @f
+struct f::A @2
+  = struct @A
+field f::A::x @2
+  = int @x
+  type int
+namespace f @2
+  = namespace @f
+function f::make @2 decl
+  = {A -> f::A} @make(int $size = sizeof({A -> f::A}))
+  p size: int = sizeof({A -> f::A})
+  returns {A -> f::A}

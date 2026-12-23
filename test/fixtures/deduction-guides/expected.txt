@@ -1,0 +1,26 @@
+namespace f @2-9
+  = namespace @f
+struct f::Box @3-5
+  = template <class $T> struct @Box
+  t type T: class
+constructor f::Box::Box @4 decl
+  = @Box($T*, int)
+  p _: $T*
+  p _: int
+deduction-guide f::Box @6
+  = template <class $T> @Box($T* $value, int $count = 1) -> {Box -> f::Box}<$T>
+  t type T: class
+  p value: $T*
+  p count: int = 1
+  returns {Box -> f::Box}<$T>
+deduction-guide f::Box @7
+  = explicit @Box(const char*) -> {Box -> f::Box}<char>
+  p _: const char*
+  returns {Box -> f::Box}<char>
+  attributes explicit
+deduction-guide f::Box @8
+  = template <class $T> requires(sizeof($T) > 1) @Box($T) -> {Box -> f::Box}<$T>
+  t type T: class
+  p _: $T
+  requires (sizeof($T) > 1)
+  returns {Box -> f::Box}<$T>

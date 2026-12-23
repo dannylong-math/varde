@@ -1,0 +1,9 @@
+skipped conditional.hpp @3-3
+skipped conditional.hpp @8-8
+skipped conditional.hpp @14-14
+namespace f @6-12
+  = namespace @f
+function f::yes @6-12 decl
+  = int @yes( int $x)
+  p x: int
+  returns int

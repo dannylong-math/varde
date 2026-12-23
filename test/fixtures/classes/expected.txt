@@ -1,0 +1,77 @@
+namespace f @2-34
+  = namespace @f
+class f::Forward @3 decl
+  = class @Forward
+class f::Outer @4-24
+  = class @Outer
+field f::Outer::hidden @5 private
+  = int @hidden
+  type int
+struct f::Outer::Deep @6 private decl
+  = struct @Deep
+class f::Outer::Inner @9-12
+  = class @Inner
+field f::Outer::Inner::x @11 private
+  = int @x = 1
+  type int
+field f::Outer::shared @13 decl
+  = static int @shared
+  type int
+  attributes static
+field f::Outer::pointer @14
+  = static inline const {Inner -> f::Outer::Inner}* @pointer = nullptr
+  type const {Inner -> f::Outer::Inner}*
+  attributes static | inline
+field f::Outer::inner @15
+  = mutable {Inner -> f::Outer::Inner} @inner{}
+  type {Inner -> f::Outer::Inner}
+  attributes mutable
+method f::Outer::get @16 decl
+  = {Inner -> f::Outer::Inner} @get({Inner -> f::Outer::Inner} $other) const
+  p other: {Inner -> f::Outer::Inner}
+  returns {Inner -> f::Outer::Inner}
+  qualifiers const
+method f::Outer::inlined @17
+  = void @inlined()
+  returns void
+struct f::Outer::Pair @20-23 protected
+  = template <class $T> struct @Pair
+  t type T: class
+field f::Outer::Pair::first @21
+  = $T @first
+  type $T
+method f::Outer::Pair::second @22 decl
+  = template <class $U> $U @second($T $t, $U $u)
+  t type U: class
+  p t: $T
+  p u: $U
+  returns $U
+struct f::Outer::Deep @25-27 private
+  = struct {Outer -> f::Outer}::@Deep
+field f::Outer::Deep::inner @26
+  = {Inner -> f::Outer::Inner} @inner
+  type {Inner -> f::Outer::Inner}
+method f::Outer::get @28
+  = inline {Outer -> f::Outer}::{Inner -> f::Outer::Inner} {Outer -> f::Outer}::@get({Inner -> f::Outer::Inner} $other) const
+  p other: {Inner -> f::Outer::Inner}
+  returns {Outer -> f::Outer}::{Inner -> f::Outer::Inner}
+  attributes inline
+  qualifiers const
+field f::Outer::shared @29
+  = int {Outer -> f::Outer}::@shared = 0
+  type int
+method f::Outer::Pair::second @30-32
+  = template <class $T> template <class $U> $U {Outer -> f::Outer}::{Pair -> f::Outer::Pair}<$T>::@second($T $t, $U $u)
+  t type U: class
+  p t: $T
+  p u: $U
+  returns $U
+struct f::Last @33
+  = struct @Last final
+  attributes final
+variable f::last @33
+  = struct {Last -> f::Last} final {} @last
+  type struct {Last -> f::Last} final {}
+variable f::pointer_to_last @33
+  = struct {Last -> f::Last} final {} *@pointer_to_last
+  type struct {Last -> f::Last} final {} *

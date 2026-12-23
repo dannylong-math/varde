@@ -1,0 +1,22 @@
+error unknown-types.hpp:3:1 unknown type name 'Unknown'
+error unknown-types.hpp:4:10 unknown type name 'Missing'
+error unknown-types.hpp:5:12 unknown type name 'Gone'
+namespace f @2-6
+  = namespace @f
+function f::broken @3 decl
+  = Unknown @broken(int $x)
+  p x: int
+  returns Unknown
+function f::fine @4 decl
+  = int @fine(Missing $m, int $y)
+  p m: Missing
+  p y: int
+  returns int
+struct f::S @5
+  = struct @S
+field f::S::member @5
+  = Gone @member
+  type Gone
+field f::S::ok @5
+  = int @ok
+  type int

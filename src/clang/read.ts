@@ -1,0 +1,173 @@
+/** Stage 1 of the pipeline: reads C++ headers into plain data. */
+import { readFileSync, realpathSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+import type { ResolvedOptions } from "../core/options.ts";
+import type { RawDiagnostic, RawFile, RawProgram } from "../core/raw.ts";
+import { compileArguments, findFiles } from "./compile.ts";
+import type { Diagnostic } from "./ffi.ts";
+import type { Span } from "./lexer.ts";
+import { openClang } from "./locate.ts";
+import type { Clang } from "./locate.ts";
+import { HeaderFacts } from "./references.ts";
+import { Source } from "./source.ts";
+import { readUnit } from "./unit.ts";
+import type { UnitResult } from "./unit.ts";
+
+/** The options that matter for reading. */
+export type ReadOptions = Pick<ResolvedOptions, "headers" | "docs" | "compile"> & Partial<Pick<ResolvedOptions, "libclang">>;
+
+interface Header {
+  /** Absolute. */
+  path: string;
+  source: Source;
+}
+
+interface Reading extends Omit<UnitResult, "isRepeated"> {
+  diagnostics: RawDiagnostic[];
+}
+
+/**
+ * Reads all configured headers and comment files. Problems in the C++ don't throw but are in `diagnostics`.
+ *
+ * Throws a `ClangSetupError` when libclang can't be used, and a `CompileSettingsError` or `LibclangError` when the
+ * `compile` options can't.
+ *
+ * @param root Folder that relative paths in the options start from.
+ * @param clang The libclang to use, when it is already open.
+ */
+export function readProgram(
+  options: ReadOptions,
+  root: string,
+  clang: Clang = openClang({ libclang: options.libclang && resolve(root, options.libclang) }),
+): RawProgram {
+  const problems: RawDiagnostic[] = [];
+  const load = (path: string): Header => {
+    const bytes = readFileSync(path);
+    const text = bytes.toString("utf8");
+    const source = new Source(relative(root, path).replaceAll(sep, "/"), text);
+    if (!bytes.equals(Buffer.from(text))) problems.push(problem("warning", "The file is not valid UTF-8", source.path));
+    return { path, source };
+  };
+  for (const pattern of [...options.headers, ...options.docs]) {
+    if (findFiles([pattern], root).length === 0) problems.push(problem("error", `No files match ${pattern}`, null));
+  }
+  const headerPaths = findFiles(options.headers, root);
+  const headers = headerPaths.map(load);
+  const docs = findFiles(options.docs, root).filter((path) => !headerPaths.includes(path)).map(load);
+
+  const args = compileArguments(options.compile, root, clang.resourceDir);
+  const { decls, unhandled, skipped, diagnostics } = readHeaders(headers, args, root, clang);
+  const order = new Map(headers.map(({ source }, i) => [source.path, i]));
+  const files: RawFile[] = [
+    ...headers.map(({ path, source }) => ({
+      path: source.path,
+      text: source.text,
+      include: includeName(path, args),
+      skipped: skippedLines(source, skipped.get(source.path) as Span[]),
+    })),
+    ...docs.map(({ source }) => ({ path: source.path, text: source.text, include: null, skipped: [] })),
+  ];
+  return {
+    files,
+    decls: decls.sort(
+      (a, b) =>
+        (order.get(a.range.file) as number) - (order.get(b.range.file) as number) ||
+        a.range.start - b.range.start ||
+        a.nameRange.start - b.nameRange.start,
+    ),
+    diagnostics: [...problems, ...diagnostics],
+    unhandled,
+  };
+}
+
+function readHeaders(headers: readonly Header[], args: readonly string[], root: string, clang: Clang): Reading {
+  const together = readTogether(headers, headers, args, root, clang);
+  if (!together.isRepeated || countErrors(together) === 0) return together;
+  // A header without an include guard was read twice, which causes errors that say nothing about the code.
+  // So read each header by itself.
+  const apart = headers.map((header) => ({ header, ...readTogether([header], headers, args, root, clang) }));
+  const own = <T>(list: (result: Reading) => T[], file: (item: T) => string): T[] =>
+    apart.flatMap((result) => list(result).filter((item) => file(item) === result.header.source.path));
+  const reading: Reading = {
+    decls: own((result) => result.decls, (decl) => decl.range.file),
+    unhandled: own((result) => result.unhandled, (kind) => kind.file),
+    skipped: new Map(apart.flatMap(({ header, skipped }) => [...skipped].filter(([path]) => path === header.source.path))),
+    diagnostics: unique(apart.flatMap(({ diagnostics }) => diagnostics)),
+  };
+  return countErrors(reading) < countErrors(together) ? reading : together;
+}
+
+/** Reads one translation unit that includes `included`. */
+function readTogether(
+  included: readonly Header[],
+  headers: readonly Header[],
+  args: readonly string[],
+  root: string,
+  { library }: Clang,
+): Reading & { isRepeated: boolean } {
+  const main = join(root, "varde-main.cpp");
+  const unsaved: Record<string, string> = {
+    [main]: included.map(({ path }) => `#include ${JSON.stringify(path)}\n`).join(""),
+    // The same text that the offsets are converted with, even if the file changes in the meantime.
+    ...Object.fromEntries(headers.map(({ path, source }) => [path, source.text])),
+  };
+  const byRealPath = new Map(headers.map(({ path, source }) => [realpathSync.native(path), new HeaderFacts(source, path)]));
+  const known = new Map<string, HeaderFacts | null>([[main, null]]);
+  /** Clang writes the path as it was included, such as `a/../b.hpp`. */
+  const header = (clangPath: string): HeaderFacts | null => {
+    let found = known.get(clangPath);
+    if (found === undefined) {
+      // The native version, because the other one goes up from a link's name instead of from where it leads.
+      found = byRealPath.get(realpathSync.native(clangPath)) ?? null;
+      known.set(clangPath, found);
+    }
+    return found;
+  };
+  return library.parse({ file: main, args, unsaved }, (unit) => ({
+    ...readUnit(unit, { library, args, main, unsaved, header, included: included.map(({ path }) => header(path) as HeaderFacts) }),
+    diagnostics: unique(unit.diagnostics().filter(isProblem).map((diagnostic) => convertDiagnostic(diagnostic, header, main))),
+  }));
+}
+
+type Problem = Diagnostic & Pick<RawDiagnostic, "severity">;
+
+const isProblem = (diagnostic: Diagnostic): diagnostic is Problem => !["ignored", "note"].includes(diagnostic.severity);
+
+function convertDiagnostic(
+  { severity, message, location }: Problem,
+  header: (path: string) => HeaderFacts | null,
+  main: string,
+): RawDiagnostic {
+  if (location.file === null || location.file === main) return problem(severity, message, null);
+  const facts = header(location.file);
+  if (!facts) return { severity, message, file: location.file, line: location.line, column: location.column };
+  const index = facts.source.index(location.offset);
+  const { file, line, column } = facts.source.range(index, index);
+  return { severity, message, file, line, column };
+}
+
+const problem = (severity: RawDiagnostic["severity"], message: string, file: string | null): RawDiagnostic => ({
+  severity, message, file, line: 0, column: 0,
+});
+
+const countErrors = ({ diagnostics }: Reading): number => diagnostics.filter(({ severity }) => severity !== "warning").length;
+
+const unique = <T>(items: readonly T[]): T[] => [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
+
+/** The lines between directives. Clang's range goes from one directive to the end of the next. */
+function skippedLines(source: Source, spans: readonly Span[]): RawFile["skipped"] {
+  return spans
+    .map(({ start, end }) => ({ startLine: source.line(start) + 1, endLine: source.line(end) - 1 }))
+    .filter(({ startLine, endLine }) => startLine <= endLine);
+}
+
+/** The path below the innermost include folder that the header is in; null when it is in none. */
+function includeName(path: string, args: readonly string[]): string | null {
+  const names = args.flatMap((arg, i) => {
+    const option = ["-I", "-isystem", "-iquote", "-idirafter"].find((name) => arg.startsWith(name));
+    if (!option) return [];
+    const name = relative(arg.slice(option.length) || (args[i + 1] as string), path);
+    return name.startsWith("..") ? [] : [name.replaceAll(sep, "/")];
+  });
+  return names.sort((a, b) => a.length - b.length)[0] ?? null;
+}

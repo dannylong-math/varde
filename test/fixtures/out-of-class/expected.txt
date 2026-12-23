@@ -1,0 +1,51 @@
+namespace f @2-17
+  = namespace @f
+concept f::C @3
+  = template <class $T> concept @C = true
+  t type T: class
+struct f::Box @4-10
+  = template <{C -> f::C} $T> requires(sizeof($T) > 0) struct @Box
+  t type T: {C -> f::C}
+  requires (sizeof($T) > 0)
+method f::Box::go @5 decl
+  = int @go($T $t) const
+  p t: $T
+  returns int
+  qualifiers const
+field f::Box::count @6 decl
+  = static int @count
+  type int
+  attributes static
+method f::Box::put @7 decl
+  = template <{C -> f::C} $U> void @put($U $u)
+  t type U: {C -> f::C}
+  p u: $U
+  returns void
+struct f::Box::In @8 decl
+  = struct @In
+conversion f::Box::operator T @9 decl
+  = @operator $T() const
+  returns $T
+  qualifiers const
+method f::Box::go @11
+  = template <{C -> f::C} $T> requires(sizeof($T) > 0) int {Box -> f::Box}<$T>::@go($T $t) const
+  p t: $T
+  returns int
+  qualifiers const
+field f::Box::count @12
+  = template <{C -> f::C} $T> requires(sizeof($T) > 0) int {Box -> f::Box}<$T>::@count = 0
+  type int
+method f::Box::put @13
+  = template <{C -> f::C} $T> requires(sizeof($T) > 0) template <{C -> f::C} $U> void {Box -> f::Box}<$T>::@put($U $u)
+  t type U: {C -> f::C}
+  p u: $U
+  returns void
+struct f::Box::In @15
+  = template <{C -> f::C} T> requires(sizeof(T) > 0) struct {Box -> f::Box}<$T>::@In
+field f::Box::In::x @15
+  = int @x
+  type int
+conversion f::Box::operator T @16
+  = template <{C -> f::C} $T> requires(sizeof($T) > 0) {Box -> f::Box}<$T>::@operator $T() const
+  returns $T
+  qualifiers const

@@ -1,0 +1,26 @@
+namespace f @2-20
+  = namespace @f
+concept f::Same @3
+  = template <class $T, class $U> concept @Same = __is_same($T, $U)
+  t type T: class
+  t type U: class
+struct f::Tag @4-6
+  = struct @Tag
+field f::Tag::id @5
+  = static constexpr int @id = 3
+  type int
+  attributes static | constexpr
+concept f::Model @7-17
+  = template <class $E> concept @Model = requires(const $E& $e, double* $out, {Tag -> f::Tag} $tag) { { $e.calc($out) } -> {Same -> f::Same}<void>; { $e.size() } noexcept; typename $E::value_type; requires {Same -> f::Same}<$E, {Tag -> f::Tag}> || requires { $e.other(); }; $e.go($tag, {Tag -> f::Tag}::{id -> f::Tag::id}); }
+  t type E: class
+  - @11 { $e.calc($out) } -> {Same -> f::Same}<void>
+  - @12 { $e.size() } noexcept
+  - @13 typename $E::value_type
+  - @14-15 requires {Same -> f::Same}<$E, {Tag -> f::Tag}> || requires { $e.other(); }
+  - @16 $e.go($tag, {Tag -> f::Tag}::{id -> f::Tag::id})
+concept f::Both @18-19
+  = template <class $T> concept @Both = {Model -> f::Model}<$T> && !{Same -> f::Same}<$T, int> && requires { sizeof($T); } && requires($T $a) { $a + 1; $a - 1; }
+  t type T: class
+  - @19 sizeof($T)
+  - @19 $a + 1
+  - @19 $a - 1

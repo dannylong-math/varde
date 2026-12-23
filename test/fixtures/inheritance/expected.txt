@@ -1,0 +1,46 @@
+namespace f @3-17
+  = namespace @f
+struct f::A @4
+  = struct @A
+struct f::B @5
+  = struct @B
+struct f::Box @6-8
+  = template <class $T> struct @Box
+  t type T: class
+struct f::Box::In @7
+  = struct @In
+struct f::Box<char> @9
+  = template <> struct @Box<char>
+  specializes f::Box
+type-alias f::Alias @10
+  = using @Alias = {Box -> f::Box}<int>
+  type {Box -> f::Box}<int>
+struct f::C @11
+  = struct @C : {A -> f::A}, private virtual {B -> f::B}
+  base public {A -> f::A} -> f::A
+  base private virtual {B -> f::B} -> f::B
+class f::D @12
+  = class @D : {A -> f::A}, protected virtual {f}::{B -> f::B}, public {Box -> f::Box}<int>
+  base private {A -> f::A} -> f::A
+  base protected virtual {f}::{B -> f::B} -> f::B
+  base public {Box -> f::Box}<int> -> f::Box
+struct f::E @13
+  = struct @E final : {Alias -> f::Alias}, {Box -> f::Box}<char>
+  attributes final
+  base public {Alias -> f::Alias} -> f::Box
+  base public {Box -> f::Box}<char> -> f::Box<char>
+struct f::Crtp @14
+  = template <class $Derived, class $T> struct @Crtp : {Box -> f::Box}<$Derived>, $T, {Box -> f::Box}<$T>::In
+  t type Derived: class
+  t type T: class
+  base public {Box -> f::Box}<$Derived> -> f::Box
+  base public $T -> null
+  base public {Box -> f::Box}<$T>::In -> null
+struct f::F @15
+  = struct @F : {Crtp -> f::Crtp}<@F, {A -> f::A}>, {std -> ext}::{true_type -> ext}
+  base public {Crtp -> f::Crtp}<{F -> f::F}, {A -> f::A}> -> f::Crtp
+  base public {std -> ext}::{true_type -> ext} -> ext
+struct f::Many @16
+  = template <class... $Bases> struct @Many : $Bases...
+  t type... Bases: class...
+  base public $Bases... -> null

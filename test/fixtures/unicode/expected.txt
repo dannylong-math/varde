@@ -1,0 +1,24 @@
+namespace f @3
+  = namespace @f
+struct f::Größe @3
+  = struct @Größe
+field f::Größe::Δx @3
+  = double @Δx
+  type double
+namespace f @4-7
+  = namespace @f
+function f::berechne @5 decl
+  = {Größe -> f::Größe} @berechne(const {Größe -> f::Größe}& $größe , const char* $text = "😀é", int $z = 1)
+  p größe: const {Größe -> f::Größe}&
+  p text: const char* = "😀é"
+  p z: int = 1
+  returns {Größe -> f::Größe}
+enum f::Farbe @6
+  = enum class @Farbe
+enumerator f::Farbe::grün @6
+  = @grün = 1
+enumerator f::Farbe::rot @6
+  = @rot = 2
+type-alias f::Ü @6
+  = using @Ü = {Größe -> f::Größe}
+  type {Größe -> f::Größe}
