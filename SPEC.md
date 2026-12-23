@@ -432,7 +432,7 @@ Comments may use `///`, `//!`, `/** */`, `/*! */` and trailing `///<`. Commands 
 
 - Example files mark regions with Doxygen's own `//! [tag]` comments, so the same region also works with `@snippet` in a header comment.
 - A name in backticks is a guess. It becomes a link only if it is a full name with `::`, also of a call such as `f::area(x)`, or the name of a documented macro. The warning is only for a name whose beginning is a visible namespace or class; hidden names, `std::`, members that an alias or a base class from another library may have, and anything that is no name are left alone.
-- `cpp:` links and embedded names are looked up as in a comment outside any namespace (7.1). `f(void)` is the overload without parameters, because `f()` means the function whatever its parameters are. A name with spaces needs `<…>` around it, and `\` before each `<` and `>` inside: `[x](<cpp:f(Box\<int\>, double)>)`. What Markdown does not take for a link is reported. On a page that a server makes, only full names are found, because hidden names are not known there.
+- `cpp:` links and embedded names are looked up as in a comment outside any namespace (7.1). `f(void)` is the overload without parameters, because `f()` means the function whatever its parameters are. A name with spaces needs `<…>` around it, and `\` before each `<` and `>` inside: `[x](<cpp:f(Box\<int\>, double)>)`. What Markdown does not take for a link is reported, unless a `\` before one of its brackets shows that it is meant as text. On a page that a server makes, only full names are found, because hidden names are not known there.
 - `<CppSymbol>` shows all overloads unless the name has parameter types or `overload={2}` chooses one, in the order of the API page. `show` takes `signature`, `summary`, `description`, `params`, `returns`, `conditions`, `throws` and `source`. Parts that the comment doesn't have are left out, with a warning only when nothing is left to show. An unknown part is an error.
 - `<CppSnippet>` shows only files of the project and of the folders in `examples`, and `@snippet` too. It follows no link out of these, and shows nothing whose name or folder starts with a dot, such as `.env`. It reads them during a build, so it can't be on a page that a server makes. It links its first line to the source. A mark that occurs more than twice is a warning: only the first two count.
 - Formulas in guides, `$x$` and `$$` around a block, use the same KaTeX and macros as the API pages. `$5 or $10` stays money: a formula doesn't end before a digit, nor after a space unless it starts with one, nor inside of code. What comes after a price is read as if the price were not there. A heading's address and its entry in the contents list have the TeX of its formulas.
@@ -566,10 +566,10 @@ Checked on every build, not only in tests:
 - The number of formulas rendered equals the number in the visible comments.
 - Every word that was read from a visible comment is in the finished documentation, and from there in the final HTML. That reading loses none is a randomised test (11.5). Units and formulas are compared separately, because their form changes.
 - Every internal link and anchor in the final HTML exists, both at `/` and under a subfolder.
-- So does every link that is written in a guide, except to addresses outside `base`, redirects and pages that a server makes. Links in the front matter of a Starlight page, such as buttons, count too. An address that only lacks `base` is reported, but not `/` itself. What a layout or a component adds is not checked.
+- So does every link that is written in a guide, except to addresses outside `base`, redirects and pages that a server makes. Links in the front matter of a Starlight page, such as buttons, count too. An address that only lacks `base` is reported, but not `/` itself. What a layout or a component adds is not checked, except links to API pages.
 - Each guide that mentions a symbol is listed on its page.
-- With Starlight's search, its index has all pages. A page with formulas loads the styles of KaTeX.
-- The pages report back what they find. If they are made in another process, that gets lost, so the build stops; Astro's `experimental.parallelPrerender` is refused at the start.
+- With Starlight's search, its index has all API pages. A page with formulas loads the styles of KaTeX, unless they are MathML.
+- The pages report back what they find. If they are made in another process, that gets lost, so the build stops; Astro's `experimental.parallelPrerender` is refused at the start. Cloudflare's adapter needs `prerenderEnvironment: "node"`.
 
 ### 11.5 Randomised tests
 
@@ -733,29 +733,38 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 2, 3, 5 | Errors stop a build locally too; the draft said that problems only warn there |
 | 4.5, 8 | Guides keep marks, and a middleware makes links of them, because Astro keeps the HTML of guides between builds |
 | 5 | The site has to add the collection `cpp` to `src/content.config.ts` itself |
-| 5 | New options: `examples`, `lint.undocumented`, `math.guides` and `repoRoot` |
+| 5 | New options: `ref`, `repoRoot`, `examples`, `lint.undocumented` and `math.guides`. Without Starlight, also `layout` and `guides` |
 | 5 | `cppLinks()` is added automatically. With other Markdown processors than Sätteri only `cpp:` links work, not names in backticks or formulas |
-| 5 | Generated headers and those of submodules get no link to the source |
-| 5 | Starlight's search gets the characters of operators, so that it can tell `operator+` from `operator-` |
+| 5 | Generated headers and those of submodules get no link to the source. When git fails, no header gets one |
+| 5 | For an installation as a link, varde changes two settings of Vite for the entire site: `@astrojs/starlight` is loaded only once, and the development server may also send files from the folders of varde, its fonts and KaTeX |
+| 5 | Starlight's search gets the characters of operators, so that it can tell `operator+` from `operator-`. This counts for the entire site, unless it sets `includeCharacters` itself |
 | 5 | Without Starlight, varde has no menu and no search |
 | 5, 10.1 | These warnings never fail, in CI either: `unhandled-declaration`, `low-contrast` and `missing-source` |
 | 5 | A namespace in `namespaces` that the headers don't have is an error |
 | 5 | Clang errors that are there when `astro dev` starts don't hold pages back; only new ones do |
+| 5 | A change of `varde.config.mjs` needs a restart of `astro dev` |
+| 6.4 | `chokidar` is one more dependency |
 | 7.1 | The rules of name lookup in comments: the innermost scope decides, a hidden name gives no link, and using directives are not followed |
 | 7.1 | Inline namespaces are left out of names and addresses. Both forms can be written |
 | 7.1, 8 | A documented macro in backticks becomes a link, although it has no `::` |
 | 7.2 | A member's own `@ingroup` wins from the group of a block around it |
 | 7.4 | Who gets the plain address when two names clash, and topics below `/api/topics/` |
-| 7.5 | One place for each variable, alias, enum and macro; the page "Global scope"; "Operators and friends"; include lines on function pages; what the first page and the sidebar list |
+| 7.5 | One place for each variable, alias, enum and macro; the page "Global scope"; "Operators and friends"; include lines on function pages |
+| 7.5 | **Not everything is always listed.** Above 300 entries, the sidebar leaves out functions, constants and macros, and then everything but topics and namespaces. Above 500, the first page lists only those two |
 | 7.6 | An opening comment is about the file also without `@file` |
 | 7.6 | All comments of a symbol that is declared more than once count; `@internal` can hide a symbol; `$…$` is not a formula in a comment |
 | 7.6 | Macros that say nothing to a reader are left out of signatures, and a default value that only another declaration has is shown |
+| 8 | Backlinks leave out drafts, and what is in code blocks. A guide in several languages is listed once |
+| 8 | What looks like a `cpp:` link, but is none in Markdown, is a warning. On a page that a server makes, only full names become links |
 | 8 | Unresolved names in backticks warn only if their beginning is a visible namespace or class |
 | 8 | `<CppSnippet>` shows only files of the project and of `examples`, and works only while a site is built. Examples are never read through links out of these folders, nor from hidden files |
 | 10.1 | New rules: `skipped-code`, `missing-snippet`, `malformed-command`, `unhandled-declaration`, `invariant`, `low-contrast` and `missing-source` |
 | 10.1 | `varde lint <file>` counts the errors in other files, and still succeeds |
 | 10.1 | Using declarations are not listed on pages, only reported |
-| 11.4 | The checks also compare complete signatures, and every word that was read from a comment |
+| 11.4 | **Weaker:** the build no longer proves that every word of every visible comment is in the HTML, only every word that varde has *read* from it. That reading loses none is tested with random comments, but not checked for your headers |
+| 11.4 | **Weaker:** signatures may differ from the source in what 7.6 leaves out or adds. In return, their ends are checked, and the complete signatures in the HTML |
+| 11.4 | New checks that can stop a build: links in guides, backlinks, the search index, and styles for formulas |
+| 11.4 | **All pages have to be made in Astro's own process.** Else the build stops: with `experimental.parallelPrerender`, and with Cloudflare's adapter unless it has `prerenderEnvironment: "node"` |
 | 11.4 | Links that a layout or component adds are not checked, except those to API pages |
 | 11.6 | The weekly run of introduced faults works only from `main`, so not before these branches are merged |
 | 11.7 | Screenshots are not compared with approved ones yet, because the design awaits your approval |

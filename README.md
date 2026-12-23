@@ -215,7 +215,7 @@ reported when Astro starts.
 | `lint.undocumented` | `false` | Report public symbols without a comment |
 | `theme.preset` | `"article"` | `"article"`, `"neutral"` or `"slate"` |
 | `theme.colors.light`, `theme.colors.dark` | from the preset | `accent`, `background` and `text`, as CSS colours |
-| `theme.fonts` | from the preset | `prose`, `headings`, `interface` and `code`: names of fonts |
+| `theme.fonts` | from the preset | `prose`, `headings`, `interface` and `code`: names of fonts. One that varde does not bring has to be installed from [Fontsource](https://fontsource.org) |
 | `theme.width` | from the preset | Reading width, such as `"46rem"` |
 | `strict` | `"ci"` | When warnings stop a build: only in CI, `"always"` or `"never"` |
 | `libclang` | `VARDE_LIBCLANG`, or the newest one found | The library file, or the folder of LLVM |
@@ -277,7 +277,8 @@ example of everything.
 - On a page that a server makes, only full names such as `tank::Tank` become links, and `<CppSnippet>` doesn't work.
 - varde adds its Markdown plugin itself. To choose its place among others, put `cppLinks()` from `varde/starlight` or
   `varde/astro` into `mdastPlugins` of `satteri()`. With another Markdown processor only `cpp:` links work.
-- Astro's `experimental.parallelPrerender` can't be used together with varde.
+- Pages have to be made in Astro's own process, where varde checks them. So Astro's `experimental.parallelPrerender` can't be used,
+  and with Cloudflare's adapter you need `cloudflare({ prerenderEnvironment: "node" })`.
 
 ## Live preview
 
