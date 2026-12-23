@@ -97,8 +97,8 @@ export function cppLinks(): GuidePlugin {
             }
             case "lost": {
               // One piece of text can have several.
-              const all = mentions.flatMap((one, j) => (one.kind === "lost" && one.node === node ? [known?.[j] ?? one] : []));
-              if (mentions.findIndex((one) => one.node === node) !== i) break;
+              const all = mentions.flatMap((one, j) => (one.kind === "lost" && one.node === node ? [known?.[j] ?? one] : [])).filter((one) => one.kind === "lost" && !one.isMeant);
+              if (all.length === 0 || mentions.findIndex((one) => one.node === node) !== i) break;
               const problem = writeProblems(...all.map((one): Problem => ({
                 rule: "unresolved-link", severity: "warning", message: "This link to a C++ name is shown as text, because Markdown does not take it for a link",
                 suggestion: "Write [text](<cpp:name(types)>), with \\< and \\> for each < and > in the name", ...at(one),

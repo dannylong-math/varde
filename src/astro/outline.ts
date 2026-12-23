@@ -50,6 +50,13 @@ export function subjectsOf(model: Model, { symbols }: PageSection): Symbol[] {
   return all.filter((symbol) => !all.some((other) => other.id === symbol.parent && membersOf(model, other).includes(symbol)));
 }
 
+/** What has no box of its own, by the `@name` block around it in the enum or class. That around the whole is no such block. */
+export function blocksOfMembers(model: Model, members: Symbol[], subjects: Symbol[]): { block: NamedSection | null; members: Symbol[] }[] {
+  const outer = new Set(subjects.map(({ section }) => section));
+  const idOf = ({ section }: Symbol) => (outer.has(section) ? null : section);
+  return [...new Set(members.map(idOf))].map((id) => ({ block: id === null ? null : (model.namedSections[id] ?? null), members: members.filter((member) => idOf(member) === id) }));
+}
+
 const PARTS = [
   { id: "member-types", title: "Types", has: (kind: SymbolKind) => TYPES.includes(kind) },
   { id: "data-members", title: "Data members", has: (kind: SymbolKind) => kind === "field" || kind === "variable" },
@@ -222,12 +229,6 @@ function classOf(model: Model, type: Token[]): string | null {
   return null;
 }
 
-/** The innermost class whose definition has this in it. */
-const classAround = (model: Model, { location: { file, start, end } }: Symbol): Symbol | undefined =>
-  placed(model)
-    .filter((one) => isClass(one) && one.location.file === file && one.location.start < start && end <= one.location.end)
-    .sort((a, b) => b.location.start - a.location.start)[0];
-
 /**
  * Functions that belong to a class, but are no members and so on pages of their own: its friends, and the operators
  * that take it. One for each name: the first overload with a comment.
@@ -237,9 +238,7 @@ export function operatorsAndFriends(model: Model, id: string): Symbol[] {
   for (const symbol of placed(model)) {
     if (symbol.kind !== "function") continue;
     const classes = new Set(symbol.params.map(({ type }) => classOf(model, type)).filter((one) => one !== null));
-    // The model doesn't say whose friend it is. When it is documented outside of a class, its parameters have to be clear.
-    const isFriend = symbol.isFriend && (classAround(model, symbol)?.id ?? (classes.size === 1 ? [...classes][0] : null)) === id;
-    if (!isFriend && !(isOperator(symbol) && classes.has(id))) continue;
+    if (!symbol.friendOf?.includes(id) && !(isOperator(symbol) && classes.has(id))) continue;
     const { page, section } = model.placements[symbol.id] as Placement;
     const key = `${page}#${section ?? ""}`;
     if (!found.get(key)?.docs) found.set(key, symbol.docs || !found.has(key) ? symbol : (found.get(key) as Symbol));
@@ -351,7 +350,8 @@ function subjectOf(model: Model, page: Page): Symbol | null {
 export function commonScope(model: Model, items: (Page | Symbol)[]): string {
   const scopes = items.flatMap((item) => {
     const symbol = "id" in item ? item : item.kind === "namespace" ? null : subjectOf(model, item);
-    if (symbol?.kind === "macro") return [];
+    // The qualified name of something without a name is that of the scope around it.
+    if (symbol?.kind === "macro" || symbol?.isAnonymous) return [];
     return symbol ? [symbol.qualifiedName.slice(0, symbol.qualifiedName.length - symbol.name.length)] : [];
   });
   const [first = "", ...others] = scopes;

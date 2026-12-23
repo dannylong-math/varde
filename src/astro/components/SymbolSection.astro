@@ -7,7 +7,7 @@
  * room, so a hidden copy of the name (`data-spacer`, shown by CSS) keeps the room for the bar.
  */
 import type { PageSection, Symbol } from "../../core/model.ts";
-import { commonInclude, membersOf, searchNames, splitName, subjectsOf } from "../outline.ts";
+import { blocksOfMembers, commonInclude, membersOf, searchNames, splitName, subjectsOf } from "../outline.ts";
 import type { Site } from "../site.ts";
 import Documentation from "./Documentation.astro";
 import MemberTable from "./MemberTable.astro";
@@ -33,7 +33,7 @@ const anchorOf = (id: string) => {
   return anchor === section.anchor ? undefined : (anchor ?? undefined);
 };
 const isMixed = new Set(symbols.map(({ access }) => access)).size > 1;
-const members = symbols.flatMap((symbol) => membersOf(site.model, symbol));
+const lists = blocksOfMembers(site.model, symbols.flatMap((symbol) => membersOf(site.model, symbol)), symbols);
 const include = hasInclude ? commonInclude(symbols) : null;
 /** Overloads can come from different headers. */
 const ownInclude = ({ include: own }: Symbol) => (hasInclude && include === null ? own : null);
@@ -70,6 +70,12 @@ const access = symbols[0]?.access ?? "public";
         ))}
       </div>
     )}
-    {members.length > 0 && <MemberTable site={site} symbols={members} label={`Members of ${section.title}`} level={level} access={access} />}
+    {lists.map(({ block, members }) => (
+      <Fragment>
+        {block && <p class="varde-block-title">{block.title}</p>}
+        {block?.docs && <Documentation site={site} docs={block.docs} level={level} />}
+        <MemberTable site={site} symbols={members} label={block?.title ?? `Members of ${section.title}`} level={level} access={access} />
+      </Fragment>
+    ))}
   </div>
 </section>

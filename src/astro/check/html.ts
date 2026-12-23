@@ -22,7 +22,7 @@ export interface Scan {
   content: string;
   /** What only some readers see, such as tooltips and names for screen readers, in varde's own part. */
   labels: string[];
-  /** Whether the page has a formula, here or in another part. */
+  /** Whether the page has a formula that needs the styles of KaTeX, here or in another part. MathML needs none. */
   hasFormula: boolean;
   /** TeX of the formulas in `content`, also of those that KaTeX can't read. */
   formulas: string[];
@@ -125,7 +125,7 @@ export function scanHtml(html: string): Scan {
     let areas = areasOf(tag, classes, depth.content > 0);
     // Shown as it is written, because KaTeX can't read it.
     if (classes.includes("varde-invalid") && (attribute(attributes, "title") ?? "").startsWith("KaTeX")) areas = ["math", "annotation"];
-    if (classes.includes("katex")) scan.hasFormula = true;
+    if (classes.includes("katex-html")) scan.hasFormula = true;
     if (areas.includes("math")) add(" ");
     for (const area of areas) depth[area]++;
     open.push({ tag, areas });

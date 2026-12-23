@@ -57,9 +57,8 @@ export class Names {
   link(name: string): NamedPlace {
     const resolution = this.#lookup.resolve(name, this.#anywhere);
     if (resolution.kind !== "found") return this.#miss(name, resolution);
-    const full = this.#fullName(resolution.target);
-    if (!this.#isStrict || writtenName(name) === unspaced(full)) return resolution;
-    return { kind: "missing", message: `${name} is not a full name, and a page that a server makes can only link to those`, suggestion: `Write ${full}` };
+    if (!this.#isStrict || this.#isFull(name, resolution.target)) return resolution;
+    return { kind: "missing", message: `${name} is not a full name, and a page that a server makes can only link to those`, suggestion: `Write ${this.#fullNames(resolution.target)[0]}` };
   }
 
   /**
@@ -75,7 +74,7 @@ export class Names {
       return macro?.kind === "found" && macro.target.main.kind === "macro" ? macro : null;
     }
     const exact = this.#lookup.resolve(code, this.#full);
-    if (exact.kind === "found") return this.#isStrict && writtenName(code) !== unspaced(this.#fullName(exact.target)) ? null : exact;
+    if (exact.kind === "found") return this.#isStrict && !this.#isFull(code, exact.target) ? null : exact;
     if (exact.kind === "ambiguous") return this.#unclear(code, exact);
     // In a call such as `f::area(x, y)`, the arguments are no types.
     const parts = query.parts.map(({ name, args }) => name + args);
@@ -108,10 +107,25 @@ export class Names {
     return { kind: "missing", message: `${name} has no overload ${overload}`, suggestion: ordered.length > 1 ? `Choose one from 1 to ${ordered.length}` : "Leave the number out" };
   }
 
-  /** With the arguments of the specialisation that it is in, which its qualified name doesn't have. */
-  #fullName({ main: { name, specializationArgs, parent } }: Entity): string {
-    const around = this.#entities.get(parent ?? "");
-    return `${around ? `${this.#fullName(around)}::` : ""}${name}${specializationArgs ?? ""}`;
+  /**
+   * The name that the site shows, and the one with all inline namespaces. Both have the arguments of the specialisation
+   * that it is in, which qualified names don't have.
+   */
+  #fullNames({ id }: Entity): [string, string] {
+    const nameOf = (symbol: Symbol, isShort: boolean): string => {
+      const { name, qualifiedName, specializationArgs, parent, inlineNamespace } = symbol;
+      const around = this.#model.symbols[parent ?? ""];
+      const inline = isShort || inlineNamespace === undefined ? undefined : this.#entities.get(inlineNamespace)?.main.qualifiedName;
+      const scope = inline ?? (around && nameOf(around, isShort));
+      return `${scope === undefined ? qualifiedName : `${scope}::${name}`}${specializationArgs ?? ""}`;
+    };
+    const target = this.#model.symbols[id] as Symbol;
+    return [nameOf(target, true), nameOf(target, false)];
+  }
+
+  #isFull(written: string, target: Entity): boolean {
+    const name = parseQuery(written)?.parts.map((part) => part.name + part.args).join("::");
+    return name !== undefined && this.#fullNames(target).some((one) => unspaced(one) === unspaced(name));
   }
 
   /** Whether the model has everything that can be named inside of this. */
@@ -147,7 +161,6 @@ export class Names {
   }
 }
 
-const writtenName = (name: string): string | undefined => parseQuery(name)?.parts.map((part) => part.name + part.args).join("::");
 const unspaced = (name: string): string => name.replace(/\s/g, "");
 
 const NOWHERE: SourceRange = { file: "", start: 0, end: 0, line: 0, column: 0, endLine: 0 };
@@ -211,6 +224,6 @@ const hiddenDecl = ({ id, qualifiedName, kind }: Pick<Suppressed, "id" | "qualif
 });
 
 const entityOf = (id: string, main: RawDecl, fullName: string): Entity => ({
-  id, main, included: main, decls: [{ ...main, qualifiedName: fullName }], parts: [], isDocumented: false, isInternal: false, location: main.range, groups: [], section: null,
+  id, main, included: main, decls: [{ ...main, qualifiedName: fullName }], parts: [], isDocumented: false, isInternal: false, location: main.range, groups: [], friendOf: [], section: null,
   children: [], scope: null, isLeftOut: false, rule: null, params: new Set(), tparams: new Set(), names: { params: new Map(), tparams: new Map() },
 });

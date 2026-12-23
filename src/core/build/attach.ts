@@ -50,6 +50,8 @@ export interface Membership {
   section: string | null;
   /** Whether it stands in the class or namespace that it belongs to, unlike `void A::f() {}`. */
   isHome: boolean;
+  /** Id of the class that a friend is declared in. */
+  friendOf: string | null;
 }
 
 export interface Attachments {
@@ -284,6 +286,7 @@ class FileAttacher {
     return {
       isHome,
       groups: inner ? (inner.group === null ? inner.groups : [{ id: inner.group, position, file: decl.range.file }]) : [],
+      friendOf: decl.isFriend ? (scope as RawDecl).id : null,
       section: ((isHome || decl.isFriend) && around.findLast(({ section }) => section !== null)?.section) || null,
     };
   }

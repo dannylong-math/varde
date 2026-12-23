@@ -35,13 +35,20 @@ export type Mention<N extends GuideNode = GuideNode> = { node: N; line: number; 
   /** `<CppSymbol>`. Null for what is only known when the page is rendered, or is missing. */
   | { kind: "symbol"; name: string | null; overload: number | null }
   | { kind: "snippet" }
-  /** `[text](cpp:f(int, double))`, which is no link in Markdown. */
-  | { kind: "lost" }
+  /** `[text](cpp:f(int, double))`, which is no link in Markdown. `isMeant` if a `\` says so. */
+  | { kind: "lost"; isMeant: boolean }
   | { kind: "math"; tex: string; display: boolean }
 );
 
 /** What is left of a link to a C++ name when it is text. */
 const LOST = /\]\(\s*<?\s*cpp(?::|$)/gi;
+
+/** Whether each of them in a piece of text has a `\` before one of its brackets, which only the source has. */
+function escapedIn(source: string, { position }: GuideNode): boolean[] {
+  const start = position?.start.offset ?? source.length;
+  return [...source.slice(start, position?.end.offset ?? source.length).matchAll(/\\?\]\\?\(\s*<?\s*cpp\\?(?::|$)/gi)]
+    .map(({ 0: text, index }) => text.includes("\\") || /\\\[[^[]*$/.test(source.slice(0, start + index)));
+}
 
 /** @param source The text that the tree was made from, for the offsets in it. Prices are formulas here: see `money.ts`. */
 export function mentionsIn<N extends GuideNode>(root: N, source: string): Mention<N>[] {
@@ -66,10 +73,11 @@ export function mentionsIn<N extends GuideNode>(root: N, source: string): Mentio
       }
       case "text": {
         const text = node.value as string;
+        const isMeant = escapedIn(source, node);
         // What comes after the colon can be another node: `:f` is a directive.
-        return [...text.matchAll(LOST)].map(({ index }): Mention<N> => {
+        return [...text.matchAll(LOST)].map(({ index }, i): Mention<N> => {
           const lines = text.slice(0, index).split("\n");
-          return { node, line: line + lines.length - 1, column: (lines.at(-1) as string).length + (lines.length === 1 ? column : 1), kind: "lost" };
+          return { node, line: line + lines.length - 1, column: (lines.at(-1) as string).length + (lines.length === 1 ? column : 1), kind: "lost", isMeant: isMeant[i] ?? false };
         });
       }
       case "inlineCode":

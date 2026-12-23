@@ -73,7 +73,7 @@ export interface Run {
   readGuide: (body: string, file: string, links: readonly string[]) => Promise<GuideMention[]>;
   /** An example file for `<CppSnippet>`, or why there is none. It is read again each time. */
   readExample: (file: string) => Promise<Example | OutsideExample | null>;
-  /** Whether the site has Pagefind, so that the check misses its index. */
+  /** Whether the site has Pagefind, so that the check misses its index. Set by Starlight's pages, which know it. */
   hasSearch?: boolean;
   /** Set by the pages. Without it, they were made in another process, and nothing that they report arrives. */
   hasRendered?: boolean;

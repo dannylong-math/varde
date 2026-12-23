@@ -15,9 +15,12 @@ it("finds all files, also those whose names begin with a point", () => {
     expect([...files].sort()).toEqual([".nojekyll", ".well-known/security.txt", "a/index.html"]);
     expect([...html]).toEqual([["a/index.html", "<p>a</p>"]]);
     expect(fragments).toBeNull();
-    // Wherever it is.
-    mkdirSync(join(root, "search"));
-    writeFileSync(join(root, "search/en_1.pf_fragment"), gzipSync('pagefind_dcd{"url":"/a/"}'));
+    // Of an old version of the site.
+    mkdirSync(join(root, "v1/pagefind"), { recursive: true });
+    writeFileSync(join(root, "v1/pagefind/en_1.pf_fragment"), gzipSync('pagefind_dcd{"url":"/old/"}'));
+    expect(readOutput(root).fragments).toBeNull();
+    mkdirSync(join(root, "pagefind/fragment"), { recursive: true });
+    writeFileSync(join(root, "pagefind/fragment/en_1.pf_fragment"), gzipSync('pagefind_dcd{"url":"/a/"}'));
     expect(readOutput(root).fragments).toEqual([{ url: "/a/" }]);
     writeFileSync(join(root, "a/x y.css"), ".katex {}");
     expect([...readOutput(root).styles]).toEqual([["a/x y.css", ".katex {}"]]);

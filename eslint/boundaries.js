@@ -26,8 +26,8 @@ const ALLOWED = {
   // `satteri` is for the types of its plugins. The code that runs it is in `core`.
   // `chokidar` follows files for the live preview. Astro uses it too.
   astro: { folders: ["core", "clang", "load"], packages: ["node", "astro", "satteri", "katex", "shiki", "chokidar", "virtual:varde", "astro:content"] },
-  // The only code that knows Starlight.
-  starlight: { folders: ["core", "astro"], packages: ["node", "astro", "@astrojs/starlight"] },
+  // The only code that knows Starlight. `virtual:starlight/user-config` has its settings after all plugins have run.
+  starlight: { folders: ["core", "astro"], packages: ["node", "astro", "@astrojs/starlight", "virtual:starlight"] },
   cli: { folders: ["core", "clang", "load"], packages: ["node"] },
   // `src/index.ts`, which every config file loads.
   index: { folders: ["core"], packages: [] },

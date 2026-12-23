@@ -88,20 +88,25 @@ interface GuideEntry {
 
 /** What Starlight makes links of. The front matter of other sites can have anything there. */
 interface FrontMatterLinks {
-  hero?: { actions?: { link?: unknown }[] };
-  prev?: { link?: unknown } | string | boolean;
-  next?: { link?: unknown } | string | boolean;
+  hero?: { actions?: ({ link?: unknown } | null)[] } | null;
+  prev?: { link?: unknown } | string | boolean | null;
+  next?: { link?: unknown } | string | boolean | null;
 }
 
 function frontMatterLinks({ hero, prev, next }: FrontMatterLinks): string[] {
   const actions = Array.isArray(hero?.actions) ? hero.actions : [];
-  return [...actions, prev, next].map((one) => (typeof one === "object" ? one.link : null)).filter((link) => typeof link === "string");
+  return [...actions, prev, next].map((one) => (typeof one === "object" ? one?.link : null)).filter((link) => typeof link === "string");
+}
+
+/** For each API page: that it is made in the process that checks the site. */
+export function reportRendered(): void {
+  const run = currentRun();
+  if (run) run.hasRendered = true;
 }
 
 /** The guides that mention each API page. A build does this once, and the development server for each page that it shows. */
 export async function loadBacklinks(site: Site): Promise<Map<string, Backlink[]>> {
   const run = currentRun();
-  if (run) run.hasRendered = true;
   if (!settings || !run) return new Map();
   if (run.command === "build" && linked?.site === site) return linked.lists;
   // The same as Starlight's own condition for making a page.

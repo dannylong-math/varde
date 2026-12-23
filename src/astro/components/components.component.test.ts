@@ -423,6 +423,20 @@ describe("what is where on a class page", () => {
     expect(visible(await render(ApiPage, { site: siteWith({ model: made }), page: home }))).toMatch(/Limits[^]*All in SI units\.[^]*The limit\./);
   });
 
+  it("shows the blocks inside an enum, but not again the one around it", async () => {
+    const block = namedBlock("b", "Warm ones", "Seen from afar.");
+    const around = namedBlock("o", "Paint", "All of it.");
+    const list = [
+      symbol({ id: "E", kind: "enum", name: "E", section: "o", signature: "enum {E|E}", at: [FILE, 1] }),
+      ...[["blue", "o"], ["red", "b"], ["pink", "b"]].map(([name = "", section = ""]) => symbol({ id: name, kind: "enumerator", name, parent: "E", section, signature: `{${name}|${name}}`, at: [FILE, 2] })),
+    ];
+    const home = makePage({ kind: "namespace", path: "n", title: "n", sections: [{ anchor: "E", title: "E", symbols: list.map(({ id }) => id) }] });
+    const made = makeModel({ symbols: list, pages: [home], namedSections: [around, block] });
+    const shown = visible(await render(ApiPage, { site: siteWith({ model: made }), page: home }));
+    expect(shown).toMatch(/Paint[^]*All of it\.[^]*blue[^]*Warm ones[^]*Seen from afar\.[^]*red[^]*pink/);
+    expect(shown.split("All of it.")).toHaveLength(2);
+  });
+
   it("finds every way to use a concept, and leaves out what has no page", () => {
     const uses = (id: string, signature: string) => symbol({ id, kind: "function", name: id, signature, at: [FILE, 1], bases: [{ access: "public", isVirtual: false, type: [], target: "C" }] });
     const list = [uses("a", "void a(const {C|C} auto& x)"), uses("b", "template<{C|C} T> void b()"), uses("c", "void c()"), uses("hidden", "template<{C|C} T> void hidden()")];
@@ -433,8 +447,7 @@ describe("what is where on a class page", () => {
 });
 
 describe("operators and friends", () => {
-  const at = (line: number, start = 0, end = 0) => ({ ...place("a.hpp", line), start, end });
-  const wall = { ...symbol({ id: "lib::Wall", kind: "class", name: "Wall", parent: "lib", signature: "class {Wall|lib::Wall}", at: ["a.hpp", 1] }), location: at(1, 100, 200) };
+  const wall = symbol({ id: "lib::Wall", kind: "class", name: "Wall", parent: "lib", signature: "class {Wall|lib::Wall}", at: ["a.hpp", 1] });
   const layer = symbol({ id: "lib::Layer", kind: "class", name: "Layer", parent: "lib", signature: "class {Layer|lib::Layer}", at: ["a.hpp", 1] });
   const lib = symbol({ id: "lib", kind: "namespace", name: "lib", signature: "namespace {lib|lib}", at: ["a.hpp", 1] });
   const fn = (id: string, types: string[], extra: Partial<Symbol> = {}, brief?: string): Symbol => ({
@@ -459,10 +472,8 @@ describe("operators and friends", () => {
   };
 
   it("are listed on the page of the class", async () => {
-    expect(await listed([fn("lib::operator+", [W, W], {}, "Joins two walls."), fn("lib::swap", [W, W], { isFriend: true, location: at(2, 120, 150) }), fn("lib::area", [W])]))
+    expect(await listed([fn("lib::operator+", [W, W], {}, "Joins two walls."), fn("lib::swap", [W, W], { friendOf: ["lib::Wall"] }), fn("lib::area", [W])]))
       .toEqual(["operator+ Joins two walls. > /api/lib/operator%2B/#x", "swap > /api/lib/swap/#x"]);
-    // Defined after the class, so that only the parameters tell of which one it is a friend.
-    expect(await listed([fn("lib::cut", [W, "int"], { isFriend: true, location: at(9, 300, 320) })])).toEqual(["cut > /api/lib/cut/#x"]);
   });
 
   it("have one row for all overloads, with a summary if there is one", async () => {
@@ -471,9 +482,8 @@ describe("operators and friends", () => {
 
   it("are not those of other classes", async () => {
     // A friend of Wall that takes a layer is none of Layer.
-    expect(await listed([fn("lib::cut", [L, "int"], { isFriend: true, location: at(2, 120, 150) })])).toEqual(["cut > /api/lib/cut/#x"]);
-    expect(await listed([fn("lib::cut", [L, "int"], { isFriend: true, location: at(2, 120, 150) })], "lib/Layer")).toEqual([]);
-    expect(await listed([fn("lib::mix", [L, W], { isFriend: true, location: at(9, 300, 320) })], "lib/Layer")).toEqual([]);
+    expect(await listed([fn("lib::cut", [L, "int"], { friendOf: ["lib::Wall"] })])).toEqual(["cut > /api/lib/cut/#x"]);
+    expect(await listed([fn("lib::cut", [L, "int"], { friendOf: ["lib::Wall"] })], "lib/Layer")).toEqual([]);
     expect(await listed([fn("lib::operator<<", ["std::vector<{Wall|lib::Wall}>&"]), fn("lib::operators", [W])])).toEqual([]);
     expect(await listed([fn("lib::operator<<", ["std::ostream&", L])], "lib/Layer")).toEqual(["operator<< > /api/lib/operator%3C%3C/#x"]);
   });

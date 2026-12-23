@@ -117,7 +117,7 @@ it("reports links in the front matter that lead nowhere, and lists the guide on 
 
 it("says that formulas have no styles, and that the pages must be made in this process", () => {
   const { build, write } = start(starlight("", ", math: { guides: false }"), {
-    "src/content/docs/index.mdx": guide("Start", '<span class="katex">x</span>'), "src/content/docs/a.md": guide("A", "$x$"),
+    "src/content/docs/index.mdx": guide("Start", '<span class="katex"><span class="katex-html">x</span></span>'), "src/content/docs/a.md": guide("A", "$x$"),
     "include/a.hpp": HEADER.replace("A tree.", "A tree of \\f$x\\f$."),
   });
   const { output, read } = build();
@@ -128,6 +128,24 @@ it("says that formulas have no styles, and that the pages must be made in this p
   const parallel = build();
   expect(parallel.status).not.toBe(0);
   expect(parallel.output).toContain("varde does not work with `experimental.parallelPrerender`");
+});
+
+it("needs no search index when a plugin after varde has switched the search off", () => {
+  const config = starlight().replace("] })] }", ', { name: "other", hooks: { "config:setup": ({ updateConfig }) => updateConfig({ pagefind: false }) } }] })] }');
+  const { build } = start(config, { "src/content/docs/index.md": guide("Start", "x") });
+  const { status, output, read } = build({ CI: "true" });
+  expect(status, output).toBe(0);
+  expect(read("pagefind/pagefind.js")).toBeNull();
+});
+
+it("makes a site when the headers have nothing to show yet", () => {
+  const { build } = start('{ integrations: [starlight({ title: "Lib", plugins: [cppDocs({ headers: ["include/*.hpp"], namespaces: ["::"], include: { undocumented: false } })] })] }', {
+    "include/a.hpp": "void f();\n", "src/content/docs/index.md": guide("Start", "Write \\[a tree\\](cpp:lib::Tree) to link."),
+  });
+  const { status, output, read } = build({ CI: "true" });
+  expect(status, output).toBe(0);
+  expect(read("api/index.html")).toContain("The headers contain nothing to show.");
+  expect(read("index.html")).toContain("Write [a tree](cpp:lib::Tree) to link.");
 });
 
 it("resolves relative links as browsers do when addresses have no slash at the end", () => {
@@ -210,7 +228,7 @@ export const getStaticPaths = async () => (await getCollection("guides")).map((e
 const { Content } = await render(Astro.props.entry);
 ---
 <html lang="en"><head><title>x</title></head><body><Content /></body></html>`,
-    "guides/one.md": guide("One", "`lib::Tree`, $x$ and [cut](cpp:lib::cut)"),
+    "guides/one.md": guide("One", "`lib::Tree`, $x$ and [cut](cpp:lib::cut)", "prev:\nnext:\nhero:\n  actions:\n    -\n"),
   });
   const { status, output, read } = build({ CI: "true" });
   expect(status, output).toBe(0);

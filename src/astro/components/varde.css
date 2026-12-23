@@ -468,6 +468,11 @@
     font-weight: 400;
   }
 
+  .varde-block-title {
+    font-family: var(--varde-font-interface);
+    font-weight: 600;
+  }
+
   .varde-members {
     --varde-unit-column: 4rem;
   }

@@ -379,3 +379,17 @@ it("names the header with the declaration, not the one with the inline definitio
   expect(["f::go", "f::A", "f::only"].map((name) => named(model, name).include)).toEqual(["api.hpp", "a_impl.hpp", "a_impl.hpp"]);
   expect(named(model, "f::go").location.file).toBe("a_impl.hpp");
 });
+
+it("knows the classes that a function is a friend of, wherever it is declared too", () => {
+  const model = modelOf(`namespace f {
+class Wall { friend void swap(Wall&, Wall&); friend void inner(Wall) {} friend class Later; int x; };
+class Roof { friend void swap(Wall&, Wall&); int x; };
+namespace detail { class Hidden { friend void swap(Wall&, Wall&); }; }
+/// Swaps two walls.
+void swap(Wall& a, Wall& b);
+void alone(Wall);
+class Later {};
+}`);
+  const friends = (name: string) => named(model, name).friendOf?.map((id) => model.symbols[id]?.qualifiedName);
+  expect(["f::swap", "f::inner", "f::alone", "f::Later"].map(friends)).toEqual([["f::Wall", "f::Roof"], ["f::Wall"], undefined, undefined]);
+});

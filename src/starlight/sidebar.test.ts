@@ -56,6 +56,17 @@ describe("the sidebar", () => {
     expect(fullIndex(circle)[0]?.items.map((item) => "title" in item && item.title)).toEqual(["A"]);
   });
 
+  it("leaves the namespace out of names also beside an enum without a name", () => {
+    const inside = (id: string, kind: "enum" | "variable", parent: string, name: string) => symbol({ id, kind, name, parent, qualifiedName: name === "" ? parent : `${parent}::${name}`, isAnonymous: name === "", signature: `const {x|${id}}`, at });
+    const of = (symbols: ReturnType<typeof inside>[]) => makeModel({ symbols: [lib, ...symbols], pages: [
+      page({ kind: "namespace", path: "lib", title: "lib", symbol: "lib" }),
+      page({ kind: "topic", path: "topics/A", title: "A", group: "A", sections: symbols.map(({ id }) => ({ anchor: id, title: id, symbols: [id] })) }),
+    ] });
+    expect(show(apiSidebar(of([inside("e", "enum", "lib", ""), inside("v", "variable", "lib", "limit")])))).toContain("    limit > topics/A#v");
+    // It once looked forever for what these have in common.
+    expect(show(apiSidebar(of([inside("e", "enum", "a", ""), inside("v", "variable", "b", "limit")])))).toContain("    limit > topics/A#v");
+  });
+
   it("has enums, constants and others without a page of their own, which lead to their place", () => {
     const one = (id: string, kind: "enum" | "variable" | "type-alias" | "macro", parent: string | null = "lib") => symbol({ id, kind, name: id.split("::").at(-1) ?? "", parent, signature: `const {x|${id}}`, at });
     const small = [one("lib::Kind", "enum"), one("lib::Row", "type-alias"), one("lib::pi", "variable"), one("MAX", "macro", null)];

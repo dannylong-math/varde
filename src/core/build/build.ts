@@ -21,7 +21,7 @@ import { parseComment } from "../comments/parse.ts";
 import { type AnnotatedFile, type Attachments, attachComments, type GroupDraft, type Membership, type Part, redirectTypedefs, type SectionDraft } from "./attach.ts";
 import { checkMath, checkParams, checkReading, checkUndocumented, sortProblems } from "./checks.ts";
 import { Documents, type Label } from "./documents.ts";
-import { type Entity, listSuppressed, mergeDeclarations, suppress } from "./entities.ts";
+import { type Entity, isCallable, listSuppressed, mergeDeclarations, suppress } from "./entities.ts";
 import { findFamilies } from "./families.ts";
 import { isInline, leaveOutInline, type NamespaceNames, namespaceNames, namespacesCalled, shownScope } from "./inline.ts";
 import { checkInvariants, type Evidence } from "./invariants.ts";
@@ -151,9 +151,10 @@ interface SymbolParts extends Pick<Symbol, "docs" | "requirements" | "groups" | 
   entities: ReadonlyMap<string, Entity>;
 }
 
-function toSymbol({ id, main, location, scope }: Entity, { docs, requirements, groups, include, section, clean, plan, entities }: SymbolParts): Symbol {
+function toSymbol({ id, main, location, scope, friendOf }: Entity, { docs, requirements, groups, include, section, clean, plan, entities }: SymbolParts): Symbol {
   const maybe = (tokens: Token[] | null): Token[] | null => tokens && clean(tokens);
   const visibleOrNull = (target: string | null): string | null => (target !== null && plan.placements.has(target) ? target : null);
+  const friends = isCallable(main.kind) ? friendOf.filter((one) => plan.placements.has(one)) : [];
   const { kind, name, specializationArgs, qualifiedName, access, attributes, qualifiers, isFriend, isAnonymous, value } = main;
   return {
     id, library: "main", kind, name, specializationArgs, qualifiedName, ...scopeIds(main, scope, entities), access,
@@ -167,7 +168,7 @@ function toSymbol({ id, main, location, scope }: Entity, { docs, requirements, g
     bases: main.bases.map((base) => ({ ...base, type: clean(base.type), target: visibleOrNull(base.target) })),
     requirements,
     specializationOf: visibleOrNull(main.specializationOf),
-    docs, location, include, groups, section, isFriend, isAnonymous, ...(value === undefined ? {} : { value }),
+    docs, location, include, groups, section, isFriend, ...(friends.length > 0 ? { friendOf: friends } : {}), isAnonymous, ...(value === undefined ? {} : { value }),
   };
 }
 

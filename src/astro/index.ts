@@ -34,15 +34,13 @@ export interface SiteSettings {
   layout?: string;
   /** Where the hand-written pages are, so that API pages can list those that mention them. Starlight's are known. */
   guides?: GuideSettings;
-  /** Whether the site has Pagefind. Starlight's is known. */
-  search?: boolean;
 }
 
 /**
  * The Astro integration, for sites without Starlight. It adds the API pages below `route`, and checks them after a
  * build. The site has to define the content collection itself: see `cppLoader`.
  */
-export function varde(input: VardeOptions, { layout, guides, search }: SiteSettings = {}): AstroIntegration {
+export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}): AstroIntegration {
   const options = parseOptions(input);
   const problems = new Problems();
   let run: Run;
@@ -69,7 +67,6 @@ export function varde(input: VardeOptions, { layout, guides, search }: SiteSetti
           flexible: [],
           guides: [],
           guideSettings: guides ?? null,
-          hasSearch: search ?? false,
           readGuide: async (body, path, links) => (await import("./guides/files.ts")).readGuide(body, resolve(run.root, path), options.math.guides, links),
           readExample: async (path) => {
             run.live?.watchExamples(examplePaths(options, run.root, path));
@@ -143,7 +140,7 @@ const check: AstroIntegration = {
     "astro:build:done": async ({ dir, logger }) => {
       const run = currentRun();
       if (!run?.loaded) throw new Error('The C++ pages have no content. Add `cpp: defineCollection({ loader: cppLoader() })` to src/content.config.ts, with cppLoader from "varde/loader"');
-      if (!run.hasRendered) throw new Error("The API pages were made in another process, as some adapters and prerenderers do. varde can't check them then, because the problems that they report, and the guides that mention them, are missing");
+      if (!run.hasRendered) throw new Error("The API pages were made in another process, as some adapters and prerenderers do. varde can't check them then, because the problems that they report, and the guides that mention them, are missing. With Cloudflare's adapter, write `cloudflare({ prerenderEnvironment: \"node\" })`");
       // Loaded only now: a development server has no use for it.
       const { checkBuild, finishBuild } = await import("./report.ts");
       const started = performance.now();

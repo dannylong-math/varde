@@ -129,7 +129,7 @@ it("finds a block of members that no page describes", async () => {
 });
 
 it("warns once about formulas without styles", () => {
-  const formula = '<span class="katex">x</span>';
+  const formula = '<span class="katex"><span class="katex-html">x</span></span>';
   const run = (head: string, more: object = {}) => checkOutput({
     model: demoModel, base: "/docs", urls: createUrls("/docs", "/api"), html: [["a/index.html", head + formula], ["b/index.html", head + formula], ["c/index.html", "<p>x"]], files: [], fragments: null,
     styles: new Map([["_astro/a b.css", "p{} .katex .katex-mathml{clip:x}"], ["_astro/other.css", ".katex{color:red}"]]), ...more,
@@ -141,6 +141,11 @@ it("warns once about formulas without styles", () => {
   expect(run("<style>.katex .katex-mathml{}</style>")).toEqual([]);
   // Nobody knows what is in there.
   expect(run(link("https://cdn.example/katex.css"))).toEqual([]);
+  expect(run(link("https://"))).toEqual([]);
+  expect(run('<link rel="preload" as="style" href="https://cdn.example/katex.css">')).toEqual([]);
+  expect(run('<link rel="preload" as="font" href="https://cdn.example/katex.woff2">')).toHaveLength(1);
+  // Browsers show MathML without any styles.
+  expect(run("", { html: [["a/index.html", '<span class="katex"><math><mi>x</mi></math></span>']] })).toEqual([]);
 });
 
 it("finds a page that is missing, and one that nothing links to", () => {

@@ -160,6 +160,16 @@ namespace g { struct Root { int z; }; struct Sub : f::Tree {}; }
     expect(strict.guess("f::nope")).toBeNull();
     expect(strict.guess("f::Box<int>")).toBeNull();
   });
+
+  it("full names can have spaces, and be with or without inline namespaces", () => {
+    const code = "namespace f { inline namespace v1 { struct Tree { operator bool() const; struct Leaf {}; }; template <class T> struct Box {}; template <> struct Box<const char*> { int size; }; } }";
+    const strict = new Names({ ...modelOf(code), suppressed: [] }, ["f"], true);
+    const names = ["f::Tree", "f::v1::Tree", "f::Tree::Leaf", "f::v1::Tree::Leaf", "f::Tree::operator bool", "f::Box<const char*>", "f::Box<const char *>::size"];
+    expect(names.filter((name) => strict.link(name).kind !== "found")).toEqual([]);
+    expect(names.filter((name) => strict.guess(name)?.kind !== "found")).toEqual([]);
+    expect(strict.link("Tree")).toMatchObject({ kind: "missing", suggestion: "Write f::Tree" });
+    expect(strict.link("v1::Tree").kind).toBe("missing");
+  });
 });
 
 it("finds everything in Fugacity by its full name", () => {

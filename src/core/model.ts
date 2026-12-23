@@ -137,6 +137,8 @@ export interface Symbol {
   /** Id of the `@name` section that contains it. Null for a block in a hidden class. */
   section: string | null;
   isFriend: boolean;
+  /** Ids of the visible classes that have a function as their friend, in any of its declarations. Absent for none. */
+  friendOf?: string[];
   isAnonymous: boolean;
 }
 

@@ -30,6 +30,8 @@ export interface Entity {
   /** The declaration whose header people should include. */
   included: RawDecl;
   groups: Membership["groups"];
+  /** Ids of the classes that have it as a friend. */
+  friendOf: string[];
   section: string | null;
   children: Entity[];
   /** The scope before its name: `parent`, or one further out when that is an inline namespace. See `inline.ts`. */
@@ -116,6 +118,7 @@ function merge(id: string, written: readonly RawDecl[], byId: ReadonlyMap<string
     // A definition with `inline` may be in a header of its own, which the one with the declaration includes.
     included: (isTag(first.kind) ? definition : decls.find((decl) => rank(decl) === rank(first) && !decl.isDefinition)) ?? first,
     groups: ownGroups.length > 0 ? ownGroups : decls.flatMap((decl) => membershipOf(decl).groups),
+    friendOf: [...new Set(decls.flatMap((decl) => membershipOf(decl).friendOf ?? []))],
     section: decls.map((decl) => membershipOf(decl).section).find((section) => section !== null) ?? null,
     children: [],
     scope: null,

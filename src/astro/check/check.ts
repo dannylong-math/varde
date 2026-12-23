@@ -139,9 +139,13 @@ function hasFormulaStyles(html: string, address: string, sheets: ReadonlyMap<str
   const isTheirs = (css: string): boolean => css.includes(".katex-mathml");
   if ([...html.matchAll(/<style\b[^>]*>([^]*?)<\/style/gi)].some(([, css = ""]) => isTheirs(css))) return true;
   const links = [...html.matchAll(/<link\b((?:[^"'>]|"[^"]*"|'[^']*')*)>/gi)].map(([, attributes = ""]) => attributesOf(attributes));
-  return links.filter((link) => link.get("rel")?.split(/\s+/).includes("stylesheet")).some((link) => {
-    const url = new URL(link.get("href") ?? "", ORIGIN + address);
-    const css = url.origin === ORIGIN ? sheets.get(normal(url.pathname)) : undefined;
+  // A style sheet can also start as a `preload`, which a script changes when it has arrived.
+  const isStyle = (link: ReadonlyMap<string, string>): boolean =>
+    (link.get("rel") ?? "").toLowerCase().split(/\s+/).some((rel) => rel === "stylesheet" || (rel === "preload" && link.get("as") === "style"));
+  return links.filter(isStyle).some((link) => {
+    const href = link.get("href") ?? "";
+    const url = URL.canParse(href, ORIGIN + address) ? new URL(href, ORIGIN + address) : null;
+    const css = url?.origin === ORIGIN ? sheets.get(normal(url.pathname)) : undefined;
     return css === undefined || isTheirs(css);
   });
 }

@@ -2,7 +2,7 @@
  * All links of the API pages. Nothing else may put a path together: a site that is served from a subfolder, as on
  * GitHub Pages, needs `base` in front of every one (SPEC.md section 4.5).
  */
-import { isAllowedAddress } from "../core/addresses.ts";
+import { isAllowedAddress, schemeOf } from "../core/addresses.ts";
 
 export interface Urls {
   /** Address of an API page, with an anchor if given. `path` is `Page.path`. */
@@ -33,10 +33,10 @@ export function createUrls(base: string, route: string, ending: Ending = "/"): U
     },
     written(url, page = null) {
       if (!isAllowedAddress(url)) return null;
-      // It has a scheme.
-      if (URL.canParse(url)) return url;
+      // Also when it is no valid address, such as `http://localhost:PORT/`.
+      if (schemeOf(url) !== undefined) return url;
       if (url.startsWith("/")) return url.startsWith("//") ? url : start + url;
-      if (page === null) return url;
+      if (page === null || !URL.canParse(url, "http://site.invalid")) return url;
       const { pathname, search, hash } = new URL(url, new URL(page, "http://site.invalid"));
       return pathname + search + hash;
     },

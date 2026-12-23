@@ -11,8 +11,8 @@ export function readOutput(folder: string): Required<Pick<Output, "html" | "file
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name).slice(join(folder, "x").length - 1).replaceAll(sep, "/"));
   const html = files.filter((path) => path.endsWith(".html"));
-  // Wherever they are, as the name of their folder is Pagefind's business.
-  const fragments = files.filter((path) => path.endsWith(".pf_fragment")).map((path) => readFragment(join(folder, path)));
+  // Only the index of this site: others can be further down, such as in the pages of an old version.
+  const fragments = files.filter((path) => path.startsWith("pagefind/") && path.endsWith(".pf_fragment")).map((path) => readFragment(join(folder, path)));
   const read = (path: string): [string, string] => [path, readFileSync(join(folder, path), "utf8")];
   return {
     files,
