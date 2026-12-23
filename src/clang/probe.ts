@@ -13,6 +13,8 @@ import type { Fragment, Range, Shape } from "./syntax.ts";
 const PROBE = "varde_probe_";
 /** Not allowed on a local variable. */
 const NOT_LOCAL = new Set(["inline", "extern", "thread_local", "constinit"]);
+/** Without `auto` for the type that a function returns. */
+const OLD_STANDARD = /^-std=(c|gnu)\+\+(98|03|0x|11)$/;
 const CONTAINERS = new Set([
   "Namespace", "LinkageSpec", "ClassDecl", "StructDecl", "UnionDecl", "ClassTemplate", "ClassTemplatePartialSpecialization",
 ]);
@@ -27,7 +29,13 @@ interface Insertion {
 
 export class Probes {
   readonly #insertions = new Map<HeaderFacts, Insertion[]>();
+  /** Whether Clang can leave out all other functions' bodies, which is faster. It reads those that return `auto`. */
+  readonly #canSkip: boolean;
   #count = 0;
+
+  constructor(args: readonly string[]) {
+    this.#canSkip = !args.some((arg) => OLD_STANDARD.test(arg));
+  }
 
   /** Adds functions for the fragments of a declaration with names in them that are still unknown. */
   add(facts: HeaderFacts, shape: Shape, fragments: readonly Fragment[], isTag: boolean): void {
@@ -60,7 +68,7 @@ export class Probes {
     };
     // Tokens such as `>` `>` may end up apart, which means the same.
     if (shape.templateParams.length > 0) copy(list([shape.range[0], shape.bodyStart]));
-    insertion.text += `void ${PROBE}${this.#count++}`;
+    insertion.text += `${this.#canSkip ? "auto" : "void"} ${PROBE}${this.#count++}`;
     if (kind === "parameter") {
       insertion.text += "(";
       copy(list(range));
@@ -89,7 +97,7 @@ export class Probes {
     if (this.#insertions.size === 0) return false;
     const changed = new Map([...this.#insertions].map(([facts, insertions]) => [facts, applyInsertions(facts, insertions)]));
     const texts = Object.fromEntries([...changed].map(([facts, { source }]) => [facts.clangPath, source.text]));
-    library.parse({ file: main, args, unsaved: { ...unsaved, ...texts }, preprocessing: false }, (unit) => {
+    library.parse({ file: main, args, unsaved: { ...unsaved, ...texts }, preprocessing: false, skipFunctionBodies: this.#canSkip }, (unit) => {
       const locateOriginal = (location: Location): ReturnType<Locate> => {
         const found = locate(location);
         const copy = found && changed.get(found.facts);

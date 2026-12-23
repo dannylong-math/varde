@@ -50,6 +50,41 @@ export const FAULTS = [
     from: "diagnostics: [...problems, ...diagnostics],",
     to: "diagnostics: problems,",
   },
+  {
+    name: "read each header by itself because of a macro that declares two things",
+    noticedBy: "does not take two declarations from one macro for a header that was read twice",
+    file: "src/clang/unit.ts",
+    from: "(!facts.macros.has(index) || this.#usedAgain.has(place)) && kind",
+    to: "kind",
+  },
+  {
+    name: "miss that a header was read twice when a macro declares all of it",
+    noticedBy: "notices that a header was read twice when everything in it comes out of a macro",
+    file: "src/clang/unit.ts",
+    from: "(!facts.macros.has(index) || this.#usedAgain.has(place)) && kind",
+    to: "!facts.macros.has(index) && kind",
+  },
+  {
+    name: "lose what a header declares only by itself",
+    noticedBy: "does not leave a header to the one that includes it when it",
+    file: "src/clang/read.ts",
+    from: " && saysTheSame(once, together)",
+    to: "",
+  },
+  {
+    name: "lose links in the conditions of old C++",
+    noticedBy: "finds what the names in the condition of noexcept refer to in",
+    file: "src/clang/probe.ts",
+    from: "!args.some((arg) => OLD_STANDARD.test(arg))",
+    to: "true",
+  },
+  {
+    name: "lose the second variable template of a macro",
+    noticedBy: "finds the variable templates that a macro declares",
+    file: "src/clang/unit.ts",
+    from: " && !(facts.macros.has(index) && this.#isVariableTemplate(cursor))",
+    to: "",
+  },
   // ------------------------------------------------------------ comments
   {
     name: "drop a formula",

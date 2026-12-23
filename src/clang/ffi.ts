@@ -39,11 +39,14 @@ export interface Type {
 export interface Location {
   /** The path as Clang saw it; null for built-in and command-line definitions. */
   file: string | null;
+  /** UTF-8 byte offset in the file. */
+  offset: number;
+}
+
+export interface LineLocation extends Location {
   /** Counted from 1; the column counts bytes. */
   line: number;
   column: number;
-  /** UTF-8 byte offset in the file. */
-  offset: number;
 }
 
 export interface Extent {
@@ -76,7 +79,7 @@ export interface ClangToken {
 export interface Diagnostic {
   severity: "ignored" | "note" | "warning" | "error" | "fatal";
   message: string;
-  location: Location;
+  location: LineLocation;
   /** The flag that controls it, such as `-Wunused`; empty for errors. */
   option: string;
   notes: Diagnostic[];
@@ -122,9 +125,16 @@ const CXCursorVisitor = koffi.pointer(
   koffi.proto(`CXCursorVisitor_${randomUUID()}`, "int", [CXCursor, CXCursor, "void *"]),
 );
 
+/**
+ * Where Clang writes a file, an offset, a line and a column. A big library asks for hundreds of thousands of locations, and memory that
+ * koffi would allocate and convert for each takes several times as long as the question.
+ */
+const answer = { file: new BigUint64Array(1), line: new Uint32Array(1), column: new Uint32Array(1), offset: new Uint32Array(1) };
+
 // Declared `unknown` because koffi doesn't export the type, which `tsc` would have to name in `ffi.d.ts`.
 const outPointer: unknown = koffi.out(koffi.pointer("void *"));
 const outUnsigned: unknown = koffi.out(koffi.pointer("unsigned int"));
+const outSize: unknown = koffi.out(koffi.pointer("size_t"));
 
 type CType = Parameters<typeof koffi.sizeof>[0];
 
@@ -154,14 +164,16 @@ const FUNCTIONS = {
   clang_getDiagnosticLocation: [CXSourceLocation, ["void *"]],
   clang_getDiagnosticOption: [CXString, ["void *", "void *"]],
 
+  clang_getFileContents: ["void *", ["void *", "void *", outSize]],
   clang_getFile: ["void *", ["void *", "str"]],
   clang_getFileName: [CXString, ["void *"]],
   clang_getLocationForOffset: [CXSourceLocation, ["void *", "void *", "unsigned int"]],
   clang_getRange: [CXSourceRange, [CXSourceLocation, CXSourceLocation]],
   clang_getRangeStart: [CXSourceLocation, [CXSourceRange]],
   clang_getRangeEnd: [CXSourceLocation, [CXSourceRange]],
-  clang_getExpansionLocation: ["void", [CXSourceLocation, outPointer, outUnsigned, outUnsigned, outUnsigned]],
-  clang_getFileLocation: ["void", [CXSourceLocation, outPointer, outUnsigned, outUnsigned, outUnsigned]],
+  // The last four are where to write the file, line, column and offset. Null for what isn't needed.
+  clang_getExpansionLocation: ["void", [CXSourceLocation, "void *", "void *", "void *", "void *"]],
+  clang_getFileLocation: ["void", [CXSourceLocation, "void *", "void *", "void *", "void *"]],
   clang_Location_isInSystemHeader: ["int", [CXSourceLocation]],
   clang_getSkippedRanges: ["void *", ["void *", "void *"]],
   clang_disposeSourceRangeList: ["void", ["void *"]],
@@ -171,6 +183,7 @@ const FUNCTIONS = {
   clang_disposeTokens: ["void", ["void *", "void *", "unsigned int"]],
   clang_getTokenKind: ["int", [CXToken]],
   clang_getTokenSpelling: [CXString, ["void *", CXToken]],
+  clang_getTokenLocation: [CXSourceLocation, ["void *", CXToken]],
   clang_getTokenExtent: [CXSourceRange, ["void *", CXToken]],
 
   clang_getTranslationUnitCursor: [CXCursor, ["void *"]],
@@ -433,6 +446,7 @@ export class TranslationUnit {
   readonly #string: (value: unknown) => string;
   readonly #visit: (cursor: Cursor) => Cursor[];
   readonly #fileNames = new Map<Pointer, string>();
+  readonly #texts = new Map<Pointer, Buffer>();
   readonly #cursorKinds = new Map<number, string>();
   readonly #typeKinds = new Map<number, string>();
 
@@ -718,20 +732,47 @@ export class TranslationUnit {
     const [count] = outCount;
     if (count === 0) return [];
     try {
+      const contents = this.#contents(file);
       const cursors = options.annotate ? this.#annotate(pointer, count) : null;
       const tokens = koffi.decode(pointer, CXToken, count) as unknown[];
       return tokens
-        .map((token, i): ClangToken => ({
-          kind: TOKEN_KINDS[api.clang_getTokenKind(token) as number] as ClangToken["kind"],
-          text: this.#string(api.clang_getTokenSpelling(unit, token)),
-          extent: this.#extent(api.clang_getTokenExtent(unit, token), "file"),
-          cursor: cursors ? (cursors[i] as Cursor) : null,
-        }))
+        .map((token, i): ClangToken => {
+          const text = this.#string(api.clang_getTokenSpelling(unit, token));
+          return {
+            kind: TOKEN_KINDS[api.clang_getTokenKind(token) as number] as ClangToken["kind"],
+            text,
+            extent: this.#tokenExtent(token, text, contents),
+            cursor: cursors ? (cursors[i] as Cursor) : null,
+          };
+        })
         // Clang includes the token that begins exactly at the end.
         .filter((token) => token.extent.start.offset < range.end);
     } finally {
       api.clang_disposeTokens(unit, pointer, count);
     }
+  }
+
+  /** Clang is slow to say where a token ends, and there are many. */
+  #tokenExtent(token: unknown, text: string, contents: Buffer): Extent {
+    const start = this.#location(this.#api.clang_getTokenLocation(this.#handle.pointer, token), "file");
+    const bytes = Buffer.from(text);
+    const end = start.offset + bytes.length;
+    // They differ when a backslash and a line break are inside the token.
+    if (bytes.equals(contents.subarray(start.offset, end))) return { start, end: { file: start.file, offset: end } };
+    return this.#extent(this.#api.clang_getTokenExtent(this.#handle.pointer, token), "file");
+  }
+
+  /** What Clang read, which is not always what is on disk. */
+  #contents(file: Pointer): Buffer {
+    let text = this.#texts.get(file);
+    if (text === undefined) {
+      const size: [number] = [0];
+      const start = this.#api.clang_getFileContents(this.#handle.pointer, file, size);
+      // A copy, because Clang's memory is released with the unit.
+      text = Buffer.from(Buffer.from(koffi.view(start, size[0])));
+      this.#texts.set(file, text);
+    }
+    return text;
   }
 
   #annotate(tokens: Pointer, count: number): Cursor[] {
@@ -763,7 +804,7 @@ export class TranslationUnit {
         return {
           severity: SEVERITIES[api.clang_getDiagnosticSeverity(diagnostic) as number] as Diagnostic["severity"],
           message: this.#string(api.clang_getDiagnosticSpelling(diagnostic)),
-          location: this.#location(api.clang_getDiagnosticLocation(diagnostic), "file"),
+          location: this.#lineLocation(api.clang_getDiagnosticLocation(diagnostic)),
           option: this.#string(api.clang_getDiagnosticOption(diagnostic, null)),
           // This set belongs to the diagnostic; it must not be released separately.
           notes: this.#diagnostics(api.clang_getChildDiagnostics(diagnostic)),
@@ -823,12 +864,13 @@ export class TranslationUnit {
   }
 
   #location(location: unknown, mode: LocationMode): Location {
-    const file: [Pointer] = [null];
-    const line: [number] = [0];
-    const column: [number] = [0];
-    const offset: [number] = [0];
-    this.#api[LOCATION_FUNCTIONS[mode]](location, file, line, column, offset);
-    return { file: this.#fileName(file[0]), line: line[0], column: column[0], offset: offset[0] };
+    this.#api[LOCATION_FUNCTIONS[mode]](location, answer.file, null, null, answer.offset);
+    return { file: this.#fileName(answer.file[0] || null), offset: answer.offset[0] as number };
+  }
+
+  #lineLocation(location: unknown): LineLocation {
+    this.#api.clang_getFileLocation(location, null, answer.line, answer.column, null);
+    return { ...this.#location(location, "file"), line: answer.line[0] as number, column: answer.column[0] as number };
   }
 
   #extent(range: unknown, mode: LocationMode): Extent {

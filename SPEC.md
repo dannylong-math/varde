@@ -754,6 +754,7 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 5 | Clang errors that are there when `astro dev` starts don't hold pages back; only new ones do |
 | 5 | A change of `varde.config.mjs` needs a restart of `astro dev` |
 | 6.4 | `chokidar` is one more dependency |
+| 6 | All headers are read together, in two passes. If one without an include guard causes errors that way, it is left to the header that includes it. If that loses a declaration or an error, or causes a new error, each header is read by itself instead, which is slow for a big library |
 | 7.1 | The rules of name lookup in comments: the innermost scope decides, a hidden name gives no link, and using directives are not followed |
 | 7.1 | Inline namespaces are left out of names and addresses. Both forms can be written |
 | 7.1, 8 | A documented macro in backticks becomes a link, although it has no `::` |
