@@ -277,6 +277,7 @@ struct Prism19 {};
 struct Prism20 {};
 
 /// Has a surface.
+/// @tparam T The shape.
 template <class T>
 concept Surface = requires(T shape) { shape.area(); };
 
@@ -501,48 +502,63 @@ struct Pen29 {};
 struct Pen30 {};
 
 /// Draws with pen 1.
+/// @param pen What to draw with.
 void draw_1(Pen1 pen);
 
 /// Draws with pen 2.
+/// @param pen What to draw with.
 void draw_2(Pen2 pen);
 
 /// Draws with pen 3.
+/// @param pen What to draw with.
 void draw_3(Pen3 pen);
 
 /// Draws with pen 4.
+/// @param pen What to draw with.
 void draw_4(Pen4 pen);
 
 /// Draws with pen 5.
+/// @param pen What to draw with.
 void draw_5(Pen5 pen);
 
 /// Draws with pen 6.
+/// @param pen What to draw with.
 void draw_6(Pen6 pen);
 
 /// Draws with pen 7.
+/// @param pen What to draw with.
 void draw_7(Pen7 pen);
 
 /// Draws with pen 8.
+/// @param pen What to draw with.
 void draw_8(Pen8 pen);
 
 /// Draws with pen 9.
+/// @param pen What to draw with.
 void draw_9(Pen9 pen);
 
 /// Draws with pen 10.
+/// @param pen What to draw with.
 void draw_10(Pen10 pen);
 
 /// Draws with pen 11.
+/// @param pen What to draw with.
 void draw_11(Pen11 pen);
 
 /// Draws with pen 12.
+/// @param pen What to draw with.
 void draw_12(Pen12 pen);
 
 /// Draws with pen 13.
+/// @param pen What to draw with.
 void draw_13(Pen13 pen);
 
 /// Draws with pen 14.
+/// @param pen What to draw with.
 void draw_14(Pen14 pen);
 
 /// Draws with pen 15.
+/// @param pen What to draw with.
 void draw_15(Pen15 pen);
 
 }  // namespace tools
