@@ -27,7 +27,8 @@ const GROUPS: Group[] = [
 ];
 
 /**
- * Pages from comments and topics come first, as the author has arranged them, and then what is in none of them, by namespace. Inside each:
+ * Pages from comments and topics come first, as the author has arranged them, and then what is in none of them, by namespace. Several
+ * namespaces are in a group of their own. Inside each:
  * concepts, types, families, functions and constants. The page of the topic or namespace itself is the first link.
  */
 export function apiSidebar(model: Model, limit: number = LIMIT): SidebarItem {
@@ -99,11 +100,21 @@ function build(model: Model, groups: Group[]): SidebarItem[] {
   const first = firstTopics(model);
   const texts = first.filter(({ kind }) => kind === "text").map((page) => topic(page, []));
   const nestedClasses = new Set(pages.filter(({ kind }) => kind === "class").flatMap(({ children }) => children));
-  return [
+  const above = [
     ...(texts.length > LONG ? [{ label: "Pages", items: texts, collapsed: true }] : texts),
     ...first.filter(({ kind }) => kind === "topic").map((page) => topic(page, [])),
-    ...namespaces.map((page) =>
-      group(page, lists(childrenOf(model, page).filter((child) => child.kind !== "namespace" && !covered.has(child) && !nestedClasses.has(child.key)), page))),
+  ];
+  const isSingle = namespaces.filter((page) => !isGlobal(page)).length < 2;
+  // By name, so that those inside another one follow it.
+  if (!isSingle) namespaces.sort((a, b) => Number(isGlobal(a)) - Number(isGlobal(b)) || (a.title < b.title ? -1 : 1));
+  const scopes = namespaces.map((page) => ({
+    ...group(page, lists(childrenOf(model, page).filter((child) => child.kind !== "namespace" && !covered.has(child) && !nestedClasses.has(child.key)), page)),
+    label: page.title.replaceAll("::", "::\u200b"),
+  }));
+  return [
+    ...above,
+    // Open when there is nothing else to see.
+    ...(isSingle ? scopes : [{ label: "Namespaces", items: scopes, collapsed: above.length > 0 }]),
     ...(hasReferences(model) ? [{ label: REFERENCES_TITLE, path: REFERENCES }] : []),
   ];
 }
