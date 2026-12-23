@@ -186,18 +186,42 @@ describe("small commands", () => {
     expect(read(source)).toEqual(expected);
   });
 
+  const plain = (text: string): Inline => ({ type: "text", text, isPlain: true });
+  const code = (text: string): Inline => ({ type: "code", text, ref: null });
+  const strong = (...children: Inline[]): Inline => ({ type: "strong", children });
   it.each<[string, string, Block[]]>([
     ["signs after @", "a@<b@> @# @& @% @\"x@\" a@@b", [p("a<b> # & % \"x\" a@b")]],
-    ["signs after @ in code of HTML", "<tt>cell-@>f(A@<int@>)</tt>", [p({ type: "code", text: "cell->f(A<int>)", ref: null })]],
-    ["% before a word", "%Box, (%Box) and a::%Box", [p("Box, (Box) and a::Box")]],
-    ["% before a word in bold", "<b>%Box</b> **%Box**", [p({ type: "strong", children: [t("Box")] }, " ", { type: "strong", children: [t("Box")] })]],
-    ["% before a word in code of HTML", "<code>%Box a</code>", [p({ type: "code", text: "Box a", ref: null })]],
-    ["% in quotes", "\"%d\" and '%s'", [p("\"%d\" and '%s'")]],
-    ["% after @c and @p", "@c %Box @p %Box", [p({ type: "code", text: "Box", ref: null }, " ", { type: "code", text: "Box", ref: null })]],
+    ["signs after @ in code of HTML", "<tt>cell-@>f(A@<int@>)</tt>", [p(code("cell->f(A<int>)"))]],
+    ["signs after @ in the word of a command", "@p A@<int@>", [p(code("A<int>"))]],
+    ["signs after @ in addresses and after words", "u@$H C@# https://a.b/@%C3 a", [p("u@$H C@# ", { type: "link", url: "https://a.b/@%C3", title: null, children: [t("https://a.b/@%C3")] }, " a")]],
+    ["% before a word", "%Box, (%Box) and a::%Box", [p(plain("Box"), ", (", plain("Box"), ") and a::", plain("Box"))]],
+    ["% before the name of a symbol", "%a::Box::f() or %f()", [p(plain("a::Box::f()"), " or ", plain("f()"))]],
+    ["% before a word in bold", "<b>%Box</b> **%Box** @b %Box", [p(strong(plain("Box")), " ", strong(plain("Box")), " ", strong(plain("Box")))]],
+    ["% before a word in code of HTML", "<code>%Box</code> <code>Box</code>", [p(code("Box"), " ", c("Box"))]],
+    ["% in quotes", "\"%d a %d\" and '%s' \"a\" %Box", [p("\"%d a %d\" and '%s' \"a\" ", plain("Box"))]],
+    ["% in verbatim HTML", "x\n<pre>f(%d)\n %d</pre>", [p("x"), { type: "verbatim", text: "f(%d)\n %d" }]],
+    ["% after @c and @p", "@c %Box @p %Box", [p(code("Box"), " ", code("Box"))]],
+    ["% in titles", "x\n@par The %Box\ny", [p("x"), { type: "note", kind: "par", title: [t("The "), plain("Box")], children: [p("y")] }]],
+    ["% in captions", "x\n@image html a.png \"A %Box\"", [p("x"), { type: "figure", children: [{ type: "image", url: "a.png", alt: "", title: null, isFile: true }], caption: "A Box" }]],
     ["% that is something else", "50% of 5%of `%d` [a](b/%C3%A4) a%b 5 % c", [
-      p("50% of 5%of ", { type: "code", text: "%d", ref: null }, " ", { type: "link", url: "b/%C3%A4", title: null, children: [t("a")] }, " a%b 5 % c"),
+      p("50% of 5%of ", code("%d"), " ", { type: "link", url: "b/%C3%A4", title: null, children: [t("a")] }, " a%b 5 % c"),
     ]],
   ])("read escapes: %s", (_, written, expected) => expect(read(written)).toEqual(expected));
+
+  it.each(["https://a.b/F_(%C3%9Cb)", "https://a.b/X#%C3%9Cb", "https://a.b/x,%C3%9C", "https://a.b/@%C3%9C"])("leave the address %s as it is", (url) => {
+    const link = (text: string): Inline => ({ type: "link", url, title: null, children: [t(text)] });
+    expect(read(`<${url}> [x](${url})`)).toEqual([p(link(url), " ", link("x"))]);
+    expect(read(`[r]\n\n[r]: ${url}`)).toEqual([p(link("r"))]);
+  });
+
+  it("don't make documentation of a label", () => {
+    const { entries, problems } = parse("@}  // end of %Box");
+    expect([entries.some((entry) => "docs" in entry && entry.docs), problems.map(({ rule }) => rule)]).toEqual([false, ["orphan-comment"]]);
+  });
+
+  it("count in the titles of pages", () => {
+    expect(parse("@page p C@# bindings of %Box").entries[0]).toMatchObject({ target: { title: "C@# bindings of Box" } });
+  });
 
   it("have other names for some sections", () => {
     const docs = docsOf(parse("x\n@returns r\n@result s\n@exception E e"));

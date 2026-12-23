@@ -44,8 +44,8 @@ export type Structure =
 export type Item = { display: "inline"; value: Inline } | { display: "block"; value: Block } | { display: "tag"; value: Tag };
 
 type TokenContent =
-  /** `subpage` is the id of a page that belongs below this one. */
-  | { type: "item"; item: Item; subpage?: string }
+  /** `subpage` is the id of a page that belongs below this one. `isEscape` is for a sign or a word that is only text. */
+  | { type: "item"; item: Item; subpage?: string; isEscape?: true }
   | { type: "section"; section: Section }
   | { type: "structure"; structure: Structure }
   /** Code or an HTML comment, for Markdown to read. */
@@ -104,6 +104,9 @@ const SPACED = `[@\\\\](?:${COMMANDS.join("|")})(?=[ \\t])`;
 const NEXT_COMMAND = `(?<stop>\\n[ \\t]*${DIVIDER})`;
 const NEXT_PARAGRAPH = `(?<stop>\\n[ \\t]*(?:\\n|${DIVIDER}))`;
 
+/** The part of an address up to here. */
+const ADDRESS = "(?:://|\\]\\()\\S{0,300}";
+
 /** What may be a command, or keep something else from being one. */
 const startWith = (dollars: boolean): RegExp => new RegExp(
   [
@@ -112,9 +115,9 @@ const startWith = (dollars: boolean): RegExp => new RegExp(
     "(?<ticks>`+)",
     "(?<html><!--)",
     // `@@` stands for `@`, and `@<` for `<`. After a backslash, Markdown takes punctuation as it is.
-    "@(?<at>[@<>&$#%\"])",
-    // Keeps Doxygen from linking a word. `%C3` in an address and `%d` in quotes are something else.
-    "(?<unlinked>(?<![\\p{L}\\p{N}_%/.=&?\"'-])%(?=[\\p{L}_]))",
+    `@(?<at>@|(?:[<>"]|(?<![\\p{L}\\p{N}]@)[&$#%])(?<!${ADDRESS}))`,
+    // Keeps a word from being a link. `%C3` in an address and `%d` in other places are something else.
+    `%(?<=(?:^|[\\s(>*]|::)%)(?<!${ADDRESS})(?<unlinked>[\\p{L}_][\\p{L}\\p{N}_]*(?:::~?[\\p{L}_][\\p{L}\\p{N}_]*)*(?:\\(\\))?)`,
     "\\\\[!-/:-@[-`|~]",
     // Sätteri drops the first and changes the second.
     "(?<odd>[\\uFEFF\\p{Cs}])",
@@ -162,7 +165,7 @@ const PATTERNS = {
   qualifiers: /((?:[ \t]*(?:const(?!\w)|&&?))+)/y,
   label: new RegExp(`[ \\t]+(${LABEL})(?=\\s|$)`, "uy"),
   labels: new RegExp(`[ \\t]+(${LABEL}(?:[ \\t]+${LABEL})*)(?=[ \\t]*(?:\\n|$|[@\\\\]))`, "uy"),
-  anchor: new RegExp(`[ \\t]+(${LABEL})(?=[.,;:!?)\\]"]*(?:\\s|$))`, "uy"),
+  anchor: new RegExp(`[ \\t]+(${LABEL})(?=[.,;:!?)\\]"]*(?:\\s|$|<(?:/[a-zA-Z]|[bB][rR](?![a-zA-Z]))))`, "uy"),
   argument: /[ \t]+(\S+)/y,
   /** Names between commas. After `[in]` there may be no space. */
   arguments: /(?:[ \t]+|(?<=\]))([^\s,]+(?:[ \t]*,[ \t]*[^\s,]+)*)/y,
@@ -213,6 +216,15 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
     const match = pattern.exec(text);
     if (match) pos = pattern.lastIndex;
     return match?.[1] ?? null;
+  };
+  const quotes = { from: 0, isOpen: false };
+  /** Whether a quotation mark stands before a place in its line that has no other one yet. The places come in order. */
+  const isQuoted = (at: number): boolean => {
+    for (; quotes.from < at; quotes.from++) {
+      if (text[quotes.from] === "\n") quotes.isOpen = false;
+      else if (text[quotes.from] === '"') quotes.isOpen = !quotes.isOpen;
+    }
+    return quotes.isOpen;
   };
   /** Patterns that don't occur in the rest of the text, so that it is not searched again and again. */
   const absent = new Set<string>();
@@ -265,6 +277,7 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
       }
     }
     const inline = (value: Inline): TokenContent => ({ type: "item", item: { display: "inline", value } });
+    const escape = (value: Inline): TokenContent => ({ type: "item", item: { display: "inline", value }, isEscape: true });
     const block = (value: Block): TokenContent => ({ type: "item", item: { display: "block", value } });
     const section = (section: Section): TokenContent => ({ type: "section", section });
     const structure = (structure: Structure): TokenContent => ({ type: "structure", structure });
@@ -383,7 +396,7 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
         case "b": {
           const word = takeWord();
           if (word === null) return malformed("a word");
-          return inline({ type: name === "b" ? "strong" : "emphasis", children: [{ type: "text", text: word }] });
+          return inline({ type: name === "b" ? "strong" : "emphasis", children: [unlink(word)] });
         }
         case "n":
           return inline({ type: "break" });
@@ -400,7 +413,7 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
         case "image": {
           const [, format, file = ""] = /^(\w+)[ \t]+"?([^"]*)"?$/.exec(take(PATTERNS.picture) ?? "") ?? [];
           if (format === undefined) return malformed("a format and a file, as in @image html a.png");
-          const caption = take(PATTERNS.caption)?.replace(/\\(["\\])/g, "$1").trim();
+          const caption = withoutPercent(take(PATTERNS.caption)?.replace(/\\(["\\])/g, "$1").trim() ?? "");
           let width: string | null = null;
           for (let size = take(PATTERNS.dimension); size !== null; size = take(PATTERNS.dimension)) if (size.startsWith("width=")) width = lengthOf(size.slice(6));
           if (format !== "html") return leftOut(`The picture ${file} for ${format} is not shown`, "Add @image html, or remove it");
@@ -413,7 +426,7 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
           const word = takeWord();
           if (word === null) return malformed("a word");
           // `@p` names a parameter, and those are never links. With a `%`, no word is one.
-          return inline({ type: "code", text: word.replace(/^%(?=[\p{L}_])/u, ""), ref: name === "c" && isSymbolName(word) ? pending(word) : null });
+          return inline({ type: "code", text: unlink(word).text, ref: name === "c" && isSymbolName(word) ? pending(word) : null });
         }
         case "code": {
           const lang = take(PATTERNS.braces);
@@ -481,10 +494,12 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
     const readCode = (from: number, inner: string, isPre: boolean): { value: Inline; end: number }[] => {
       const pieces: { value: Inline; end: number }[] = [];
       let code = "";
+      let isPlain = false;
       const finish = (end: number): void => {
         const text = isPre ? code : code.replace(/\s*\n\s*/g, " ");
-        if (text !== "") pieces.push({ value: { type: "code", text, ref: isSymbolName(text) ? pending(text) : null }, end });
+        if (text !== "") pieces.push({ value: { type: "code", text, ref: isSymbolName(text) && !isPlain ? pending(text) : null }, end });
         code = "";
+        isPlain = false;
       };
       const plain = (written: string): string => decodeEntities(written.replace(/\\([!-/:-@[-`|~])/g, "$1"));
       let last = 0;
@@ -502,6 +517,11 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
           continue;
         }
         const value = item?.display === "inline" ? item.value : null;
+        if (value?.type === "text" && value.isPlain) {
+          code += isPre ? written : value.text;
+          isPlain = true;
+          continue;
+        }
         if (!isPre && (value?.type === "math" || value?.type === "symbol")) {
           finish(from + token.start);
           const text = textOf(value);
@@ -595,7 +615,8 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
         return null;
       }
       if (html !== undefined) return takeUntil("-->") === null ? null : { type: "protected" };
-      if (at !== undefined || unlinked !== undefined) return inline({ type: "text", text: at ?? "" });
+      if (at !== undefined) return escape({ type: "text", text: at });
+      if (unlinked !== undefined) return isQuoted(start) ? null : escape({ type: "text", text: unlinked, isPlain: true });
       if (odd !== undefined) return inline({ type: "text", text: odd });
       if (formula === "$") {
         const tex = takeUntil(`${NEXT_PARAGRAPH}|[@\\\\]f\\$`);
@@ -652,7 +673,7 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
       // As in `@c true/@c false`.
       .replace(COMMAND.test(text.slice(pos, pos + 20)) ? /(?<=[\p{L}\p{N}_)\]>])[/&|+=-]+$/u : /$/, "");
     pos -= word.length - kept.length;
-    return kept;
+    return kept.replace(/@([@<>&])/g, "$1");
   }
 
   /** The next word as the name of a symbol, with what may stand after its parameters. */
@@ -671,9 +692,16 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
   }
 
   function takeTitle(): string {
-    return (take(PATTERNS.title) as string).trim();
+    return withoutPercent((take(PATTERNS.title) as string).trim());
   }
 }
+
+/** A word as text, and without the `%` in front that keeps it from being a link. */
+const unlink = (word: string): Extract<Inline, { type: "text" }> =>
+  /^%[\p{L}_]/u.test(word) ? { type: "text", text: word.slice(1), isPlain: true } : { type: "text", text: word };
+
+/** For text in which nothing becomes a link anyway. */
+const withoutPercent = (text: string): string => text.replace(/(?<=^|[\s(])%(?=[\p{L}_])/gu, "");
 
 /** The text of a piece of code. */
 const textOf = (inline: Inline): string => ("text" in inline ? inline.text : "children" in inline ? inline.children.map(textOf).join("") : "");

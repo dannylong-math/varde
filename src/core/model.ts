@@ -22,7 +22,8 @@ export interface SymbolRef {
 }
 
 export type Inline =
-  | { type: "text"; text: string }
+  /** `isPlain` for a name that must not become a link: `%Box`. */
+  | { type: "text"; text: string; isPlain?: true }
   | { type: "emphasis"; children: Inline[] }
   | { type: "strong"; children: Inline[] }
   | { type: "strikethrough"; children: Inline[] }

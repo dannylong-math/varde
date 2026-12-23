@@ -291,7 +291,7 @@ function checkAnchors(repeated: PagePlan["repeated"], sources: ReadonlyMap<strin
   return [...repeated].map(([anchor, part]) => {
     const { id } = anchor;
     const { range } = part.entry;
-    const find = (start: number): Position => (sources.get(range.file) as SourceText).find({ ...range, start }, id, /[@\\](?:anchor|\w*(?:section|paragraph))[ \t]+$/);
+    const find = (start: number): Position => (sources.get(range.file) as SourceText).find({ ...range, start }, id, /[@\\](?:anchor|\w*(?:section|paragraph))[ \t]+$|(?:id|name)\s*=\s*["']?$/i);
     // The same comment can have the others too.
     const own = anchorsIn([part]).filter((one) => one.id === id);
     const { line, column } = own.slice(0, own.indexOf(anchor)).reduce(({ offset }) => find(offset + id.length), find(range.start));

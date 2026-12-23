@@ -33,6 +33,8 @@ it("keeps the first of several on a page, and reports the others", () => {
 });
 
 it("does so on the first page too", () => {
-  const model = modelOf({ "a.hpp": '/// @file\n/// A. <a name="x"></a>\n\n/// N.\nnamespace f {}', "b.hpp": '/// @file\n/// B. <a name="x"></a>\n\n/// N.\nnamespace f {}' });
+  const model = modelOf({ "a.hpp": '/// @file\n/// A. <a name="x"></a>\n\n/// N.\nnamespace f {}', "b.hpp": '/// @file\n/// B x. <a name="x"></a>\n\n/// N.\nnamespace f {}' });
   expect(problems(model)).toEqual(["malformed-command b.hpp:2 The name x is already that of another place on the same page, so this one has none"]);
+  // Not at the word in the text before it.
+  expect(model.problems.map(({ column }) => column)).toEqual([19]);
 });

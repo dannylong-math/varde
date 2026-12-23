@@ -272,7 +272,7 @@ export class Documents {
         case "anchor":
           return this.#context.repeated.has(node) ? [] : [node];
         case "text":
-          return inLink ? [node] : linkText(node.text, guess);
+          return inLink || node.isPlain ? [node] : linkText(node.text, guess);
         default:
           return [node];
       }

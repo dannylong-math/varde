@@ -282,6 +282,10 @@ describe("notes and conditions", () => {
     expect(body("vector<std::string> and <https://example.org>")).toEqual([p("vector<std::string> and ", { type: "link", url: "https://example.org", title: null, children: [t("https://example.org")] })]);
   });
 
+  it.each(["<b>@anchor a</b>", "@anchor a<br>b", "<ul><li>@anchor a</li></ul>"])("takes the name before a tag: %s", (source) => {
+    expect(JSON.stringify(read(lines(source)).docs)).toContain('{"type":"anchor","id":"a"}');
+  });
+
   it("ends at a blank line inside a list of HTML that is around it", () => {
     const see: Block = { type: "note", kind: "see", title: null, children: [p({ type: "symbol", ref: { ...ref("calc"), isPlain: true }, children: [t("calc")] })] };
     const terms = (...items: Block[][]): Block => ({ type: "list", ordered: false, start: 1, items });

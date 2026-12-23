@@ -502,7 +502,7 @@ export function tidy(inlines: Inline[], isWhole = true): Inline[] {
   const result: Inline[] = [];
   for (const inline of inlines) {
     const last = result.at(-1);
-    if (inline.type === "text" && last?.type === "text") result[result.length - 1] = { type: "text", text: last.text + inline.text };
+    if (inline.type === "text" && last?.type === "text" && !inline.isPlain && !last.isPlain) result[result.length - 1] = { type: "text", text: last.text + inline.text };
     else result.push(inline);
   }
   return result

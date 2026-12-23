@@ -238,7 +238,9 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
 
   /** Goes past a label such as `// end of group` after `@}`, which would else document the next declaration. */
   function skipLabel(start: number): number {
-    const next = tokens[countWhere(tokens, (token) => token.start < start)];
+    let index = countWhere(tokens, (token) => token.start < start);
+    while (tokens[index]?.type === "item" && (tokens[index] as Extract<Token, { type: "item" }>).isEscape) index++;
+    const next = tokens[index];
     const end = endOfLine(start, next?.start ?? text.length);
     const label = text.slice(start, end).trim();
     if (label === "" || (next && next.type !== "section" && next.type !== "structure" && end === next.start)) return start;

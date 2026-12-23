@@ -14,10 +14,10 @@ export function plainText(inlines: readonly Inline[]): string {
         return node.alt;
       case "html":
         return node.html;
-      case "citation":
-        return `[${node.key}]`;
       case "break":
         return " ";
+      // The number of a citation is not known yet, and a list of titles is no place for it.
+      case "citation":
       case "anchor":
         return "";
       default:

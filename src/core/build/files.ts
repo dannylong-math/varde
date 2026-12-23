@@ -21,11 +21,14 @@ export interface Files {
   bibliography: ReadonlyMap<string, Entry> | null;
 }
 
-/** Everything in the model that has documentation, once. */
-function documented({ symbols, groups, namedSections, files, pages }: Model): Documentation[] {
-  const others: { docs: Documentation | null }[] = [groups, namedSections, files, pages].flatMap((all) => Object.values<{ docs: Documentation | null }>(all));
-  const all = [...Object.values(symbols).flatMap(({ docs, requirements }) => [docs, ...requirements.map((one) => one.docs)]), ...others.map(({ docs }) => docs)];
-  return all.filter((docs) => docs !== null);
+/** All documentation in the model. */
+function documented(model: Model): Documentation[] {
+  const all: Documentation[] = [];
+  changeEach(model, (docs) => {
+    all.push(docs);
+    return docs;
+  });
+  return all;
 }
 
 /**

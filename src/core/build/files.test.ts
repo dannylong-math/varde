@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { docs, model, symbol } from "../../../test/doxygen/hand-written.ts";
 import { readBibliography } from "../bibtex.ts";
-import type { Block, Image, Inline } from "../model.ts";
+import type { Block, Image, Inline, Model } from "../model.ts";
 import { type Files, fillFiles } from "./files.ts";
 
 const cite = (key: string): Inline => ({ type: "citation", key, number: null });
@@ -28,6 +28,15 @@ describe("fillFiles", () => {
     ]);
     expect(filled.references?.map(({ key, number }) => [key, number])).toEqual([["b", 1], ["c", 2], ["z", 3]]);
     expect(filled.problems).toEqual([]);
+  });
+
+  it("looks at the main page and at using declarations too", () => {
+    const own = { ...docs({ body: [p(cite("b"), cite("none"))] }), range };
+    const base = model([{ ...symbol({ kind: "class", name: "C", docs: null }), usings: [{ name: "f", docs: own }] } as unknown as Model["symbols"][string]]);
+    const filled = fillFiles({ ...base, mainPage: { title: "M", docs: { ...own, body: [p(cite("z"), image("b.svg"))] } } }, { picture, bibliography }, new Map([["a.hpp", text]]));
+    expect(filled.mainPage?.docs?.body).toEqual([p({ ...cite("z"), number: 2 } as Inline, { ...image("b.svg"), asset: "b.svg" })]);
+    expect(filled.symbols["C"]?.usings?.[0]?.docs?.body).toEqual([p({ ...cite("b"), number: 1 } as Inline, cite("none"))]);
+    expect(filled.problems.map(({ message }) => message)).toEqual(["The bibliography has no entry none"]);
   });
 
   it("finds pictures", () => {
