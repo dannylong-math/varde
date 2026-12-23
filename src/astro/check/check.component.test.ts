@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { model as makeModel, namedBlock, page, symbol } from "../../../test/model/build.ts";
 import { demoModel } from "../../../test/model/index.ts";
 import { renderAll } from "../../../test/support/render.ts";
-import type { Model } from "../../core/model.ts";
+import type { Block, Model } from "../../core/model.ts";
 import { createUrls } from "../urls.ts";
 import { checkOutput } from "./check.ts";
 import type { Fragment } from "./check.ts";
@@ -107,6 +107,32 @@ describe("a small library", () => {
     const short = html.get("api/index.html")?.replaceAll('href="/api/lib/Tree/"', 'href="/api/lib/Tree"') ?? "";
     expect(check(new Map(html).set("api/index.html", short), { model: small })).toEqual([expect.stringContaining("links to /api/lib/Tree, but the address of that page is /api/lib/Tree/")]);
   });
+});
+
+it("knows pictures, citations and the page with the references", async () => {
+  const at: [string, number] = ["a.hpp", 1];
+  const body: Block[] = [
+    { type: "figure", caption: "The caption", children: [{ type: "image", url: "secret_a.png", alt: "", title: null, isFile: true, asset: "secret_a.png", size: [3, 4] }] },
+    { type: "figure", caption: null, children: [{ type: "image", url: "lost.png", alt: "", title: null, isFile: true }] },
+    { type: "table", align: [null], header: [], rows: [[[{ type: "subscript", children: [{ type: "text", text: "low" }] }]]], caption: [{ type: "text", text: "Above" }] },
+  ];
+  const area = symbol({ id: "area", kind: "variable", name: "area", signature: "int {area|area}", at, docs: { brief: [{ type: "text", text: "See " }, { type: "citation", key: "k_1", number: 1 }, { type: "citation", key: "none", number: null }], body } });
+  const made: Model = {
+    ...makeModel({ symbols: [area], pages: [page({ kind: "namespace", path: "global", title: "Global scope", sections: [{ anchor: "area", title: "area", symbols: ["area"] }] })] }),
+    references: [{ key: "k_1", number: 1, text: [{ type: "text", text: "Somebody. " }, { type: "math", tex: "x" }] }],
+    suppressed: [{ id: "s", qualifiedName: "lib::secret_a", kind: "function", rule: "private" }, { id: "t", qualifiedName: "lib::k_1", kind: "function", rule: "private" }],
+  };
+  const html = await renderAll(made);
+  const run = (files: Map<string, string>, others = ["api/_images/secret_a.png"]) =>
+    checkOutput({ model: made, base: "/", urls, html: files, files: [...files.keys(), ...OTHERS, ...others], fragments: null }).map(({ message }) => message);
+  expect(run(html)).toEqual([]);
+  expect(run(html, [])).toEqual([expect.stringContaining("links to /api/_images/secret_a.png, but there is no such page")]);
+  const REFERENCES = "api/references/index.html";
+  expect(run(new Map(html).set(REFERENCES, html.get(REFERENCES)?.replace("Somebody", "") ?? ""))).toEqual([expect.stringContaining("/api/references/ lacks something that this comment says: Somebody.")]);
+  expect(run(new Map(html).set("api/global/index.html", html.get("api/global/index.html")?.replace("The caption<", "<").replace("Above", "") ?? ""))).toEqual([expect.stringContaining("lacks something that this comment says: Above")]);
+  const without = new Map(html);
+  without.delete(REFERENCES);
+  expect(run(without)).toContain("The page /api/references/ was not built");
 });
 
 it("misses the index of the search when the site has one", () => {

@@ -2,7 +2,8 @@
 /** The page that lists everything, without its title. */
 import "virtual:varde/theme";
 import "./varde.css";
-import { commonScope, documentedFiles, FILES_PART, fullIndex } from "../outline.ts";
+import { commonScope, documentedFiles, FILES_PART, fullIndex, hasReferences, REFERENCES_PART } from "../outline.ts";
+import { REFERENCES } from "../../core/build/files.ts";
 import type { Site } from "../site.ts";
 import Documentation from "./Documentation.astro";
 import SymbolList from "./SymbolList.astro";
@@ -33,6 +34,12 @@ const files = documentedFiles(site.model);
           <Documentation site={site} docs={docs} level={3} />
         </div>
       ))}
+    </Fragment>
+  )}
+  {hasReferences(site.model) && (
+    <Fragment>
+      <h2 id={REFERENCES_PART.id} class="varde-group-heading">{REFERENCES_PART.title}</h2>
+      <p class="varde-text"><a href={site.urls.page(REFERENCES)}>All works that these pages cite</a></p>
     </Fragment>
   )}
 </div>

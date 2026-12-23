@@ -16,7 +16,7 @@ const runWith = (command: Run["command"], strict: "ci" | "always" | "never" = "c
   settings: { base: "/", route: "/api", ending: "/" }, loaded: null, live: null, load: vi.fn(),
   guides: [], guideSettings: null, flexible: [], readGuide: vi.fn(), readExample: vi.fn(),
 });
-const read = () => ({ model: { ...demoModel, suppressed: [{ id: "s", qualifiedName: "a::secret_", kind: "field" as const, rule: "private" as const }], problems: [problem("param-missing")] }, sources: {} });
+const read = () => ({ model: { ...demoModel, suppressed: [{ id: "s", qualifiedName: "a::secret_", kind: "field" as const, rule: "private" as const }], problems: [problem("param-missing")] }, sources: {}, images: { "a.png": "/home/someone_/a.png" } });
 const fail = () => {
   throw new Error("a.hpp:3: expected ';'");
 };

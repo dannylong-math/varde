@@ -6,6 +6,7 @@ import { parseOptions } from "../core/options.ts";
 import type { VardeOptions } from "../core/options.ts";
 import { contrastWarnings, resolveTheme, themeCss } from "../core/theme.ts";
 import { examplePaths } from "../load/examples.ts";
+import { PICTURE_TYPES } from "../load/pictures.ts";
 import { findPackage, resolveFonts } from "./fonts.ts";
 import type { GuideSettings } from "./guides/backlinks.ts";
 import { FORMAT } from "./guides/marks.ts";
@@ -14,6 +15,7 @@ import { Live, REFRESH } from "./live.ts";
 import { createReader } from "./reader.ts";
 import { currentRun, isCI, Problems, startRun } from "./run.ts";
 import type { Run } from "./run.ts";
+import { IMAGES } from "./urls.ts";
 import type { Ending } from "./urls.ts";
 
 export { cppLinks };
@@ -109,6 +111,9 @@ export function varde(input: VardeOptions, { layout, guides }: SiteSettings = {}
         }
         // Compiled, these are JavaScript, like this file.
         const extension = import.meta.url.endsWith(".ts") ? "ts" : "js";
+        for (const type of Object.keys(PICTURE_TYPES)) {
+          injectRoute({ pattern: `${options.route}/${IMAGES}/[name]${type}`, entrypoint: new URL(`./images.${extension}`, import.meta.url) });
+        }
         addMiddleware({ entrypoint: beside(`guides/middleware.${extension}`), order: "post" });
         // For formulas in guides that are too wide.
         if (options.math.guides) injectScript("page", `import ${importable(beside(`client.${extension}`))};`);
