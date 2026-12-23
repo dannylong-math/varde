@@ -104,9 +104,13 @@ function build(model: Model, groups: Group[]): SidebarItem[] {
     ...(texts.length > LONG ? [{ label: "Pages", items: texts, collapsed: true }] : texts),
     ...first.filter(({ kind }) => kind === "topic").map((page) => topic(page, [])),
   ];
-  const scopes = namespaces.map((page) =>
-    group(page, lists(childrenOf(model, page).filter((child) => child.kind !== "namespace" && !covered.has(child) && !nestedClasses.has(child.key)), page)));
   const isSingle = namespaces.filter((page) => !isGlobal(page)).length < 2;
+  // By name, so that those inside another one follow it.
+  if (!isSingle) namespaces.sort((a, b) => Number(isGlobal(a)) - Number(isGlobal(b)) || (a.title < b.title ? -1 : 1));
+  const scopes = namespaces.map((page) => ({
+    ...group(page, lists(childrenOf(model, page).filter((child) => child.kind !== "namespace" && !covered.has(child) && !nestedClasses.has(child.key)), page)),
+    label: page.title.replaceAll("::", "::\u200b"),
+  }));
   return [
     ...above,
     // Open when there is nothing else to see.
