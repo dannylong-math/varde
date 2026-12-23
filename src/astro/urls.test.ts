@@ -19,6 +19,7 @@ describe.each([
   it("links to pictures", () => {
     expect(urls.image("a b.png")).toBe(`${start}/api/_images/a%20b.png`);
     expect(createUrls(base, "/").image("a.png")).toBe(`${start}/_images/a.png`);
+    expect(urls.menu("1f")).toBe(`${start}/api/_menu/1f.json`);
   });
 
   it("adds the base to addresses that people wrote", () => {

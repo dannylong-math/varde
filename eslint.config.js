@@ -14,7 +14,7 @@ const IMPURE_GLOBALS = [
 ];
 
 export default defineConfig(
-  globalIgnores(["dist/", "coverage/", ".cache/", "**/.astro/", "test/site/tmp/", "playground/dist/", "playground/dist-demo/", "test/fugacity/dist/", "test/fugacity/node_modules/", "test/fugacity/src/", "playwright-report/", "test-results/"]),
+  globalIgnores(["dist/", "coverage/", ".cache/", "**/.astro/", "test/site/tmp/", "playground/dist/", "playground/dist-demo/", "test/fugacity/dist/", "test/fugacity/node_modules/", "test/fugacity/src/", "test/menu/dist/", "test/menu/node_modules/", "test/menu/src/", "playwright-report/", "test-results/"]),
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   astro.configs.recommended,

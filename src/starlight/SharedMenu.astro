@@ -1,0 +1,92 @@
+---
+/** Fills the closed groups of a sidebar from one file for all pages. Without JavaScript, each has a link to a page that lists the same. */
+interface Props {
+  /** Address of the file. */
+  src: string;
+  /** For each group in the slot, its number in the whole sidebar. */
+  indexes: readonly number[];
+}
+
+// About the script below, which goes into every page as it is written:
+// - It is there, and not in a file, because it has to run before anything is drawn, and before Starlight scrolls to
+//   where one was. What an earlier page has loaded is in the session storage.
+// - `contents` has what is in each group, in the order of their numbers.
+// - New entries are copies of those that are there, so that they have the classes that Starlight gives them.
+// - Astro's router would run it only once, as it is the same on each page, without `data-astro-rerun`.
+// - When the file does not arrive, the links to the overviews stay.
+
+const { src, indexes } = Astro.props;
+const rest = [...indexes];
+// Starlight counts the groups that it shows. What is open has to stay so on a page that shows others.
+const list = (await Astro.slots.render("default")).replace(/(<sl-sidebar-restore data-index=")\d+/g, (_all, start: string) => `${start}${rest.shift() ?? ""}`);
+---
+
+<varde-menu data-src={src}>
+  <Fragment set:html={list} />
+  <script is:inline data-astro-rerun aria-hidden="true">
+    (() => {
+      const menu = /** @type {HTMLElement} */ (document.currentScript?.parentElement);
+      const src = menu.dataset.src ?? "";
+      const KEY = "varde-menu";
+      /** @type {(from: Element, selector: string) => any} */
+      const find = (from, selector) => from.querySelector(selector);
+      /** @param {any[]} entries */
+      const fill = (entries) => {
+        /** @type {any[][]} */
+        const contents = [];
+        /** @param {any[]} list */
+        const count = (list) => {
+          for (const [, content] of list) {
+            if (typeof content === "string") continue;
+            contents.push(content);
+            count(content);
+          }
+        };
+        count(entries);
+        for (const link of /** @type {NodeListOf<HTMLElement>} */ (menu.querySelectorAll("a[data-varde-group]"))) {
+          const { vardeGroup, vardeExtra } = link.dataset;
+          const isExtra = vardeExtra !== undefined;
+          const isFocused = document.activeElement === link;
+          link.removeAttribute("data-varde-group");
+          link.removeAttribute("data-varde-extra");
+          const first = /** @type {Element} */ (link.closest("li"));
+          const list = /** @type {Element} */ (first.parentElement);
+          const linkItem = /** @type {Element} */ (first.cloneNode(true));
+          const groupItem = /** @type {Element} */ (list.closest("li")?.cloneNode(true));
+          find(groupItem, "details").open = false;
+          find(groupItem, "ul").replaceChildren();
+          let index = Number(find(/** @type {Element} */ (list.parentElement), "sl-sidebar-restore").dataset.index);
+          /** @type {(entry: any) => Element} */
+          const make = ([label, content]) => {
+            const isLink = typeof content === "string";
+            const item = /** @type {Element} */ ((isLink ? linkItem : groupItem).cloneNode(true));
+            find(item, isLink ? "span" : "summary .large").textContent = label;
+            if (isLink) find(item, "a").href = content;
+            else {
+              find(item, "sl-sidebar-restore").dataset.index = String(++index);
+              find(item, "ul").append(...content.map(make));
+            }
+            return item;
+          };
+          list.append(...(contents[Number(vardeGroup)] ?? []).slice(isExtra ? 0 : 1).map(make));
+          if (!isExtra) continue;
+          first.remove();
+          if (isFocused) find(list, "a, summary").focus();
+        }
+      };
+      try {
+        const kept = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
+        if (kept?.src === src) return fill(kept.entries);
+      } catch {}
+      fetch(src)
+        .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
+        .then((entries) => {
+          fill(entries);
+          try {
+            sessionStorage.setItem(KEY, JSON.stringify({ src, entries }));
+          } catch {}
+        })
+        .catch((error) => console.warn("varde: the rest of the sidebar did not arrive.", error));
+    })();
+  </script>
+</varde-menu>
