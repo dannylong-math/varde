@@ -423,12 +423,17 @@ export function measuresOf({ size, width }: Image): { width?: number; height?: n
 export const describePicture = (picture: Image, caption: string | null): Image =>
   picture.alt !== "" || (picture.isFile && picture.asset === undefined) ? picture : { ...picture, alt: caption ?? (picture.url.split("/").at(-1) as string).replace(/\.\w+$/, "").replace(/[-_]+/g, " ") };
 
-/** Rows of a table with what each cell spans. */
-export const rowsOf = ({ rows, header, spans = [] }: Extract<Block, { type: "table" }>) =>
-  [header, ...rows].map((row, at) => row.map((content, cell) => {
-    const span = spans.find((one) => one.row === at && one.cell === cell);
-    return { content, columns: span && span.columns > 1 ? span.columns : undefined, rows: span && span.rows > 1 ? span.rows : undefined };
-  }));
+/** Rows of a table with what each cell spans, and where its text stands: `align` is by column. */
+export const rowsOf = ({ rows, header, align, spans = [] }: Extract<Block, { type: "table" }>) =>
+  [header, ...rows].map((row, at) => {
+    let column = 0;
+    return row.map((content, cell) => {
+      const { columns, rows: down } = spans.find((one) => one.row === at && one.cell === cell) ?? { columns: 1, rows: 1 };
+      const place = align[column];
+      column += columns;
+      return { content, align: place, columns: columns > 1 ? columns : undefined, rows: down > 1 ? down : undefined };
+    });
+  });
 
 /** Where an entry is on the page with the references. */
 export const citationId = (key: string) => `cite-${key}`;

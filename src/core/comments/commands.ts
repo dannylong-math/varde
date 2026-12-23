@@ -5,6 +5,7 @@
 import type { Block, DocParam, Inline, NoteKind, RuleName, SymbolRef } from "../model.ts";
 import { type Aliases, argumentsOf, findBraces, splitArguments } from "./aliases.ts";
 import { adviseUnsupported, LEFT_OUT, UNSUPPORTED } from "./doxygen.ts";
+import { adaptFormula } from "./formulas.ts";
 import { CODE_TAGS, decodeEntities, HIDDEN_TAGS, lengthOf, pairTags, readTag, TAG, type Tag } from "./html.ts";
 import { countWhere, startsOfLines } from "./scan.ts";
 
@@ -80,7 +81,7 @@ const COMMANDS = [
 ];
 
 /** Those that mean something else in formulas. */
-const TEX: ReadonlySet<string> = new Set(["a", "b", "e", "em", "n", "dot", "date", "author", "cite"]);
+const TEX: ReadonlySet<string> = new Set(["a", "b", "e", "em", "n", "dot", "date", "author", "cite", "arg"]);
 
 const DIVIDER = `[@\\\\](?:${DIVIDERS.join("|")})(?=[\\s[]|$)`;
 /** A command that a space follows, as it does in a sentence but seldom in a path. */
@@ -158,7 +159,7 @@ const PATTERNS = {
   braces: /\{([^}\n]*)\}/y,
   quoted: /[ \t]*(?:\n[ \t]*)?"((?:[^"\n]|\n(?![ \t]*\n))*)"/y,
   line: /([^\n]*)/y,
-  key: /[ \t]+([\p{L}\p{N}_][^\s,;(){}[\]"'<>\\@]*)/uy,
+  key: /[ \t]+([\p{L}\p{N}_][^\s,;(){}[\]"'<>\\@*|`]*)/uy,
   picture: /(?:\{[^}\n]*\})?[ \t]+((?:html|latex|docbook|rtf|xml)[ \t]+(?:"[^"\n]+"|[^\s"]+))/y,
   caption: /[ \t]*"((?:[^"\\\n]|\\.)*)"/y,
   dimension: /[ \t]+((?:width|height)=\S+)/y,
@@ -177,12 +178,6 @@ export interface CommandOptions {
   aliases?: Aliases;
   /** Whether to give the places of aliases, instead of reporting them. */
   findAliases?: boolean;
-}
-
-/** KaTeX has no `eqnarray`, and knows some environments only for formulas on a line of their own. */
-export function adaptFormula(tex: string, isBlock: boolean): string {
-  const adapted = tex.replace(/\\(begin|end)\{eqnarray\*?\}/g, (_, side: string) => (side === "begin" ? "\\begin{darray}{rcl}" : "\\end{darray}"));
-  return isBlock ? adapted : adapted.replace(/\\(begin|end)\{(align|gather)\*?\}/g, "\\$1{$2ed}").replace(/\\(?:begin|end)\{equation\*?\}/g, "").trim();
 }
 
 export const pending = (query: string): SymbolRef => ({ query, target: null, status: "pending" });
@@ -371,7 +366,8 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
         case "cite": {
           const taken = take(PATTERNS.key);
           if (taken === null) return malformed("the key of an entry in the bibliography");
-          const key = taken.replace(/[.:!?]+$/, "");
+          const marks = /(_+)[.:!?]*$/.exec(taken)?.[1];
+          const key = taken.replace(marks !== undefined && isMarkOpen(marks, start) ? /_+[.:!?]*$/ : /[.:!?]+$/, "");
           pos -= taken.length - key.length;
           return inline({ type: "citation", key, number: null });
         }
@@ -539,14 +535,16 @@ export function findCommands(text: string, code: readonly Span[] = [], options: 
       if (opening !== undefined) {
         const after = pos;
         const tex = takeUntil(`${NEXT_PARAGRAPH}|(?<!\\\\)${opening.replaceAll("$", "\\$")}`);
-        if (tex?.trim() && !/^\d/.test(text.slice(pos, pos + 1))) {
+        // As in `$HOME and $PATH`, where the second starts something as well.
+        const isNext = tex !== null && /^\S[^]*\s$/.test(tex) && /^[\p{L}\p{N}_{(\\]/u.test(text.slice(pos, pos + 2));
+        if (tex?.trim() && !isNext && !/^\d/.test(text.slice(pos, pos + 1))) {
           const isBlock = opening === "$$";
           const value = { type: "math" as const, tex: adaptFormula(tex.trim(), isBlock) };
           return isBlock ? block(value) : inline(value);
         }
         if (tex !== null && tex.trim() === "") return inline({ type: "text", text: text.slice(start, pos) });
         // What looks like a price needs no advice.
-        if (tex === null && !/\d/.test(text.charAt(after))) {
+        if ((tex === null || isNext) && !/\d/.test(text.charAt(after))) {
           mistakes.push({ rule: "malformed-command", message: `${opening} needs another ${opening} in the same paragraph`, suggestion: "Write \\$ for a dollar that starts no formula", at: start });
         }
         pos = after;

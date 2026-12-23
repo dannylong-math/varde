@@ -77,8 +77,8 @@ describe("aliases", () => {
     ]);
   });
 
-  it("can't be in each other too often", () => {
-    const parsed = parse(`${"@again{".repeat(3000)}x${"}".repeat(3000)}`, { aliases: { again: "\\1" } });
+  it.each([150, 3000])("can't be in each other too often, such as %i times", (times) => {
+    const parsed = parse(`${"@again{".repeat(times)}x${"}".repeat(times)}`, { aliases: { again: "\\1" } });
     expect(parsed.problems.map(({ message }) => message)).toEqual(["@again needs a text in which it is not itself"]);
   });
 
@@ -97,7 +97,39 @@ describe("aliases", () => {
   });
 });
 
+describe("lists with @li", () => {
+  const items = (...all: Block[][]): Block => ({ type: "list", ordered: false, start: 1, items: all });
+  it.each<[string, string, Block[]]>([
+    ["indented like code", "Modes:\n    @li fast\n      and wild\n    @li slow", [p("Modes:"), items([p("fast and wild")], [p("slow")])]],
+    ["with HTML in an item", "@li First:\n  <ul><li>x</li></ul>\n@li Second", [items([p("First:"), items([p("x")])], [p("Second")])]],
+    ["with HTML in an item that starts in a line", "a @li First:\n  <ul><li>x</li></ul>\n@li Second", [p("a"), items([p("First:"), items([p("x")])], [p("Second")])]],
+    ["with the text on the next line", "@li\n  a\n@li b", [items([p("a")], [p("b")])]],
+    ["in a list of Markdown", "- a\n  @li b\n  @li c", [items([p("a"), items([p("b")], [p("c")])])]],
+    ["right after a command", "@note @li fast\n      @li slow", [note("note", null, items([p("fast")], [p("slow")]))]],
+  ])("%s", (_, source, expected) => {
+    expect(read(source)).toEqual(expected);
+  });
+});
+
+it("takes \\arg between dollars for TeX", () => {
+  expect(complaints("The phase $\\arg(z)$ of z.")).toEqual(["1:15 malformed-command: $ ... $ is not a formula in documentation comments, as in Doxygen"]);
+});
+
+it("ends the key of @cite before the marks of Markdown", () => {
+  const cite = (key: string): Inline => ({ type: "citation", key, number: null });
+  expect(read("*See @cite a84*, _@cite b_ and @cite c_d_.")).toEqual([p({ type: "emphasis", children: [t("See "), cite("a84")] }, ", ", { type: "emphasis", children: [cite("b")] }, " and ", cite("c_d_"), ".")]);
+  expect(read("|A|\n|-|\n|@cite a|")).toEqual([{ type: "table", align: [null], header: [[t("A")]], rows: [[[cite("a")]]] }]);
+});
+
 describe("dollars", () => {
+  it("are not a formula when the second starts a word", () => {
+    expect(docsOf(parse("Reads $HOME and $PATH.", { dollars: true }))?.brief).toEqual([t("Reads $HOME and $PATH.")]);
+    expect(complaints("Reads $HOME and $PATH.", { dollars: true })).toEqual([
+      "1:11 malformed-command: $ needs another $ in the same paragraph", "1:21 malformed-command: $ needs another $ in the same paragraph",
+    ]);
+    expect(read("$ x $ and $y $, $$z $$", { dollars: true })).toEqual([p(m("x"), " and ", m("y"), ","), { type: "math", tex: "z" }]);
+  });
+
   it.each<[string, string, Block[]]>([
     ["formulas", "a $x^2$, $ y $ b", [p("a ", m("x^2"), ", ", m("y"), " b")]],
     ["over two lines", "$x\n+ y$", [p(m("x\n+ y"))]],

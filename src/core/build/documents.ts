@@ -47,6 +47,8 @@ export interface DocumentContext {
   namespaces: readonly Entity[];
   /** What `@ref` can lead to besides symbols: groups, and anchors in other comments. */
   labels: ReadonlyMap<string, Label[]>;
+  /** Anchors that can't be shown, because their page has one with that name. */
+  repeated: ReadonlySet<Inline>;
 }
 
 const CODE_NAME = /(?<![\p{L}\p{N}_:./~\\@-])(?:(?:::)?(?:[\p{L}_][\p{L}\p{N}_]*::)+~?[\p{L}_][\p{L}\p{N}_]*(?:\(\))?|[\p{L}_][\p{L}\p{N}_]*\(\))(?![\p{L}\p{N}_:(<])/gu;
@@ -251,6 +253,13 @@ export class Documents {
           return [{ ...node, ref: node.ref && !inLink ? guess(node.ref.query) : null }];
         case "symbol":
           return [this.#explicit(node.ref.query, node.children, range, subject)];
+        case "anchor":
+          if (!this.#context.repeated.has(node)) return [node];
+          this.#problem(
+            "malformed-command", `The place ${node.id} is on the page of this comment already`, "Give it another name, or remove it",
+            range.file, (this.#context.sources.get(range.file) as SourceText).find(range, node.id),
+          );
+          return [];
         case "image":
           if (!node.isFile) this.#checkAddress(node.url, range, subject);
           return [node];

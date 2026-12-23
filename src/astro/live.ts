@@ -83,6 +83,8 @@ export class Live {
     this.#patterns = patternPlaces([...run.options.headers, ...run.options.docs], run.root);
     const { compileCommands } = run.options.compile;
     if (compileCommands !== undefined) this.#inputs.add(resolve(run.root, compileCommands));
+    // Without one that is missing, no reading succeeds that would name it.
+    for (const file of [run.options.comments.bibliography].flat()) this.#inputs.add(resolve(run.root, file));
     const path = join(run.root, CONFIG_FILE);
     this.#config = { path, text: textOf(path) };
   }

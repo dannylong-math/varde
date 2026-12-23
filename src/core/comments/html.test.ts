@@ -92,6 +92,7 @@ describe("code", () => {
     ["nothing", ["a<code></code>"], [p("a")]],
     ["templates", ["<code>vector<b></code> <tt>Foo<li></tt>"], [p(c("vector<b>"), " ", c("Foo<li>"))]],
     ["templates in a block", ["<pre>", "Foo<b> x;<br>map<dt> <i>y</i>;", "</pre>"], [{ type: "verbatim", text: "Foo<b> x;\nmap<dt> y;" }]],
+    ["tags that need no end", ["<code>a <p> b</code>"], [p(c("a <p> b", null))]],
     ["a line break", ["<code>a<br>b</code>"], [p(c("a b", null))]],
     ["a block", ["<pre>", "  a &lt; b", "   *c* \\f$x\\f$ <b>d</b>", "</pre>"], [{ type: "verbatim", text: "a < b\n *c* \\f$x\\f$ d" }]],
   ])("%s", (_, source, expected) => {
@@ -108,6 +109,7 @@ describe("blocks", () => {
     ["quotes", ["<blockquote>a</blockquote>", "<blockquote></blockquote>"], [{ type: "quote", children: [p("a")] }]],
     ["a list", ["<ul>", "<li>a</li>", "<li>b", "", "c", "<li>d", "</ul>"], [list([p("a")], [p("b"), p("c")], [p("d")])]],
     ["a numbered list", ['<ol start="3"><li>a</ol>'], [{ type: "list", ordered: true, start: 3, items: [[p("a")]] }]],
+    ["names for lists", ['<ul id="A"><li>a</ul>', '<dl id="B"><dt>b</dl>'], [list([p({ type: "anchor", id: "A" }, "a")]), list([p(styled("strong", { type: "anchor", id: "B" }, "b"))])]],
     ["lists in each other", ["<ul><li>a<ul><li>b</li></ul></li><li>c</ul>"], [list([p("a"), list([p("b")])], [p("c")])]],
     ["text of a list in no item", ["<ul>a<li>b</li>c</ul>"], [list([p("a")], [p("b"), p("c")])]],
     ["nothing in a list", ["a<ul></ul><dl></dl>"], [p("a")]],
@@ -149,6 +151,9 @@ describe("tables", () => {
       } as Block,
     ]],
     ["with spans, but no header", ["<table><tr><td colspan=2>a</table>"], [table([], [[["a"]]], { spans: [{ row: 1, cell: 0, columns: 2, rows: 1 }] })]],
+    ["with names for its parts", ['<table id="T"><thead id="H"><tr id="R"><th id="C">A</table>', "<table id=U></table>"], [
+      table([[{ type: "anchor", id: "T" }, { type: "anchor", id: "H" }, { type: "anchor", id: "R" }, { type: "anchor", id: "C" }, "A"]], []), p({ type: "anchor", id: "U" }),
+    ]],
     ["with cells in no row, and text in no cell", ["<table><td>a<td>b</table>", "<table>x<tr>y</table>"], [table([], [[["a"], ["b"]]]), table([], [[["x"]], [["y"]]])]],
   ])("%s", (_, source, expected) => {
     expect(read(...source)).toEqual(expected);
@@ -160,6 +165,7 @@ describe("tables", () => {
     expect(cell("- a", "- b")).toEqual([t("• a"), br, t("• b")]);
     expect(cell("<h2>A</h2>")).toEqual([styled("strong", "A")]);
     expect(cell("\\f[x\\f]")).toEqual([{ type: "math", tex: "x" }]);
+    expect(cell("\\f{align*}{a\\f}")).toEqual([{ type: "math", tex: "\\begin{aligned}\na\n\\end{aligned}" }]);
     expect(cell("@code", "a", "@endcode")).toEqual([c("a", null)]);
     expect(cell("@snippet a.cpp b")).toEqual([{ type: "unknown-command", text: "@snippet a.cpp b" }]);
     expect(cell("@snippet a.cpp")).toEqual([{ type: "unknown-command", text: "@snippet a.cpp" }]);

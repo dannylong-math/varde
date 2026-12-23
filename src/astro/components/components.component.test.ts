@@ -244,6 +244,15 @@ describe("blocks", () => {
     expect(html).toMatch(/<td colspan="2">1<\/td>[^]*<td>2<\/td>[^]*<td rowspan="3">3<\/td>/);
   });
 
+  it("aligns cells after wide ones by their column, and keeps a header that goes on in the next row together with it", async () => {
+    const html = await block([{
+      type: "table", align: [null, "left", "right"], header: [text("A"), text("B")], rows: [[text("a"), text("b"), text("c")]],
+      spans: [{ row: 0, cell: 0, columns: 2, rows: 1 }, { row: 0, cell: 1, columns: 1, rows: 2 }],
+    }]);
+    expect(html).not.toContain("<thead");
+    expect(html).toMatch(/<tbody>\s*<tr><th scope="col" colspan="2">A<\/th> *<th scope="col" rowspan="2" data-align="right">B<\/th>/);
+  });
+
   it("describes pictures by their caption, or else by the name of the file", async () => {
     const figure = (caption: string | null, alt = ""): Block => ({ type: "figure", caption, children: [{ type: "image", url: "https://x.org/fine-mesh_2.png", alt, title: null }] });
     expect(await block([figure("The mesh")])).toMatch(/<figure>\s*<img src="https:\/\/x.org\/fine-mesh_2.png" alt="The mesh" loading="lazy">\s*<figcaption>The mesh<\/figcaption>\s*<\/figure>/);

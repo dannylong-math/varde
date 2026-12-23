@@ -120,7 +120,7 @@ it("knows pictures, citations and the page with the references", async () => {
   const made: Model = {
     ...makeModel({ symbols: [area], pages: [page({ kind: "namespace", path: "global", title: "Global scope", sections: [{ anchor: "area", title: "area", symbols: ["area"] }] })] }),
     references: [{ key: "k_1", number: 1, text: [{ type: "text", text: "Somebody. " }, { type: "math", tex: "x" }] }],
-    suppressed: [{ id: "s", qualifiedName: "lib::secret_a", kind: "function", rule: "private" }, { id: "t", qualifiedName: "lib::k_1", kind: "function", rule: "private" }],
+    suppressed: [{ id: "s", qualifiedName: "lib::secret_a", kind: "function", rule: "private" }, { id: "t", qualifiedName: "lib::k_1", kind: "function", rule: "private" }, { id: "u", qualifiedName: "lib::references", kind: "function", rule: "private" }],
   };
   const html = await renderAll(made);
   const run = (files: Map<string, string>, others = ["api/_images/secret_a.png"]) =>

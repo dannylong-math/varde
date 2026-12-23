@@ -201,11 +201,13 @@ export function planPages(input: PageInput): PagePlan {
 /** Tells pages with the same name apart. Specialisations with other constraints have the same title. */
 const identityOf = ({ title, symbol }: Draft): string => [title, ...(symbol?.main.constraints ?? []).map((tokens) => squeeze(textOf(tokens)))].join(";");
 
-/** The names from `@anchor` in some comments. Sections on the same page must not take them. */
-export function anchorsIn(parts: readonly Part[]): string[] {
-  const found: string[] = [];
+export type Anchor = Extract<Inline, { type: "anchor" }>;
+
+/** The places that some comments name, as with `@anchor`. Sections on the same page must not take their names. */
+export function anchorsIn(parts: readonly Part[]): Anchor[] {
+  const found: Anchor[] = [];
   const inline = (node: Inline): void => {
-    if (node.type === "anchor") found.push(node.id);
+    if (node.type === "anchor") found.push(node);
   };
   for (const { entry: { docs } } of parts) if (docs) visitDocs(docs, { inline });
   return found;
@@ -222,10 +224,10 @@ function commonScope(scopes: readonly (Entity | null)[], containerOf: (entity: E
 
 /** Overloads share a section, and an enum has one with its enumerators. */
 function makeSections(
-  members: readonly Entity[], shown: ReadonlySet<Entity>, page: string, placements: Map<string, Placement>, reserved: readonly string[],
+  members: readonly Entity[], shown: ReadonlySet<Entity>, page: string, placements: Map<string, Placement>, reserved: readonly Anchor[],
 ): PageSection[] {
   const allocator = new NameAllocator({ ignoreCase: false });
-  for (const anchor of reserved) allocator.reserve(anchor);
+  for (const { id } of reserved) allocator.reserve(id);
   const sets = new Map<string, Entity[]>();
   for (const entity of members) {
     const { kind, qualifiedName, name } = entity.main;

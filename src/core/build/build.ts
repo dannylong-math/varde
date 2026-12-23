@@ -13,7 +13,7 @@
  *
  * `snippets` is for the loader, which can read files.
  */
-import type { Documentation, Group, Model, NamedSection, Problem, SourceFile, Symbol } from "../model.ts";
+import type { Documentation, Group, Inline, Model, NamedSection, Problem, SourceFile, Symbol } from "../model.ts";
 import { REFERENCES } from "./files.ts";
 import { MODEL_VERSION } from "../model.ts";
 import type { ResolvedOptions } from "../options.ts";
@@ -68,8 +68,9 @@ export function buildModel(program: RawProgram, options: ModelOptions): Model {
   const plan = planPages({ visible, entities, groupsOf, partsOf, groups: attached.groups, sections, families, reserved: options.comments?.bibliography.length ? [REFERENCES] : [] });
 
   const isListed = ({ main, id }: Entity): boolean => main.kind === "namespace" && namespaces.includes(names.get(id)?.full as string);
+  const { labels, repeated } = labelsOf(plan, { visible, entities, partsOf }, attached, sections);
   const documents = new Documents({
-    entities, isVisible, sources, labels: labelsOf(plan, { visible, entities, partsOf }, { groups: attached.groups, sections }),
+    entities, isVisible, sources, labels, repeated,
     lookup: new Lookup(entities, plan.placements), namespaces: visible.filter(isListed),
   });
 
@@ -198,15 +199,29 @@ function cleaner({ placements }: PagePlan): (tokens: Token[]) => Token[] {
 
 type Labels = Map<string, Label[]>;
 
-/** Where `@ref` leads when it names a group, or an anchor that is on some page. */
+/**
+ * Where `@ref` leads when it names a group, or an anchor that is on some page. `repeated` are anchors of which there is
+ * another one before them on the same page, as happens with `<h3 id="example">`.
+ */
 function labelsOf(
   { placements, groupPages, sectionPages }: PagePlan, { visible, entities, partsOf }: Pick<PageInput, "visible" | "entities" | "partsOf">,
-  { groups, sections }: Pick<Attachments, "groups" | "sections">,
-): Labels {
+  { groups, files }: Pick<Attachments, "groups" | "files">, sections: readonly SectionDraft[],
+): { labels: Labels; repeated: Set<Inline> } {
   const labels: Labels = new Map();
-  const addAnchors = (parts: readonly Part[], page: string): void => {
-    for (const id of anchorsIn(parts)) push(labels, id, { place: { page, anchor: id }, title: null });
+  const repeated = new Set<Inline>();
+  const known = new Set<string>();
+  /** `page` is null for the first page, to which no `@ref` leads. */
+  const addAnchors = (parts: readonly Part[], page: string | null): void => {
+    for (const anchor of anchorsIn(parts)) {
+      const { id } = anchor;
+      const key = JSON.stringify([page, id]);
+      if (known.has(key)) repeated.add(anchor);
+      known.add(key);
+      // Also when it is repeated: nobody knows which one a `@ref` means.
+      if (page !== null) push(labels, id, { place: { page, anchor: id }, title: null });
+    }
   };
+  for (const parts of files.values()) addAnchors(parts, null);
   for (const entity of visible) addAnchors(partsOf(entity), placements.get(entity.id)?.page as string);
   for (const [id, page] of groupPages) {
     const { title, parts } = groups.get(id) as GroupDraft;
@@ -218,7 +233,7 @@ function labelsOf(
     const page = sectionPages.get(id) ?? placements.get(shownScope(entities.get(scope?.id ?? "") ?? null)?.id ?? "")?.page;
     if (page !== undefined) addAnchors([part], page);
   }
-  return labels;
+  return { labels, repeated };
 }
 
 interface BlockContext {

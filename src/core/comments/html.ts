@@ -8,6 +8,7 @@
  */
 import type { Block, Inline } from "../model.ts";
 import type { Item, Mistake, Token } from "./commands.ts";
+import { adaptFormula } from "./formulas.ts";
 
 /** What a tag means. Several names can mean the same. */
 type Meaning =
@@ -176,6 +177,9 @@ interface Style {
   children: Inline[];
 }
 
+/** Only other tags have a meaning right inside these, so a place that they name is in the first of those. */
+const HOLDERS: ReadonlySet<Meaning> = new Set(["list", "definitions", "table", "part", "row"]);
+
 const isFrame = (child: Block | Frame): child is Frame => !("type" in child);
 const isMeaning = (child: Block | Frame, ...meanings: Meaning[]): child is Frame => isFrame(child) && meanings.includes(child.tag.meaning);
 
@@ -195,6 +199,8 @@ export class TreeBuilder {
   readonly #frames: Frame[] = [this.#root];
   #inlines: Inline[] = [];
   #styles: Style[] = [];
+  /** Names of places that `HOLDERS` have. */
+  #waiting: string[] = [];
   /** Pairs whose end is here too, and not only inside something else such as the emphasis of Markdown. */
   readonly #ends: ReadonlySet<number | null>;
   readonly #depth: number;
@@ -230,12 +236,14 @@ export class TreeBuilder {
   }
 
   blocks(): Block[] {
+    this.#placeWaiting();
     this.endParagraph();
     return this.#root.children.flatMap(toBlocks);
   }
 
   /** For places that can't contain blocks. */
   inlines(): Inline[] {
+    this.#placeWaiting();
     this.#endStyles(0);
     return tidy([...this.#root.children.flatMap(toBlocks), { type: "paragraph" as const, children: this.#inlines }].flatMap(flat));
   }
@@ -291,6 +299,11 @@ export class TreeBuilder {
         if (isEnd) this.#close(tag);
         else this.#open(tag);
     }
+    if (id !== undefined && HOLDERS.has(meaning)) {
+      this.#waiting.push(id);
+      return;
+    }
+    if (!isEnd && !HOLDERS.has(meaning)) this.#placeWaiting();
     if (id !== undefined) this.#anchor(id);
   }
 
@@ -322,6 +335,11 @@ export class TreeBuilder {
     const around = this.#frames.findLastIndex((frame) => ENDS[meaning]?.within.includes(frame.tag.meaning) ?? false);
     const at = this.#frames.findLastIndex((frame, index) => index > around && (pair === null || frame.tag.pair === null ? frame.tag.name === name : frame.tag.pair === pair));
     if (at > 0) this.#frames.length = at;
+  }
+
+  #placeWaiting(): void {
+    for (const id of this.#waiting) this.#anchor(id);
+    this.#waiting = [];
   }
 
   #anchor(id: string): void {
@@ -459,7 +477,7 @@ export function content(block: Block): Inline[] {
     case "heading":
       return [{ type: "strong", children: block.children }];
     case "math":
-      return [block];
+      return [{ type: "math", tex: adaptFormula(block.tex, false) }];
     case "code": case "verbatim":
       return [{ type: "code", text: block.text, ref: null }];
     case "snippet":

@@ -328,7 +328,7 @@ function checkLinks({ byAddress, known, scans, own, index, start, urls, guides, 
 function checkHidden(model: Model, own: Pages["own"], fragments: Fragment[] | null, start: string, urls: Urls): Problem[] {
   const visible = Object.values(model.symbols);
   const names = new Set([
-    ...identifiersOf(`${INDEX_TITLE} Overview ${hasReferences(model) ? REFERENCES_TITLE : ""}`),
+    ...identifiersOf(`${INDEX_TITLE} Overview ${hasReferences(model) ? `${REFERENCES_TITLE} ${REFERENCES}` : ""}`),
     ...visible.flatMap(({ qualifiedName, specializationArgs }) => identifiersOf(`${qualifiedName} ${specializationArgs ?? ""}`)),
     ...Object.values(model.pages).flatMap(({ title, path }) => identifiersOf(`${title} ${path}`)),
     ...Object.values(model.namedSections).flatMap(({ title }) => identifiersOf(title)),

@@ -325,7 +325,11 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
   function readText(from: number, end: number, prepare = (source: string): string => source): Block[] {
     const indentation = text.slice(lineStarts[countWhere(lineStarts, (at) => at <= from) - 1], from);
     const source = markdown(from, end);
-    if (indentation.trim() !== "") return reader.readRest(prepare(dedent(source)));
+    if (indentation.trim() !== "") {
+      const next = tokens[countWhere(tokens, (token) => token.start < from)];
+      const isList = next?.type === "bullet" && next.start === from;
+      return isList ? reader.read(prepare(dedent(source))) : reader.readRest(prepare(dedent(source)));
+    }
     // Markdown would take more than three spaces for code.
     if (/^ {0,3}$/.test(indentation)) return reader.read(indentation + prepare(source));
     return reader.read(prepare(source.replace(new RegExp(`\\n[ \\t]{1,${indentation.length}}`, "g"), "\n")));
@@ -343,13 +347,18 @@ function readComment(comment: DocComment, options: ParseOptions, { tokens, mista
       // Whether something starts on a new line is in here. The whole result would get longer each time.
       const before = text.slice(from, token.start);
       from = token.end;
+      lists.read(before);
       if (token.type === "bullet") {
         const isFirst = /\n[ \t]*$/.test(before) || (result === "" && before.trim() === "");
-        result += before + (isFirst ? "- " : "\n- ");
+        // More spaces would make it a part of the paragraph above.
+        result += lists.indentation === 0 ? before.replace(/(?<=\n) {4,}$|(?<=\n) *\t[ \t]*$/, "") : before;
+        // The space after the command counts, so that what is indented as much as its text belongs to the item.
+        const mark = `${isFirst ? "" : "\n"}-${/[ \t]/.test(text.charAt(token.end)) ? "" : " "}`;
+        lists.read(mark);
+        result += mark;
         continue;
       }
       const { item } = token;
-      lists.read(before);
       if (item.display === "tag" && !isStyle(item.value)) {
         // Else the text of a list of Markdown right before it would go on. What the author has indented is no code.
         result += before.replace(/\n[ \t]*$/, () => `\n\n${" ".repeat(lists.indentation)}`);

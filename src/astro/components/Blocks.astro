@@ -58,18 +58,20 @@ const isSerious = (kind: NoteKind) => ["warning", "attention", "deprecated"].inc
     }
     case "table": {
       const [header = [], ...rows] = rowsOf(block);
+      // In a `thead` of its own, no cell could go on in the rows below.
+      const isApart = header.every((cell) => cell.rows === undefined);
+      const headerRow = header.length > 0 && (
+        <tr>{header.map((cell) => <Fragment><th scope="col" colspan={cell.columns} rowspan={cell.rows} data-align={cell.align}><Inlines site={site} inlines={cell.content} /></th>{" "}</Fragment>)}</tr>
+      );
       return (
         <div class="varde-scroll" data-label="Table">
           <table class="varde-text-table">
             {block.caption && <caption><Inlines site={site} inlines={block.caption} /></caption>}
-            {header.length > 0 && (
-              <thead>
-                <tr>{header.map((cell, at) => <Fragment><th scope="col" colspan={cell.columns} rowspan={cell.rows} data-align={block.align[at]}><Inlines site={site} inlines={cell.content} /></th>{" "}</Fragment>)}</tr>
-              </thead>
-            )}
+            {isApart && headerRow && <thead>{headerRow}</thead>}
             <tbody>
+              {!isApart && headerRow}
               {rows.map((row) => (
-                <tr>{row.map((cell, at) => <Fragment><td colspan={cell.columns} rowspan={cell.rows} data-align={block.align[at]}><Inlines site={site} inlines={cell.content} /></td>{" "}</Fragment>)}</tr>
+                <tr>{row.map((cell) => <Fragment><td colspan={cell.columns} rowspan={cell.rows} data-align={cell.align}><Inlines site={site} inlines={cell.content} /></td>{" "}</Fragment>)}</tr>
               ))}
             </tbody>
           </table>
