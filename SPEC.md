@@ -588,7 +588,7 @@ Playwright runs the demo site and a Fugacity build at phone, laptop and wide siz
 - Searching `calc_pressure`, `PengRobinson` and `calc_pressure_dT` puts the right page first.
 - Accessibility checks with axe, plus keyboard navigation.
 - Screenshots compared with approved ones.
-- Editing a header updates the open page within 2 seconds.
+- Editing a header updates the open page within 2 seconds. A computer that needs more than one second to read Fugacity gets twice that time.
 
 ### 11.8 Fugacity acceptance figures
 
@@ -767,6 +767,8 @@ For your approval. Each line is something that differs from the draft you saw, w
 | 11.4 | **All pages have to be made in Astro's own process.** Else the build stops: with `experimental.parallelPrerender`, and with Cloudflare's adapter unless it has `prerenderEnvironment: "node"` |
 | 11.4 | Links that a layout or component adds are not checked, except those to API pages |
 | 11.6 | The weekly run of introduced faults works only from `main`, so not before these branches are merged |
+| 11.7 | **Weaker:** an edit may take longer than 2 seconds on a slow or busy computer: up to twice the time for reading Fugacity. The best of five tries counts |
+| 11.7 | The accessibility checks leave out what Starlight makes: its search button, and tables and code blocks in guides |
 | 11.7 | Screenshots are not compared with approved ones yet, because the design awaits your approval |
 | 13 | At your wish, work went on past each checkpoint without stopping, the design review included |
 | 14 | varde is developed with exact versions of Astro and Starlight, but accepts later patches of them (`~7.5.3`, `~0.43.4`), so that a site can take their fixes |

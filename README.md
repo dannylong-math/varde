@@ -283,7 +283,8 @@ example of everything.
 ## Live preview
 
 While `astro dev` runs, saving a header updates the pages that are open, sidebar and index included, and they stay
-where they were scrolled to. With Fugacity's 18 headers that takes 1.3 to 1.7 seconds, most of it for Clang.
+where they were scrolled to. With Fugacity's 18 headers that took 1.3 to 1.7 seconds when we measured it,
+most of it for Clang. A busy computer needs longer.
 
 - **What counts as a change:** the files that `headers` and `docs` match, also new, renamed and deleted ones, the
   headers that they include, example files for `@snippet` and `<CppSnippet>`, and `compile_commands.json`. Other files
