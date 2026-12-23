@@ -430,8 +430,8 @@ describe("locations and tokens", () => {
       const variable = find(unit, "VarDecl");
       const start = Buffer.from(text).indexOf("int");
       expect(unit.extent(variable)).toEqual({
-        start: { file: FILE, line: 1, column: start + 1, offset: start },
-        end: { file: FILE, line: 1, column: start + 9, offset: start + 8 },
+        start: { file: FILE, offset: start },
+        end: { file: FILE, offset: start + 8 },
       });
       expect(unit.location(variable).offset).toBe(start + 4);
       expect(unit.nameExtent(variable).start.offset).toBe(start + 4);
@@ -476,6 +476,14 @@ describe("locations and tokens", () => {
     });
   });
 
+  it("gives the whole range of a token that goes on after a backslash", () => {
+    const text = "int lo\\\nng_name = 1;";
+    parse(text, (unit) => {
+      const token = unit.tokens({ file: FILE, start: 0, end: text.length })[1];
+      expect(token).toMatchObject({ text: "long_name", extent: { start: { offset: 4 }, end: { offset: text.indexOf(" =") } } });
+    });
+  });
+
   it("finds what each token refers to", () => {
     const text = "namespace n { struct A {}; }\nn::A make(n::A in);";
     parse(text, (unit) => {
@@ -496,9 +504,10 @@ describe("locations and tokens", () => {
   });
 
   it("lists what the preprocessor skipped", () => {
-    parse("#if 0\nint a;\n#endif\nint b;\n", (unit) => {
+    const text = "#if 0\nint a;\n#endif\nint b;\n";
+    parse(text, (unit) => {
       const ranges = unit.skippedRanges(FILE);
-      expect(ranges.map(({ start, end }) => [start.line, end.line])).toEqual([[1, 3]]);
+      expect(ranges.map(({ start, end }) => [start.offset, end.offset])).toEqual([[0, text.indexOf("endif") + 5]]);
     });
     parse("int b;\n", (unit) => {
       expect(unit.skippedRanges(FILE)).toEqual([]);

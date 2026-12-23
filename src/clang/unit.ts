@@ -1,7 +1,7 @@
 /** Turns one parsed translation unit into declarations. */
 import { createHash } from "node:crypto";
 import type { Param, RawDecl, SourceRange, SymbolKind, TemplateParam, Token, UnhandledKind } from "../core/raw.ts";
-import type { Cursor, Libclang, TranslationUnit, Type } from "./ffi.ts";
+import type { ClangToken, Cursor, Libclang, TranslationUnit, Type } from "./ffi.ts";
 import { HANDLED, IGNORED, IGNORED_STATEMENTS, TEMPLATES, TRANSPARENT } from "./kinds.ts";
 import { lex } from "./lexer.ts";
 import type { Span } from "./lexer.ts";
@@ -104,6 +104,10 @@ class UnitReader {
   /** How often each USR was used for a macro, and the ids by place. */
   readonly #macroCounts = new Map<string, number>();
   readonly #macroIds = new Map<string, string>();
+  /** By the place of the definition. Those of big libraries are asked for thousands of times. */
+  readonly #macroTokens = new Map<string, readonly ClangToken[]>();
+  /** Where a macro is used in a header that was read twice. */
+  readonly #usedAgain = new Set<string>();
   readonly #repeated = new Set<string>();
 
   constructor(unit: TranslationUnit, request: UnitRequest) {
@@ -171,9 +175,12 @@ class UnitReader {
     const found = this.#locateCursor(cursor);
     const definition = found && unit.referenced(cursor);
     if (!definition) return;
+    const { macros } = found.facts;
+    // Clang doesn't list the macros in the text of another one, so this place was read before.
+    if (macros.has(found.index)) this.#usedAgain.add(placeOf(found.facts, found.index));
     const texts = lazy(() => this.#expansion(definition, order));
     const isFunctionLike = lazy(() => this.#isFunctionLike(definition));
-    found.facts.macros.set(found.index, {
+    macros.set(found.index, {
       target: targetOf(unit, this.#locate, definition),
       isSpecifier: lazy(() => isSpecifierText(texts())),
       isTemplate: lazy(() => isTemplateText(texts())),
@@ -206,20 +213,29 @@ class UnitReader {
     return result;
   }
 
+  /** The text of a macro's definition, from its name on. Null if it is not in a file. */
+  #definitionTokens(definition: Cursor): readonly ClangToken[] | null {
+    const { start, end } = this.#unit.extent(definition);
+    if (start.file === null) return null;
+    const place = `${start.file}:${start.offset}`;
+    const tokens = this.#macroTokens.get(place) ?? this.#unit.tokens({ file: start.file, start: start.offset, end: end.offset });
+    this.#macroTokens.set(place, tokens);
+    return tokens;
+  }
+
   /** Whether a macro has parameters. Clang itself says no for one that `#undef` removes later. */
   #isFunctionLike(definition: Cursor): boolean {
-    const unit = this.#unit;
-    const { start, end } = unit.extent(definition);
-    if (start.file === null) return unit.is(definition, "functionLikeMacro");
-    const [name, next] = unit.tokens({ file: start.file, start: start.offset, end: end.offset });
+    const tokens = this.#definitionTokens(definition);
+    if (tokens === null) return this.#unit.is(definition, "functionLikeMacro");
+    const [name, next] = tokens;
     return next?.text === "(" && next.extent.start.offset === name?.extent.end.offset;
   }
 
   /** The tokens in the definition of a macro. */
   #replacement(definition: Cursor): string[] {
     const unit = this.#unit;
-    const { start, end } = unit.extent(definition);
-    if (start.file === null) {
+    const tokens = this.#definitionTokens(definition);
+    if (tokens === null) {
       // From the command line, as `-DNAME=text` or `-D NAME=text`, or built in.
       // The name can have parameters: `NAME(x)=text`.
       const name = unit.spelling(definition);
@@ -229,7 +245,7 @@ class UnitReader {
       });
       return (texts.at(-1) ?? "1").split(/(\W)/).filter((text) => text.trim() !== "");
     }
-    const texts = unit.tokens({ file: start.file, start: start.offset, end: end.offset }).map(({ text }) => text);
+    const texts = tokens.map(({ text }) => text);
     return texts.slice(this.#isFunctionLike(definition) ? texts.indexOf(")") + 1 : 1);
   }
 
@@ -259,12 +275,13 @@ class UnitReader {
     if (kind === "UnexposedDecl" && index === expansion) {
       // Using a variable template makes libclang list each version of it as well, at the same place.
       const usr = unit.usr(cursor);
-      if (this.#hidden.get(place) !== undefined && this.#hidden.get(place) !== usr) return;
+      if (this.#hidden.get(place) !== undefined && this.#hidden.get(place) !== usr && !(facts.macros.has(index) && this.#isVariableTemplate(cursor))) return;
       this.#hidden.set(place, usr);
     }
     // Without the USR, because Clang takes the name away from something that it has seen before and can't have twice.
     const spot = `${place} ${kind}`;
-    if (index === expansion && kind !== "UnexposedDecl" && this.#spots.has(spot)) this.#repeated.add(facts.source.path);
+    // One use of a macro can declare the same name in two classes, at the same place.
+    if (index === expansion && (!facts.macros.has(index) || this.#usedAgain.has(place)) && kind !== "UnexposedDecl" && this.#spots.has(spot)) this.#repeated.add(facts.source.path);
     this.#spots.add(spot);
     // With it, because a header can be included in two namespaces.
     const key = `${spot} ${unit.usr(cursor)}`;
@@ -273,6 +290,17 @@ class UnitReader {
     if (isContainer || ["class", "struct", "union", "enum"].includes(this.#symbolKind(cursor, kind) ?? "")) {
       this.#visitChildren(cursor, false);
     }
+  }
+
+  /** For an `UnexposedDecl` out of a macro, where there is no `template` to see. Other kinds have a type or no name. */
+  #isVariableTemplate(cursor: Cursor): boolean {
+    const unit = this.#unit;
+    return unit.spelling(cursor) !== "" && (unit.type(cursor) === null || this.#isPartialVariable(cursor));
+  }
+
+  /** Whether it is a partial specialisation of a variable template, which libclang tells only here. */
+  #isPartialVariable(cursor: Cursor): boolean {
+    return this.#unit.usr(cursor).includes("@VP>");
   }
 
   #addUnhandled(kind: string, { facts: { source }, index }: Pick<Entry, "facts" | "index">): void {
@@ -340,7 +368,7 @@ class UnitReader {
     if (symbol === null) {
       if (IGNORED_STATEMENTS.has(tokens.text(first))) return null;
       if (GUIDE.test(spelling)) symbol = "deduction-guide";
-      else if (kind === "UnexposedDecl" && tokens.text(template) === "template") symbol = "variable";
+      else if (kind === "UnexposedDecl" && (tokens.text(template) === "template" || (isGenerated(entry) && this.#isVariableTemplate(cursor)))) symbol = "variable";
       else {
         this.#addUnhandled(kind, entry);
         return null;
@@ -357,7 +385,7 @@ class UnitReader {
   // ---------------------------------------------------------------- parts of declarations
 
   #parseShapes(found: readonly Found[]): void {
-    const probes = new Probes();
+    const probes = new Probes(this.#request.args);
     const parsers = new Map([...this.#headers].map((facts) => [facts, facts.parser()]));
     for (const entry of found) {
       entry.shape = this.#shape(entry, parsers);
@@ -586,12 +614,14 @@ class UnitReader {
     const unit = this.#unit;
     const template = unit.specializedTemplate(cursor);
     if (template) return this.#idOf(template);
-    if (kind !== "UnexposedDecl" || !shape.specializationArgs) return null;
+    // One that comes out of a macro has no arguments in the file.
+    const isSpecial = (of: Pick<Found, "cursor" | "shape">): boolean => of.shape.specializationArgs !== null || this.#isPartialVariable(of.cursor);
+    if (kind !== "UnexposedDecl" || !isSpecial({ cursor, shape })) return null;
     // libclang doesn't tell for variable templates, so look for one with the same name in the same scope.
     const key = (of: Cursor): string => `${unit.usr(this.#scope(of) ?? unit.root())} ${unit.spelling(of)}`;
     const primary = [...this.#places.values()]
       .flat()
-      .find((other) => other.kind === kind && !other.shape.specializationArgs && key(other.cursor) === key(cursor));
+      .find((other) => other.kind === kind && !isSpecial(other) && key(other.cursor) === key(cursor));
     return primary ? this.#identity(primary).id : null;
   }
 
