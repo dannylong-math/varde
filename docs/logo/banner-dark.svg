@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="varde">
+<rect width="1280" height="320" fill="#14232b"/>
+<g transform="translate(145 3) scale(.6)">
+<polygon points="118,369 392,356 432,392 424,440 88,440 80,402" fill="#e8eeec" stroke="#e8eeec" stroke-width="20" stroke-linejoin="round"/>
+<polygon points="144,262 346,272 378,300 364,323 124,334 102,300" fill="#e8eeec" stroke="#e8eeec" stroke-width="20" stroke-linejoin="round"/>
+<polygon points="208,176 330,168 368,204 354,238 188,229 176,204" fill="#e8eeec" stroke="#e8eeec" stroke-width="20" stroke-linejoin="round"/>
+<polygon points="242,92 288,84 316,112 302,135 226,140 212,116" fill="#ff6a3d" stroke="#ff6a3d" stroke-width="20" stroke-linejoin="round"/>
+</g>
+<g transform="translate(483 153) scale(.82)">
+<g fill="none" stroke="#e8eeec" stroke-width="32" stroke-linecap="round" stroke-linejoin="round">
+<path transform="translate(0 0)" d="M0,0 L56,130 L112,0"/>
+<path transform="translate(162 0)" d="M12,0 H76 L110,34 V130 H32 L0,106 V84 L32,58 H110"/>
+<path transform="translate(332 0)" d="M0,0 V130 M0,38 L36,0 H70"/>
+<path transform="translate(448 0)" d="M110,0 H34 L0,34 V96 L34,130 H110 M110,-78 V130"/>
+<path transform="translate(618 0)" d="M0,66 H110 V34 L76,0 H34 L0,34 V96 L34,130 H98"/>
+</g>
+</g>
+</svg>

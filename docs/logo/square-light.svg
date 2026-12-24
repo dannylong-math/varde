@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="varde">
+<rect width="512" height="512" fill="#f3f6f5"/>
+<g transform="translate(0 -6)">
+<polygon points="118,369 392,356 432,392 424,440 88,440 80,402" fill="#14232b" stroke="#14232b" stroke-width="20" stroke-linejoin="round"/>
+<polygon points="144,262 346,272 378,300 364,323 124,334 102,300" fill="#14232b" stroke="#14232b" stroke-width="20" stroke-linejoin="round"/>
+<polygon points="208,176 330,168 368,204 354,238 188,229 176,204" fill="#14232b" stroke="#14232b" stroke-width="20" stroke-linejoin="round"/>
+<polygon points="242,92 288,84 316,112 302,135 226,140 212,116" fill="#e04a1b" stroke="#e04a1b" stroke-width="20" stroke-linejoin="round"/>
+</g>
+</svg>

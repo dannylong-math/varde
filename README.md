@@ -1,4 +1,9 @@
-# varde
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/banner-dark.svg">
+    <img alt="varde" src="docs/logo/banner-light.svg" width="640">
+  </picture>
+</h1>
 
 [![Coverage](https://codecov.io/gh/dannylong-math/varde/branch/main/graph/badge.svg)](https://codecov.io/gh/dannylong-math/varde)
 
